@@ -4,9 +4,12 @@ Browser app (Russian UI) that turns a furniture description into a 3D model, spe
 Owner is not a programmer: explain changes plainly, keep the app working offline as one file.
 
 - Units: mm. Axes: x left→right, y up, z from back (0) to front (D).
-- `src/model.js` cabinet description (sections left→right, compartments bottom→top), defaults, example 30605977.
+- `src/model.js` product types (PRODUCTS: cabinet family + table), section templates (SECTION_PRESETS), defaults, example 30605977, `migrate()` for old saves.
+- New furniture kinds: a cabinet variant is a PRODUCTS entry; a different construction gets its own builder in `rules.js` (see buildTable) and `type`.
+- Every part has a stable `key` (e.g. `s0-door1-0`); paint is stored per key in `m.paint`. Keep keys stable when changing rules.
 - `src/layout.js` stretch/fixed solver; `linked` mode keeps overall size.
-- `src/rules.js` all construction rules (parts, hardware, warnings). New rules go here, with a test in `test/`.
+- `src/rules.js` construction rules: buildCabinet, buildTable (parts, hardware, warnings). New rules go here, with a test in `test/`.
+- `src/view3d.js` assembly view (zoom, paint picking); `src/partview.js` single-part view for the «Детали» tab.
 - Build: `npm run build` → `dist/mebel.html` (single file, three.js bundled, no network). Commit the rebuilt dist.
 - Test: `npm test`. Run both before every commit.
 - No cloud services in the app for now (owner's decision). Basis (Базис-Мебельщик) export is planned once its format is known.

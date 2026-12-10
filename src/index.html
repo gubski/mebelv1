@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Мебель 3D</title>
-<meta name="claude:search" content="Редактор корпусной мебели «Мебель 3D»: шкаф строится по правилам из габаритов, секций и отсеков и сразу показывается в 3D. Можно менять размеры, добавлять двери, ящики, полки и секции, фиксировать или растягивать размеры, смотреть спецификацию, фурнитуру и карту раскроя, выгружать CSV, OBJ и DXF. Похоже на конфигуратор шкафов или упрощённый Базис-Мебельщик.">
+<meta name="claude:search" content="Редактор мебели «Мебель 3D»: шкафы, комоды, тумбы, стеллажи, пеналы, навесные шкафы и столы строятся по правилам и сразу показываются в 3D. Можно менять размеры, шаблоны секций, двери и ящики, красить детали, смотреть каждую деталь отдельно, масштабировать вид, получать спецификацию и карту раскроя, выгружать CSV, OBJ и DXF. Похоже на конфигуратор мебели или упрощённый Базис-Мебельщик.">
 <!--STYLE-->
 </head>
 <body>
@@ -33,12 +33,35 @@
 </header>
 <main class="app">
   <aside id="panel" class="side" aria-label="Параметры"></aside>
+  <div class="split" data-side="l" role="separator" aria-orientation="vertical" title="Потяните, чтобы изменить ширину. Двойной щелчок — сброс."></div>
   <section class="stage">
-    <div id="view" class="view"></div>
-    <label class="fv">Фасады
-      <select data-act="fronts-view"><option value="solid">Сплошные</option><option value="ghost">Прозрачные</option><option value="hidden">Скрыть</option></select>
-    </label>
+    <div class="tabs" role="tablist">
+      <button role="tab" data-tab="asm" aria-selected="true">Сборка</button>
+      <button role="tab" data-tab="parts" aria-selected="false">Детали</button>
+    </div>
+    <div id="asm" class="pane">
+      <div class="tools">
+        <label class="inl">Фасады
+          <select data-act="fronts-view"><option value="solid">Сплошные</option><option value="ghost">Прозрачные</option><option value="hidden">Скрыть</option></select>
+        </label>
+        <button id="paintbtn" aria-pressed="false">Покраска</button>
+        <div class="zoom" aria-label="Масштаб">
+          <button data-act="zoom-out" aria-label="Отдалить">−</button>
+          <input type="range" id="zoomr" data-act="zoom" min="-2" max="2" step="0.05" value="0" aria-label="Масштаб">
+          <button data-act="zoom-in" aria-label="Приблизить">+</button>
+          <span id="zoomv">100%</span>
+          <button data-act="zoom-fit">Вписать</button>
+        </div>
+      </div>
+      <div id="paintbar" class="paintbar" hidden></div>
+      <div id="view" class="view"></div>
+    </div>
+    <div id="parts" class="pane parts" hidden>
+      <div id="plist" class="plist"></div>
+      <div class="pmain"><div id="pview" class="pview"></div><div id="pinfo" class="pinfo"></div></div>
+    </div>
   </section>
+  <div class="split" data-side="r" role="separator" aria-orientation="vertical" title="Потяните, чтобы изменить ширину. Двойной щелчок — сброс."></div>
   <aside id="specs" class="side right" aria-label="Спецификация"></aside>
 </main>
 <div id="modal" class="modal" hidden></div>

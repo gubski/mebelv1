@@ -16,11 +16,11 @@ export function download(name, data, type = 'text/plain') {
 
 // Карта раскроя для Excel: разделитель «;», BOM для кириллицы.
 export function toCSV(m, built) {
-  const rows = [['№', 'Деталь', 'Группа', 'Материал', 'Толщина', 'Длина', 'Ширина', 'Кол-во', 'Кромка Д1/Д2/Ш1/Ш2']];
-  cutList(built.parts).forEach((r, i) => rows.push([i + 1, r.name, r.group, MAT_NAMES[r.mat], r.T, fmt(r.L), fmt(r.Wd), r.qty, edgeText(r.edges)]));
+  const rows = [['№', 'Деталь', 'Группа', 'Материал', 'Декор', 'Толщина', 'Длина', 'Ширина', 'Кол-во', 'Кромка Д1/Д2/Ш1/Ш2']];
+  cutList(built.parts).forEach((r, i) => rows.push([i + 1, r.name, r.group, MAT_NAMES[r.mat], r.decorName, r.T, fmt(r.L), fmt(r.Wd), r.qty, edgeText(r.edges)]));
   rows.push([]);
   rows.push(['Фурнитура']);
-  for (const [k, v] of Object.entries(built.hardware)) rows.push(['', k, '', '', '', '', '', v]);
+  for (const [k, v] of Object.entries(built.hardware)) rows.push(['', k, '', '', '', '', '', '', v]);
   return '﻿' + rows.map((r) => r.map((c) => `"${String(c ?? '').replace(/"/g, '""')}"`).join(';')).join('\r\n');
 }
 

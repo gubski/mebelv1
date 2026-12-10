@@ -1,20 +1,26 @@
-import { exampleWardrobe, fromWizard, compartment, section, newId, DECORS, FILLS, FRONTS, DEFAULT_RULES } from './model.js';
+import { exampleWardrobe, newProduct, migrate, compartment, newId, presetSection, DECORS, FILLS, FRONTS, BASES, TOPS, PRODUCTS, SECTION_PRESETS, DEFAULT_RULES, DEFAULT_TABLE } from './model.js';
 import { solve, setSectionWidth, setCompHeight } from './layout.js';
-import { build, cutList } from './rules.js';
+import { build, cutList, sameParts } from './rules.js';
 import { createView } from './view3d.js';
+import { createPartView, EDGE_COLORS } from './partview.js';
 import { download, toCSV, toOBJ, toDXF, MAT_NAMES } from './export.js';
 import './style.css';
 
 const $ = (s) => document.querySelector(s);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const n1 = (v) => (Math.round(v * 10) / 10).toLocaleString('ru-RU');
+const mm = (v) => String(v).replace('.', ',');
 const KEY = 'mebel3d.project';
+const UIKEY = 'mebel3d.ui';
 
 let m, built, layoutWarnings = [], picked = null;
+let tab = 'asm', paint = { on: false, color: 'sonoma', scope: 'one' }, partRow = 0;
 const undo = [], redo = [];
+const ui = (() => { try { return JSON.parse(localStorage.getItem(UIKEY)) || {}; } catch (e) { return {}; } })();
+const saveUi = () => { try { localStorage.setItem(UIKEY, JSON.stringify(ui)); } catch (e) { /* нет хранилища */ } };
 
 function load() {
-  try { const s = localStorage.getItem(KEY); if (s) return JSON.parse(s); } catch (e) { /* нет хранилища */ }
+  try { const s = localStorage.getItem(KEY); if (s) return migrate(JSON.parse(s)); } catch (e) { /* нет хранилища */ }
   return exampleWardrobe();
 }
 
@@ -31,46 +37,82 @@ function commit(fn) {
   redo.length = 0;
   const extra = fn(m) || [];
   recompute();
-  layoutWarnings = [...new Set([...extra, ...layoutWarnings])];
+  layoutWarnings = [...new Set([...(Array.isArray(extra) ? extra : []), ...layoutWarnings])];
   render();
 }
 function step(from, to) {
   if (!from.length) return;
   to.push(JSON.stringify(m));
-  m = JSON.parse(from.pop());
+  m = migrate(JSON.parse(from.pop()));
   recompute();
   render();
 }
 
-const view = createView($('#view'), { onPick: (p) => { picked = p; renderSpecs(); } });
+const view = createView($('#view'), { onPick: (p) => onPick(p) });
+const pview = createPartView($('#pview'));
+
+function onPick(p) {
+  if (paint.on && p) {
+    const keys = paint.scope === 'one' ? [p.key] : paint.scope === 'same' ? sameParts(built.parts, p).map((x) => x.key) : built.parts.filter((x) => x.group === p.group).map((x) => x.key);
+    commit((m) => { keys.forEach((k) => { m.paint[k] = paint.color; }); });
+    view.select(null);
+    return;
+  }
+  picked = p;
+  renderSpecs();
+}
 
 // ---------- Левая панель ----------
 const opt = (obj, cur) => Object.entries(obj).map(([k, v]) => `<option value="${k}" ${k === cur ? 'selected' : ''}>${esc(typeof v === 'string' ? v : v.name)}</option>`).join('');
 const lock = (fixed, act, attrs) => `<button class="lock ${fixed ? 'on' : ''}" data-act="${act}" ${attrs} title="${fixed ? 'Зафиксировано' : 'Тянется'}" aria-pressed="${fixed}">${fixed ? 'фикс' : 'тянется'}</button>`;
+const numIn = (label, k, v, act = 'rule') => `<label>${label}<input type="number" step="any" data-act="${act}" data-k="${k}" value="${v}"></label>`;
 
 function renderPanel() {
   const r = m.rules;
-  $('#panel').innerHTML = `
+  const isCab = m.type === 'cabinet';
+  const dims = `
   <section class="blk">
-    <h2>Габариты, мм</h2>
+    <div class="hrow"><h2>${esc(PRODUCTS[m.kind]?.name || 'Изделие')}</h2><span class="hint">габариты, мм</span></div>
     <div class="dims">
       <label>Ширина<input type="number" data-act="dim" data-k="W" value="${Math.round(m.W)}"></label>
       <label>Высота<input type="number" data-act="dim" data-k="H" value="${Math.round(m.H)}"></label>
       <label>Глубина<input type="number" data-act="dim" data-k="D" value="${Math.round(m.D)}"></label>
     </div>
-    <label class="tog"><input type="checkbox" data-act="linked" ${m.linked ? 'checked' : ''}> Связанные изменения <span class="hint">правка одного размера подгоняет соседние, габарит не меняется</span></label>
-    <div class="row2"><button data-act="open-stretch">Растяжение и фиксация…</button><button data-act="open-rules">Правила…</button></div>
-  </section>
+    ${isCab ? `<label class="tog"><input type="checkbox" data-act="linked" ${m.linked ? 'checked' : ''}> Связанные изменения <span class="hint">правка одного размера подгоняет соседние, габарит не меняется</span></label>
+    <div class="row2"><button data-act="open-stretch">Растяжение и фиксация…</button><button data-act="open-rules">Правила…</button></div>` : '<div class="row2" style="margin-top:12px"><button data-act="open-rules">Правила…</button></div>'}
+  </section>`;
+  const construct = isCab ? `
+  <section class="blk">
+    <h2>Конструкция</h2>
+    <div class="dims two">
+      <label>Основание<select data-act="rule-s" data-k="base">${opt(BASES, r.base)}</select></label>
+      ${r.base === 'plinth' ? numIn('Высота цоколя', 'plinth', r.plinth) : r.base === 'legs' ? numIn('Высота опор', 'legH', r.legH) : '<span></span>'}
+      <label>Верх<select data-act="rule-s" data-k="top">${opt(TOPS, r.top)}</select></label>
+      ${r.top === 'countertop' ? numIn('Толщина столешницы', 'topT', r.topT) : '<span></span>'}
+    </div>
+    <label class="tog"><input type="checkbox" data-act="back" ${r.back ? 'checked' : ''}> Задняя стенка ХДФ</label>
+  </section>` : `
+  <section class="blk">
+    <h2>Конструкция стола</h2>
+    <div class="dims two">
+      ${numIn('Толщина столешницы', 'topT', r.topT)}${numIn('Отступ опор от края', 'legInset', r.legInset)}
+      ${numIn('Высота царги (0 — нет)', 'modesty', r.modesty)}${numIn('Отступ царги от заднего края', 'modestyInset', r.modestyInset)}
+    </div>
+  </section>`;
+  const mats = `
   <section class="blk">
     <h2>Материалы</h2>
     <div class="dims two">
-      <label>Корпус<select data-act="decor" data-k="body">${opt(DECORS, m.decor.body)}</select></label>
-      <label>Фасады<select data-act="decor" data-k="front">${opt(DECORS, m.decor.front)}</select></label>
+      <label>${isCab ? 'Корпус' : 'Опоры и царга'}<select data-act="decor" data-k="body">${opt(DECORS, m.decor.body)}</select></label>
+      <label>${isCab ? 'Фасады' : 'Столешница'}<select data-act="decor" data-k="front">${opt(DECORS, m.decor.front)}</select></label>
     </div>
-    <p class="hint">ЛДСП ${r.t} мм, фасады ${r.tFront} мм, задняя стенка ХДФ ${r.tBack} мм, кромка ${String(r.edgeVisible).replace('.', ',')} / ${String(r.edgeHidden).replace('.', ',')} мм</p>
-  </section>
+    <p class="hint">${Object.keys(m.paint).length ? `Покрашено отдельно: ${Object.keys(m.paint).length} дет. ` : ''}Покраска деталей — кнопка «Покраска» над 3D.</p>
+  </section>`;
+  const secs = !isCab ? '' : `
   <section class="blk">
-    <div class="hrow"><h2>Секции</h2><button data-act="add-sec">+ секция</button></div>
+    <div class="hrow"><h2>Секции</h2>
+      <label class="inl addsec">+ секция<select data-act="add-sec" aria-label="Добавить секцию по шаблону"><option value="">шаблон…</option>${opt(Object.fromEntries(Object.entries(SECTION_PRESETS).map(([k, v]) => [k, v.name])))}<option value="copy">Копия последней</option></select></label>
+    </div>
     ${m.sections.map((s, si) => `
     <div class="sec">
       <div class="shead">
@@ -79,9 +121,10 @@ function renderPanel() {
         ${lock(s.fixed, 'sec-lock', `data-s="${si}"`)}
         <button class="x" data-act="del-sec" data-s="${si}" ${m.sections.length < 2 ? 'disabled' : ''} aria-label="Удалить секцию ${si + 1}">×</button>
       </div>
-      <label class="inl">Створок на дверь
-        <select data-act="leaves" data-s="${si}">${[1, 2, 3].map((k) => `<option ${k === s.leaves ? 'selected' : ''}>${k}</option>`).join('')}</select>
-      </label>
+      <div class="dims two">
+        <label>Шаблон<select data-act="preset" data-s="${si}">${opt({ custom: 'Свой', ...Object.fromEntries(Object.entries(SECTION_PRESETS).map(([k, v]) => [k, v.name])) }, s.preset || 'custom')}</select></label>
+        <label>Створок на дверь<select data-act="leaves" data-s="${si}">${[1, 2, 3].map((k) => `<option ${k === s.leaves ? 'selected' : ''}>${k}</option>`).join('')}</select></label>
+      </div>
       <div class="comps">
         ${s.comps.map((c, ci) => ({ c, ci })).reverse().map(({ c, ci }) => `
         <div class="comp">
@@ -99,6 +142,7 @@ function renderPanel() {
       <button class="add" data-act="add-comp" data-s="${si}">+ отсек сверху</button>
     </div>`).join('')}
   </section>`;
+  $('#panel').innerHTML = dims + construct + mats + secs;
 }
 
 // ---------- Правая панель: спецификация ----------
@@ -106,21 +150,21 @@ function renderSpecs() {
   const s = built.summary;
   const warns = [...layoutWarnings, ...built.warnings];
   const cl = cutList(built.parts);
+  const isCab = m.type === 'cabinet';
   $('#specs').innerHTML = `
   <section class="blk main">
     <h2>${esc(m.name)}</h2>
     <dl class="kv">
+      <dt>Изделие</dt><dd>${esc(PRODUCTS[m.kind]?.name || '')}</dd>
       <dt>Габариты</dt><dd>${s.size} мм</dd>
-      <dt>Секций</dt><dd>${s.sections}</dd>
-      <dt>Дверей</dt><dd>${s.doors}</dd>
-      <dt>Ящиков</dt><dd>${s.drawers}</dd>
+      ${isCab ? `<dt>Секций</dt><dd>${s.sections}</dd><dt>Дверей</dt><dd>${s.doors}</dd><dt>Ящиков</dt><dd>${s.drawers}</dd>` : ''}
       <dt>Деталей</dt><dd>${s.parts}</dd>
       <dt>ЛДСП</dt><dd>${n1((s.area.body || 0) + (s.area.front || 0) + (s.area.box || 0))} м²</dd>
-      <dt>Кромка</dt><dd>${Object.entries(s.edge).map(([k, v]) => `${String(k).replace('.', ',')} мм: ${n1(v)} м`).join('<br>')}</dd>
+      <dt>Кромка</dt><dd>${Object.entries(s.edge).map(([k, v]) => `${mm(k)} мм: ${n1(v)} м`).join('<br>') || '—'}</dd>
     </dl>
   </section>
   ${warns.length ? `<section class="blk warn"><h3>Проверка</h3><ul>${warns.map((w) => `<li>${esc(w)}</li>`).join('')}</ul></section>` : '<section class="blk ok">Ограничения соблюдены</section>'}
-  ${picked ? `<section class="blk pick"><h3>Выбрано: ${esc(picked.name)}</h3><p>${n1(picked.L)} × ${n1(picked.Wd)} × ${picked.T} мм · ${MAT_NAMES[picked.mat]}<br>Кромка: ${picked.edges.map((e) => (e ? String(e).replace('.', ',') : '–')).join(' / ')}</p></section>` : '<p class="hint pad">Нажмите на деталь в 3D, чтобы увидеть её размеры.</p>'}
+  ${picked ? `<section class="blk pick"><h3>Выбрано: ${esc(picked.name)}</h3><p>${n1(picked.L)} × ${n1(picked.Wd)} × ${picked.T} мм · ${MAT_NAMES[picked.mat]} · ${esc(picked.decorName)}<br>Кромка: ${picked.edges.map((e) => (e ? mm(e) : '–')).join(' / ')}</p><button data-act="show-part" data-k="${esc(picked.key)}">Открыть во вкладке «Детали»</button></section>` : '<p class="hint pad">Нажмите на деталь в 3D, чтобы увидеть её размеры.</p>'}
   <details class="blk"><summary>Материалы</summary>
     <dl class="kv">${Object.entries(s.area).map(([k, v]) => `<dt>${MAT_NAMES[k]}</dt><dd>${n1(v)} м²</dd>`).join('')}</dl>
   </details>
@@ -129,22 +173,68 @@ function renderSpecs() {
   </details>
   <details class="blk"><summary>Детали (${cl.length} позиций)</summary>
     <div class="tw"><table><thead><tr><th>Деталь</th><th>Д</th><th>Ш</th><th>Т</th><th>Шт</th></tr></thead>
-    <tbody>${cl.map((r) => `<tr><td>${esc(r.name)}</td><td>${n1(r.L)}</td><td>${n1(r.Wd)}</td><td>${r.T}</td><td>${r.qty}</td></tr>`).join('')}</tbody></table></div>
+    <tbody>${cl.map((r, i) => `<tr class="lnk" data-act="row-part" data-i="${i}"><td>${esc(r.name)}</td><td>${n1(r.L)}</td><td>${n1(r.Wd)}</td><td>${r.T}</td><td>${r.qty}</td></tr>`).join('')}</tbody></table></div>
   </details>`;
+}
+
+// ---------- Вкладка «Детали» ----------
+function renderParts() {
+  const cl = cutList(built.parts);
+  partRow = Math.min(partRow, cl.length - 1);
+  const row = cl[partRow];
+  const p = built.parts.find((x) => x.key === row.keys[0]);
+  $('#plist').innerHTML = `<table><thead><tr><th>Деталь</th><th>Д × Ш</th><th>Шт</th></tr></thead><tbody>${cl.map((r, i) => `
+    <tr class="lnk ${i === partRow ? 'cur' : ''}" data-act="row-part" data-i="${i}"><td><span class="sw" style="background:${esc(built.parts.find((x) => x.key === r.keys[0]).color)}"></span>${esc(r.name)}</td><td>${n1(r.L)} × ${n1(r.Wd)}</td><td>${r.qty}</td></tr>`).join('')}</tbody></table>`;
+  $('#pinfo').innerHTML = `
+    <h2>${esc(row.name)}</h2>
+    <dl class="kv">
+      <dt>Длина</dt><dd>${n1(row.L)} мм</dd><dt>Ширина</dt><dd>${n1(row.Wd)} мм</dd><dt>Толщина</dt><dd>${row.T} мм</dd>
+      <dt>Количество</dt><dd>${row.qty} шт</dd><dt>Материал</dt><dd>${MAT_NAMES[row.mat]}</dd><dt>Декор</dt><dd>${esc(row.decorName)}</dd>
+      <dt>Кромка Д1 / Д2</dt><dd>${row.edges.slice(0, 2).map((e) => (e ? mm(e) : '–')).join(' / ')}</dd>
+      <dt>Кромка Ш1 / Ш2</dt><dd>${row.edges.slice(2).map((e) => (e ? mm(e) : '–')).join(' / ')}</dd>
+    </dl>
+    <p class="legend"><span style="background:${EDGE_COLORS.thick}"></span>кромка ${mm(m.rules.edgeVisible)} мм&nbsp; <span style="background:${EDGE_COLORS.thin}"></span>кромка ${mm(m.rules.edgeHidden)} мм</p>
+    <h3>Покрасить эти детали (${row.qty} шт)</h3>
+    <div class="pal">${palette('paint-row')}</div>`;
+  pview.show(p, m.rules.edgeVisible);
+}
+
+const palette = (act) => Object.entries(DECORS).map(([k, d]) => `<button class="swb ${paint.color === k ? 'on' : ''}" data-act="${act}" data-c="${k}" title="${esc(d.name)}" aria-label="${esc(d.name)}" style="background:${d.color}"></button>`).join('')
+  + `<label class="swc" title="Свой цвет"><input type="color" data-act="${act}-custom" value="${/^#/.test(paint.color) ? paint.color : '#c0392b'}" aria-label="Свой цвет"></label>`;
+
+function renderPaintBar() {
+  $('#paintbar').hidden = !paint.on;
+  $('#paintbtn').setAttribute('aria-pressed', paint.on);
+  if (!paint.on) return;
+  $('#paintbar').innerHTML = `<div class="pal">${palette('pick-color')}</div>
+    <select data-act="paint-scope" aria-label="Что красить">${opt({ one: 'Одну деталь', same: 'Все такие же', group: 'Всю группу' }, paint.scope)}</select>
+    <button data-act="paint-clear">Сбросить покраску</button><span class="hint">Нажмите на деталь, чтобы покрасить</span>`;
 }
 
 function render() {
   renderPanel();
   renderSpecs();
+  renderPaintBar();
   view.update(m, built);
+  if (tab === 'parts') renderParts();
   $('#name').value = m.name;
   $('#undo').disabled = !undo.length;
   $('#redo').disabled = !redo.length;
 }
 
+function setTab(t) {
+  tab = t;
+  document.querySelectorAll('[data-tab]').forEach((b) => b.setAttribute('aria-selected', b.dataset.tab === t));
+  $('#asm').hidden = t !== 'asm';
+  $('#parts').hidden = t !== 'parts';
+  pview.setActive(t === 'parts');
+  if (t === 'parts') renderParts();
+}
+
 // ---------- События ----------
 const num = (el) => { const v = parseFloat(el.value); return Number.isFinite(v) && v > 0 ? v : null; };
 const comp = (el) => m.sections[+el.dataset.s].comps[+el.dataset.c];
+const markCustom = (el) => { m.sections[+el.dataset.s].preset = 'custom'; };
 
 document.addEventListener('change', (e) => {
   const el = e.target, a = el.dataset.act;
@@ -152,22 +242,55 @@ document.addEventListener('change', (e) => {
   const v = num(el);
   if (a === 'dim' && v) commit((m) => { m[el.dataset.k] = v; });
   if (a === 'linked') commit((m) => { m.linked = el.checked; });
+  if (a === 'back') commit((m) => { m.rules.back = el.checked ? 1 : 0; });
   if (a === 'decor') commit((m) => { m.decor[el.dataset.k] = el.value; });
   if (a === 'sec-w' && v) commit((m) => setSectionWidth(m, +el.dataset.s, v));
-  if (a === 'comp-h' && v) commit((m) => setCompHeight(m, +el.dataset.s, +el.dataset.c, v));
+  if (a === 'comp-h' && v) commit((m) => { markCustom(el); return setCompHeight(m, +el.dataset.s, +el.dataset.c, v); });
   if (a === 'leaves') commit((m) => { m.sections[+el.dataset.s].leaves = +el.value; });
-  if (a === 'ndr' && v) commit(() => { comp(el).drawers = Math.min(8, Math.round(v)); });
+  if (a === 'ndr' && v) commit(() => { markCustom(el); comp(el).drawers = Math.min(8, Math.round(v)); });
   if (a === 'fill') commit(() => {
+    markCustom(el);
     const c = comp(el); c.fill = el.value;
     if (c.fill === 'drawers') { c.drawers = c.drawers || 2; c.front = 'drawer'; } else if (c.front === 'drawer') c.front = 'door';
   });
   if (a === 'front') commit(() => {
+    markCustom(el);
     const c = comp(el); c.front = el.value;
     if (c.front === 'drawer') { c.fill = 'drawers'; c.drawers = c.drawers || 2; } else if (c.fill === 'drawers') c.fill = 'none';
   });
-  if (a === 'rule' && v !== null) commit((m) => { m.rules[el.dataset.k] = parseFloat(el.value); });
+  if (a === 'preset' && el.value !== 'custom') commit((m) => {
+    const s = m.sections[+el.dataset.s];
+    const front = s.comps.some((c) => c.front === 'door') ? 'door' : 'open';
+    s.comps = presetSection(el.value, front, s.leaves).comps;
+    s.preset = el.value;
+  });
+  if (a === 'add-sec' && el.value) commit((m) => {
+    let s;
+    if (el.value === 'copy') {
+      s = JSON.parse(JSON.stringify(m.sections.at(-1)));
+      s.id = newId('s'); s.comps.forEach((c) => { c.id = newId('c'); });
+    } else s = presetSection(el.value, 'door', m.sections.at(-1)?.leaves || 2);
+    s.fixed = false;
+    s.w = m.sections.reduce((a, x) => a + x.w, 0) / m.sections.length;
+    if (!m.linked) m.W += s.w + m.rules.t;
+    m.sections.push(s);
+  });
+  if (a === 'rule' && el.value !== '' && Number.isFinite(+el.value)) commit((m) => { m.rules[el.dataset.k] = parseFloat(el.value); });
+  if (a === 'rule-s') commit((m) => { m.rules[el.dataset.k] = el.value; });
   if (a === 'fronts-view') { view.setFronts(el.value); view.update(m, built); }
+  if (a === 'paint-scope') paint.scope = el.value;
+  if (a === 'pick-color-custom') { paint.color = el.value; renderPaintBar(); }
+  if (a === 'paint-row-custom') paintRow(el.value);
+  if (a === 'zoom') view.setZoom(2 ** +el.value);
 });
+
+function paintRow(color) {
+  const row = cutList(built.parts)[partRow];
+  paint.color = color;
+  commit((m) => { row.keys.forEach((k) => { m.paint[k] = color; }); });
+  const idx = cutList(built.parts).findIndex((r) => r.keys.includes(row.keys[0]));
+  if (idx >= 0) { partRow = idx; renderParts(); }
+}
 
 document.addEventListener('click', (e) => {
   const el = e.target.closest('[data-act]');
@@ -175,18 +298,28 @@ document.addEventListener('click', (e) => {
   const a = el.dataset.act, si = +el.dataset.s, ci = +el.dataset.c;
   if (a === 'sec-lock') commit((m) => { m.sections[si].fixed = !m.sections[si].fixed; });
   if (a === 'comp-lock') commit((m) => { const c = m.sections[si].comps[ci]; c.fixed = !c.fixed; });
-  if (a === 'del-comp') commit((m) => { m.sections[si].comps.splice(ci, 1); });
-  if (a === 'add-comp') commit((m) => { m.sections[si].comps.push(compartment(300, 'none', false, { front: m.sections[si].comps.at(-1)?.front || 'door' })); });
+  if (a === 'del-comp') commit((m) => { m.sections[si].comps.splice(ci, 1); m.sections[si].preset = 'custom'; });
+  if (a === 'add-comp') commit((m) => { m.sections[si].comps.push(compartment(300, 'none', false, { front: m.sections[si].comps.at(-1)?.front || 'door' })); m.sections[si].preset = 'custom'; });
   if (a === 'del-sec') commit((m) => { m.sections.splice(si, 1); });
-  if (a === 'add-sec') commit((m) => {
-    const last = JSON.parse(JSON.stringify(m.sections.at(-1)));
-    last.id = newId('s'); last.fixed = false;
-    last.comps.forEach((c) => { c.id = newId('c'); });
-    if (m.linked) { m.sections.push(last); } else { m.W += last.w + m.rules.t; m.sections.push(last); }
-  });
   if (a === 'open-stretch') openStretch();
   if (a === 'open-rules') openRules();
   if (a === 'close') closeModal();
+  if (a === 'pick-color') { paint.color = el.dataset.c; renderPaintBar(); }
+  if (a === 'paint-clear') commit((m) => { m.paint = {}; });
+  if (a === 'paint-row') paintRow(el.dataset.c);
+  if (a === 'row-part') { partRow = +el.dataset.i; setTab('parts'); }
+  if (a === 'show-part') { partRow = Math.max(0, cutList(built.parts).findIndex((r) => r.keys.includes(el.dataset.k))); setTab('parts'); }
+  if (a === 'zoom-in') view.setZoom(view.zoom() * 1.25);
+  if (a === 'zoom-out') view.setZoom(view.zoom() / 1.25);
+  if (a === 'zoom-fit') view.reframe(m);
+});
+
+$('#paintbtn').onclick = () => { paint.on = !paint.on; if (paint.on) { picked = null; view.select(null); renderSpecs(); } renderPaintBar(); };
+document.querySelectorAll('[data-tab]').forEach((b) => { b.onclick = () => setTab(b.dataset.tab); });
+$('#zoomr').addEventListener('input', (e) => view.setZoom(2 ** +e.target.value));
+view.onZoom((z) => {
+  $('#zoomr').value = Math.log2(Math.max(0.25, Math.min(4, z)));
+  $('#zoomv').textContent = `${Math.round(z * 100)}%`;
 });
 
 // ---------- Окна ----------
@@ -195,7 +328,7 @@ function openModal(title, html) {
   modal.innerHTML = `<div class="box" role="dialog" aria-modal="true" aria-label="${esc(title)}"><div class="mh"><h2>${esc(title)}</h2><button class="x" data-act="close" aria-label="Закрыть">×</button></div>${html}</div>`;
   modal.hidden = false;
 }
-function closeModal() { modal.hidden = true; modal.innerHTML = ''; }
+function closeModal() { modal.hidden = true; modal.innerHTML = ''; modal.onclick = null; }
 modal.addEventListener('click', (e) => { if (e.target === modal) closeModal(); });
 
 function openStretch() {
@@ -216,46 +349,52 @@ function openStretch() {
 
 const RULE_LABELS = {
   t: 'Толщина корпуса', tFront: 'Толщина фасадов', tBox: 'Толщина ЛДСП ящиков', tBack: 'Толщина задней стенки',
-  plinth: 'Высота цоколя', plinthSetback: 'Отступ цоколя', gap: 'Зазор между фасадами', shelfSetback: 'Отступ полки спереди',
-  runnerGap: 'Зазор под направляющую (на сторону)', edgeVisible: 'Кромка видимая', edgeHidden: 'Кромка скрытая', sheetL: 'Лист, длина', sheetW: 'Лист, ширина',
+  plinth: 'Высота цоколя', plinthSetback: 'Отступ цоколя', legH: 'Высота опор', topT: 'Толщина столешницы',
+  topOverFront: 'Свес столешницы спереди', topOverSide: 'Свес столешницы по бокам',
+  gap: 'Зазор между фасадами', shelfSetback: 'Отступ полки спереди', runnerGap: 'Зазор под направляющую (на сторону)',
+  edgeVisible: 'Кромка видимая', edgeHidden: 'Кромка скрытая', sheetL: 'Лист, длина', sheetW: 'Лист, ширина',
+  legInset: 'Отступ опор от края', modesty: 'Высота царги', modestyInset: 'Отступ царги от заднего края',
 };
 function openRules() {
-  modal.onclick = null;
-  openModal('Правила построения', `<div class="rules">${Object.keys(DEFAULT_RULES).map((k) => `<label>${RULE_LABELS[k]}, мм<input type="number" step="any" data-act="rule" data-k="${k}" value="${m.rules[k]}"></label>`).join('')}</div>
+  const defs = m.type === 'table' ? DEFAULT_TABLE : DEFAULT_RULES;
+  const keys = Object.keys(defs).filter((k) => typeof defs[k] === 'number' && RULE_LABELS[k]);
+  openModal('Правила построения', `<div class="rules">${keys.map((k) => numIn(`${RULE_LABELS[k]}, мм`, k, m.rules[k])).join('')}</div>
     <div class="row2"><button data-act="rules-reset">Сбросить</button><button data-act="close" class="pri">Готово</button></div>`);
-  modal.onclick = (e) => { if (e.target.dataset.act === 'rules-reset') { commit((m) => { m.rules = { ...DEFAULT_RULES }; }); openRules(); } };
+  modal.onclick = (e) => { if (e.target.dataset.act === 'rules-reset') { commit((m) => { m.rules = { ...defs, ...(PRODUCTS[m.kind]?.rules || {}) }; }); openRules(); } };
 }
 
-function openWizard() {
-  modal.onclick = null;
+function openWizard(kind = 'wardrobe') {
+  const P = PRODUCTS[kind];
+  const isCab = P.type === 'cabinet';
   const f = (k, label, v, t = 'number') => `<label>${label}<input type="${t}" name="${k}" value="${esc(v)}"></label>`;
   openModal('Новый проект: вопросы', `<form id="wiz" class="rules">
-    ${f('name', 'Название', 'Новый шкаф', 'text')}
-    ${f('W', 'Ширина, мм', 1800)}${f('H', 'Высота, мм', 2400)}${f('D', 'Глубина, мм', 600)}
-    ${f('sections', 'Секций', 2)}${f('leaves', 'Створок на секцию', 2)}
-    ${f('drawers', 'Ящиков внизу (на секцию)', 2)}${f('shelves', 'Полок сверху (на секцию)', 2)}
-    <label>Штанга<select name="rail"><option value="1">Да</option><option value="">Нет</option></select></label>
-    <label>Двери<select name="doors"><option value="1">Да</option><option value="">Открытый шкаф</option></select></label>
-    ${f('t', 'Толщина ЛДСП, мм', 18)}${f('plinth', 'Цоколь, мм', 90)}${f('gap', 'Зазор фасадов, мм', 3)}
-    <label>Корпус<select name="body">${opt(DECORS, 'white')}</select></label>
-    <label>Фасады<select name="front">${opt(DECORS, 'white')}</select></label>
+    <label class="full">Что делаем?<select name="kind" id="wkind">${opt(Object.fromEntries(Object.entries(PRODUCTS).map(([k, v]) => [k, v.name])), kind)}</select></label>
+    ${f('name', 'Название', P.name, 'text')}
+    ${f('W', 'Ширина, мм', P.W)}${f('H', 'Высота, мм', P.H)}${f('D', 'Глубина, мм', P.D)}
+    ${isCab ? `${f('sections', 'Секций', P.sections.length)}
+    <label>Наполнение секций<select name="preset"><option value="">как обычно для «${esc(P.name)}»</option>${opt(Object.fromEntries(Object.entries(SECTION_PRESETS).map(([k, v]) => [k, v.name])))}</select></label>
+    ${f('leaves', 'Створок на секцию', P.sections[0][1])}
+    <label>Двери<select name="doors"><option value="1">Да</option><option value="">Без дверей</option></select></label>
+    ${f('t', 'Толщина ЛДСП, мм', 18)}` : ''}
+    <label>${isCab ? 'Корпус' : 'Опоры'}<select name="body">${opt(DECORS, 'white')}</select></label>
+    <label>${isCab ? 'Фасады' : 'Столешница'}<select name="front">${opt(DECORS, 'white')}</select></label>
     <div class="row2 full"><button type="button" data-act="close">Отмена</button><button class="pri">Создать</button></div>
   </form>`);
+  $('#wkind').onchange = (e) => openWizard(e.target.value);
   $('#wiz').onsubmit = (e) => {
     e.preventDefault();
     const a = Object.fromEntries(new FormData(e.target));
-    a.rail = !!a.rail; a.doors = !!a.doors; a.drawers = +a.drawers; a.shelves = +a.shelves;
-    commit(() => { m = fromWizard(a); });
+    if ('doors' in a) a.doors = !!a.doors;
+    commit(() => { m = newProduct(a.kind, a); });
     view.reframe(m);
     closeModal();
   };
 }
 
 function openCutList() {
-  modal.onclick = null;
   const cl = cutList(built.parts);
-  openModal('Карта раскроя', `<div class="tw big"><table><thead><tr><th>№</th><th>Деталь</th><th>Материал</th><th>Длина</th><th>Ширина</th><th>Толщ.</th><th>Шт</th><th>Кромка Д1/Д2/Ш1/Ш2</th></tr></thead>
-    <tbody>${cl.map((r, i) => `<tr><td>${i + 1}</td><td>${esc(r.name)}</td><td>${MAT_NAMES[r.mat]}</td><td>${n1(r.L)}</td><td>${n1(r.Wd)}</td><td>${r.T}</td><td>${r.qty}</td><td>${r.edges.map((x) => (x ? String(x).replace('.', ',') : '–')).join(' / ')}</td></tr>`).join('')}</tbody></table></div>
+  openModal('Карта раскроя', `<div class="tw big"><table><thead><tr><th>№</th><th>Деталь</th><th>Материал</th><th>Декор</th><th>Длина</th><th>Ширина</th><th>Толщ.</th><th>Шт</th><th>Кромка Д1/Д2/Ш1/Ш2</th></tr></thead>
+    <tbody>${cl.map((r, i) => `<tr><td>${i + 1}</td><td>${esc(r.name)}</td><td>${MAT_NAMES[r.mat]}</td><td>${esc(r.decorName)}</td><td>${n1(r.L)}</td><td>${n1(r.Wd)}</td><td>${r.T}</td><td>${r.qty}</td><td>${r.edges.map((x) => (x ? mm(x) : '–')).join(' / ')}</td></tr>`).join('')}</tbody></table></div>
     <div class="row2"><button data-act="csv">Скачать для Excel (CSV)</button><button data-act="close" class="pri">Закрыть</button></div>`);
   modal.onclick = (e) => { if (e.target.dataset.act === 'csv') exportAs('csv'); };
 }
@@ -274,11 +413,11 @@ $('#menu').addEventListener('click', (e) => {
   const b = e.target.closest('button[data-w]');
   if (!b) return;
   const w = b.dataset.w;
-  if (w === 'new') openWizard();
+  if (w === 'new') openWizard(m.kind in PRODUCTS ? m.kind : 'wardrobe');
   if (w === 'example') { commit(() => { m = exampleWardrobe(); }); view.reframe(m); }
   if (w === 'open') $('#file').click();
   if (w === 'cut') openCutList();
-  if (w === 'spec') { $('#specs').scrollTop = 0; document.querySelectorAll('#specs details').forEach((d) => { d.open = true; }); }
+  if (w === 'spec') { setTab('asm'); $('#specs').scrollTop = 0; document.querySelectorAll('#specs details').forEach((d) => { d.open = true; }); }
   if (['csv', 'obj', 'dxf', 'json', 'png'].includes(w)) exportAs(w);
   b.closest('details')?.removeAttribute('open');
 });
@@ -287,13 +426,13 @@ $('#file').addEventListener('change', async (e) => {
   if (!f) return;
   try {
     const data = JSON.parse(await f.text());
-    if (!data.sections || !data.rules) throw new Error('не тот формат');
-    commit(() => { m = data; });
+    if (!data.rules) throw new Error('не тот формат');
+    commit(() => { m = migrate(data); });
     view.reframe(m);
   } catch (err) { alertBox(`Не удалось открыть файл: ${err.message}`); }
   e.target.value = '';
 });
-function alertBox(msg) { modal.onclick = null; openModal('Сообщение', `<p>${esc(msg)}</p><div class="row2"><button data-act="close" class="pri">OK</button></div>`); }
+function alertBox(msg) { openModal('Сообщение', `<p>${esc(msg)}</p><div class="row2"><button data-act="close" class="pri">OK</button></div>`); }
 
 $('#name').addEventListener('change', (e) => commit((m) => { m.name = e.target.value.trim() || 'Без названия'; }));
 $('#undo').onclick = () => step(undo, redo);
@@ -305,6 +444,32 @@ document.addEventListener('keydown', (e) => {
   if (e.key.toLowerCase() === 'y') { e.preventDefault(); step(redo, undo); }
 });
 
+// Перетаскиваемые границы панелей: ширина 3D-области меняется мышью.
+const app = $('.app');
+const applyWidths = () => {
+  if (ui.lw) app.style.setProperty('--lw', `${ui.lw}px`);
+  if (ui.rw) app.style.setProperty('--rw', `${ui.rw}px`);
+};
+document.querySelectorAll('.split').forEach((h) => {
+  h.addEventListener('pointerdown', (e) => {
+    e.preventDefault();
+    h.setPointerCapture(e.pointerId);
+    const left = h.dataset.side === 'l';
+    const move = (ev) => {
+      const r = app.getBoundingClientRect();
+      if (left) ui.lw = Math.max(240, Math.min(640, ev.clientX - r.left));
+      else ui.rw = Math.max(220, Math.min(560, r.right - ev.clientX));
+      applyWidths();
+    };
+    const up = () => { h.removeEventListener('pointermove', move); saveUi(); };
+    h.addEventListener('pointermove', move);
+    h.addEventListener('pointerup', up, { once: true });
+  });
+  h.addEventListener('dblclick', () => { delete ui.lw; delete ui.rw; app.style.removeProperty('--lw'); app.style.removeProperty('--rw'); saveUi(); });
+});
+applyWidths();
+
 m = load();
 recompute();
 render();
+setTab('asm');

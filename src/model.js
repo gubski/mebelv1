@@ -1,52 +1,96 @@
 // Описание изделия (проект). Все размеры в миллиметрах.
-// Шкаф = корпус + секции слева направо; секция = отсеки снизу вверх, разделённые полками.
+// Корпусное изделие = корпус + секции слева направо; секция = отсеки снизу вверх, разделённые полками.
+// Стол = столешница + опоры + царга (отдельный набор правил).
 
 export const DECORS = {
   white: { name: 'Белый', color: '#f2f1ed' },
   sonoma: { name: 'Дуб сонома', color: '#d8bf96' },
-  grey: { name: 'Серый графит', color: '#6b6e73' },
+  craft: { name: 'Дуб крафт', color: '#c49a62' },
+  walnut: { name: 'Орех', color: '#7a5537' },
   wenge: { name: 'Венге', color: '#4a3528' },
   beige: { name: 'Кашемир', color: '#d9cfc1' },
+  grey: { name: 'Серый графит', color: '#6b6e73' },
+  black: { name: 'Чёрный', color: '#2a2b2e' },
+  sage: { name: 'Шалфей', color: '#a9b8a0' },
+  navy: { name: 'Тёмно-синий', color: '#2f3d55' },
 };
 
-export const FILLS = {
-  none: 'Пусто',
-  rail: 'Штанга',
-  drawers: 'Ящики',
-};
-
-export const FRONTS = {
-  door: 'Дверь',
-  drawer: 'Фасады ящиков',
-  open: 'Открыто',
-};
+export const FILLS = { none: 'Пусто', rail: 'Штанга', drawers: 'Ящики' };
+export const FRONTS = { door: 'Дверь', drawer: 'Фасады ящиков', open: 'Открыто' };
+export const BASES = { plinth: 'Цоколь', legs: 'Опоры', none: 'Без основания (навесной)' };
+export const TOPS = { panel: 'Крыша ЛДСП', countertop: 'Столешница' };
 
 let uid = 0;
 export const newId = (p = 'x') => `${p}${Date.now().toString(36)}${(uid++).toString(36)}`;
 
 export function compartment(h, fill = 'none', fixed = false, extra = {}) {
-  return { id: newId('c'), h, fixed, fill, drawers: fill === 'drawers' ? 2 : 0, ...extra };
+  return { id: newId('c'), h, fixed, fill, drawers: fill === 'drawers' ? 2 : 0, front: 'door', ...extra };
 }
 
-export function section(w, comps, leaves = 2, fixed = false) {
-  return { id: newId('s'), w, fixed, leaves, comps };
+export function section(w, comps, leaves = 2, fixed = false, preset = 'custom') {
+  return { id: newId('s'), w, fixed, leaves, preset, comps };
 }
 
-// Значения по умолчанию для правил (меняются в окне «Параметры правил»).
-export const DEFAULT_RULES = {
-  t: 18,            // толщина корпуса (ЛДСП)
-  tFront: 18,       // толщина фасадов
-  tBox: 16,         // толщина ЛДСП ящиков
-  tBack: 4,         // задняя стенка ХДФ/ДВП
-  plinth: 90,       // высота цоколя
-  plinthSetback: 0, // отступ цоколя от переднего края
-  gap: 3,           // зазор между фасадами
-  shelfSetback: 20, // отступ полки от переднего края
-  runnerGap: 13,    // зазор под направляющую с каждой стороны ящика
-  edgeVisible: 2,   // кромка на видимых торцах
-  edgeHidden: 0.4,  // кромка на скрытых торцах
-  sheetL: 2800, sheetW: 2070, // формат листа
+// Шаблоны секций: отсеки снизу вверх с примерными высотами (точные подгонит раскладка).
+const C = compartment;
+export const SECTION_PRESETS = {
+  shelves: { name: 'Полки', make: (f) => [C(350, 'none', false, { front: f }), C(350, 'none', false, { front: f }), C(350, 'none', false, { front: f }), C(350, 'none', false, { front: f }), C(350, 'none', false, { front: f })] },
+  rail: { name: 'Штанга + полки', make: (f) => [C(1100, 'rail', false, { front: f }), C(300, 'none', true, { front: f }), C(300, 'none', true, { front: f })] },
+  rail2: { name: 'Две штанги', make: (f) => [C(950, 'rail', false, { front: f }), C(950, 'rail', false, { front: f }), C(300, 'none', true, { front: f })] },
+  drawersShelves: { name: 'Ящики + полки', make: (f) => [C(760, 'drawers', false, { front: 'drawer', drawers: 3 }), C(350, 'none', false, { front: f }), C(350, 'none', false, { front: f }), C(350, 'none', false, { front: f })] },
+  drawersRail: { name: 'Ящики + штанга', make: (f) => [C(760, 'drawers', false, { front: 'drawer', drawers: 3 }), C(130, 'none', true, { front: f }), C(995, 'rail', false, { front: f }), C(290, 'none', true, { front: f }), C(290, 'none', true, { front: f })] },
+  drawers: { name: 'Только ящики', make: () => [C(800, 'drawers', false, { front: 'drawer', drawers: 4 })] },
+  open: { name: 'Открытый стеллаж', make: () => [C(350, 'none', false, { front: 'open' }), C(350, 'none', false, { front: 'open' }), C(350, 'none', false, { front: 'open' }), C(350, 'none', false, { front: 'open' })] },
+  shoes: { name: 'Обувная', make: (f) => [C(180, 'none', false, { front: f }), C(180, 'none', false, { front: f }), C(180, 'none', false, { front: f }), C(180, 'none', false, { front: f }), C(180, 'none', false, { front: f }), C(400, 'none', false, { front: f })] },
+  oneDoor: { name: 'Пустая за дверью', make: (f) => [C(1000, 'none', false, { front: f })] },
+  shelfDoorTop: { name: 'Открытая полка + дверь', make: (f) => [C(300, 'none', true, { front: 'open' }), C(600, 'none', false, { front: f })] },
 };
+
+export function presetSection(key, front = 'door', leaves = 2) {
+  const p = SECTION_PRESETS[key] || SECTION_PRESETS.shelves;
+  return section(0, p.make(front), leaves, false, key);
+}
+
+// Значения по умолчанию для правил (меняются в окне «Правила»).
+export const DEFAULT_RULES = {
+  t: 18, tFront: 18, tBox: 16, tBack: 4,
+  base: 'plinth', plinth: 90, plinthSetback: 0, legH: 100,
+  top: 'panel', topT: 38, topOverFront: 20, topOverSide: 0,
+  back: 1,
+  gap: 3, shelfSetback: 20, runnerGap: 13,
+  edgeVisible: 2, edgeHidden: 0.4,
+  sheetL: 2800, sheetW: 2070,
+};
+
+// Виды изделий. Корпусные виды отличаются только начальными параметрами.
+export const PRODUCTS = {
+  wardrobe: { name: 'Шкаф распашной', type: 'cabinet', W: 1800, H: 2400, D: 600, rules: {}, sections: [['drawersRail', 2], ['drawersRail', 2]] },
+  chest: { name: 'Комод', type: 'cabinet', W: 1000, H: 900, D: 450, rules: { base: 'legs', legH: 100 }, sections: [['drawers', 1], ['drawers', 1]] },
+  kitchenBase: { name: 'Тумба кухонная', type: 'cabinet', W: 600, H: 850, D: 560, rules: { base: 'legs', legH: 100, top: 'countertop', topOverFront: 40 }, sections: [['shelfDoorTop', 1]] },
+  wall: { name: 'Шкаф навесной', type: 'cabinet', W: 800, H: 720, D: 320, rules: { base: 'none' }, sections: [['shelves', 2]] },
+  shelving: { name: 'Стеллаж', type: 'cabinet', W: 1200, H: 2000, D: 350, rules: { base: 'plinth', plinth: 60 }, sections: [['open', 1], ['open', 1], ['open', 1]] },
+  pencil: { name: 'Пенал', type: 'cabinet', W: 450, H: 2100, D: 400, rules: {}, sections: [['shelves', 1]] },
+  tv: { name: 'ТВ-тумба', type: 'cabinet', W: 1600, H: 500, D: 400, rules: { base: 'legs', legH: 60 }, sections: [['drawers', 1], ['open', 1], ['drawers', 1]] },
+  desk: { name: 'Стол письменный', type: 'table', W: 1200, H: 750, D: 600 },
+};
+
+export const DEFAULT_TABLE = { topT: 26, legInset: 50, modesty: 300, modestyInset: 100, t: 18, edgeVisible: 2, edgeHidden: 0.4, sheetL: 2800, sheetW: 2070 };
+
+export function newProduct(kind, over = {}) {
+  const P = PRODUCTS[kind] || PRODUCTS.wardrobe;
+  const base = {
+    version: 2, kind, type: P.type, name: over.name || P.name,
+    W: +over.W || P.W, H: +over.H || P.H, D: +over.D || P.D,
+    linked: true, paint: {},
+    decor: { body: over.body || 'white', front: over.front || 'white' },
+  };
+  if (P.type === 'table') return { ...base, rules: { ...DEFAULT_TABLE }, sections: [] };
+  const rules = { ...DEFAULT_RULES, ...P.rules };
+  if (over.t) rules.t = +over.t;
+  const n = +over.sections || P.sections.length;
+  const tpl = over.preset ? Array.from({ length: n }, () => [over.preset, P.sections[0][1]]) : Array.from({ length: n }, (_, i) => P.sections[i % P.sections.length]);
+  return { ...base, rules, sections: tpl.map(([key, leaves]) => presetSection(key, over.doors === false ? 'open' : 'door', +over.leaves || leaves)) };
+}
 
 // Пример из чертежа 30605977.000_СБ: шкаф 1800 × 2694 × 570, две секции,
 // вверху по две двери на секцию, внизу по три ящика.
@@ -57,35 +101,27 @@ export function exampleWardrobe() {
     compartment(995, 'rail', false, { front: 'door' }),
     compartment(290, 'none', true, { front: 'door' }),
     compartment(290, 'none', true, { front: 'door' }),
-  ], 2);
+  ], 2, false, 'drawersRail');
   return {
-    version: 1,
+    version: 2, kind: 'wardrobe', type: 'cabinet',
     name: 'Шкаф 30605977',
     W: 1800, H: 2694, D: 570,
-    linked: true,
+    linked: true, paint: {},
     rules: { ...DEFAULT_RULES },
     decor: { body: 'white', front: 'white' },
     sections: [sec(), sec()],
   };
 }
 
-// Новый проект по ответам мастера.
-export function fromWizard(a) {
-  const n = Math.max(1, a.sections | 0);
-  const mk = () => {
-    const comps = [];
-    if (a.drawers > 0) comps.push(compartment(240 * a.drawers + 40, 'drawers', false, { front: 'drawer', drawers: a.drawers }));
-    comps.push(compartment(1000, a.rail ? 'rail' : 'none', false, { front: a.doors ? 'door' : 'open' }));
-    for (let i = 0; i < (a.shelves | 0); i++) comps.push(compartment(300, 'none', false, { front: a.doors ? 'door' : 'open' }));
-    return section(0, comps, a.leaves | 0 || 1);
-  };
-  return {
-    version: 1,
-    name: a.name || 'Новый шкаф',
-    W: +a.W, H: +a.H, D: +a.D,
-    linked: true,
-    rules: { ...DEFAULT_RULES, t: +a.t || 18, plinth: Number.isFinite(+a.plinth) ? +a.plinth : 90, gap: +a.gap || 3 },
-    decor: { body: a.body || 'white', front: a.front || 'white' },
-    sections: Array.from({ length: n }, mk),
-  };
+// Старые проекты (версия 1) дополняются новыми полями.
+export function migrate(m) {
+  if (!m || typeof m !== 'object') return exampleWardrobe();
+  m.type ||= 'cabinet';
+  m.kind ||= m.type === 'table' ? 'desk' : 'wardrobe';
+  m.paint ||= {};
+  m.decor ||= { body: 'white', front: 'white' };
+  m.rules = { ...(m.type === 'table' ? DEFAULT_TABLE : DEFAULT_RULES), ...(m.rules || {}) };
+  m.sections ||= [];
+  m.version = 2;
+  return m;
 }

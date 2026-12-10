@@ -25,11 +25,15 @@ export function distribute(total, items, key, pinnedId = null) {
 }
 
 export const innerWidth = (m) => m.W - (m.sections.length + 1) * m.rules.t;
-export const innerHeight = (m, sec) => m.H - m.rules.plinth - (sec.comps.length + 1) * m.rules.t;
+// Высота основания (цоколь или опоры) и столешницы над корпусом.
+export const baseH = (m) => (m.rules.base === 'plinth' ? m.rules.plinth : m.rules.base === 'legs' ? m.rules.legH : 0);
+export const topH = (m) => (m.rules.top === 'countertop' ? m.rules.topT : 0);
+export const innerHeight = (m, sec) => m.H - baseH(m) - topH(m) - (sec.comps.length + 1) * m.rules.t;
 
 // Подгоняет ширины секций и высоты отсеков под габариты. Меняет модель на месте.
 export function solve(m, pin = {}) {
   const warnings = [];
+  if (m.type !== 'cabinet' || !m.sections.length) return warnings;
   warnings.push(...distribute(innerWidth(m), m.sections, 'w', pin.section));
   for (const s of m.sections) warnings.push(...distribute(innerHeight(m, s), s.comps, 'h', pin.comp));
   return [...new Set(warnings)];

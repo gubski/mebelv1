@@ -1,0 +1,73 @@
+import * as THREE from 'three';
+import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
+
+const S = 0.001;
+export const EDGE_COLORS = { thick: '#e0453a', thin: '#1f5fbf' };
+
+// Отдельная деталь в 3D: длина по X, ширина по Y, толщина по Z; кромки подсвечены цветом.
+export function createPartView(host) {
+  const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
+  renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+  host.appendChild(renderer.domElement);
+  const scene = new THREE.Scene();
+  scene.background = new THREE.Color('#f4f5f7');
+  const camera = new THREE.PerspectiveCamera(30, 1, 0.01, 100);
+  const controls = new OrbitControls(camera, renderer.domElement);
+  controls.enableDamping = true;
+  scene.add(new THREE.HemisphereLight('#ffffff', '#b9bec7', 1.7));
+  const sun = new THREE.DirectionalLight('#ffffff', 1.4);
+  sun.position.set(2, 3, 4);
+  scene.add(sun);
+  const group = new THREE.Group();
+  scene.add(group);
+  let active = false;
+
+  function show(p, edgeVisible) {
+    group.clear();
+    if (!p) return;
+    const L = p.L * S, Wd = p.Wd * S, T = p.T * S;
+    const geo = new THREE.BoxGeometry(L, Wd, T);
+    const board = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ color: p.color, roughness: 0.7 }));
+    board.add(new THREE.LineSegments(new THREE.EdgesGeometry(geo), new THREE.LineBasicMaterial({ color: '#2b2f36' })));
+    group.add(board);
+    // кромки: [Д1 сверху, Д2 снизу, Ш1 слева, Ш2 справа]
+    const k = 0.004;
+    const strips = [
+      [L, k, 0, Wd / 2 + k / 2],
+      [L, k, 0, -Wd / 2 - k / 2],
+      [k, Wd, -L / 2 - k / 2, 0],
+      [k, Wd, L / 2 + k / 2, 0],
+    ];
+    p.edges.forEach((e, i) => {
+      if (!e) return;
+      const [w, h, x, y] = strips[i];
+      const strip = new THREE.Mesh(new THREE.BoxGeometry(w, h, T * 1.02), new THREE.MeshStandardMaterial({ color: e >= edgeVisible ? EDGE_COLORS.thick : EDGE_COLORS.thin }));
+      strip.position.set(x, y, 0);
+      group.add(strip);
+    });
+    // вписать деталь целиком с учётом пропорций окна
+    const fit = Math.max(Wd, L / Math.max(camera.aspect, 0.1)) * 1.35;
+    const d = fit / (2 * Math.tan((camera.fov * Math.PI) / 360));
+    controls.target.set(0, 0, 0);
+    camera.position.set(d * 0.18, -d * 0.14, d);
+    controls.update();
+  }
+
+  const resize = () => {
+    const w = host.clientWidth, h = host.clientHeight;
+    if (!w || !h) return;
+    renderer.setSize(w, h, false);
+    renderer.domElement.style.width = '100%';
+    renderer.domElement.style.height = '100%';
+    camera.aspect = w / h;
+    camera.updateProjectionMatrix();
+  };
+  const ro = new ResizeObserver(resize);
+  ro.observe(host);
+  renderer.setAnimationLoop(() => { if (active) { controls.update(); renderer.render(scene, camera); } });
+  let last = null, lastEv = 2;
+  const show2 = (p, ev) => { last = p; lastEv = ev; show(p, ev); };
+  ro.disconnect();
+  new ResizeObserver(() => { resize(); if (last) show(last, lastEv); }).observe(host);
+  return { show: show2, setActive(v) { active = v; if (v) resize(); } };
+}

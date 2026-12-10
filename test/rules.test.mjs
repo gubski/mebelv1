@@ -68,3 +68,64 @@ test('карта раскроя группирует одинаковые дет
   const cl = cutList(build(fresh()).parts);
   assert.equal(cl.find((r) => r.name === 'Полка').qty, 8);
 });
+
+import { newProduct, PRODUCTS, SECTION_PRESETS, presetSection, migrate } from '../src/model.js';
+
+test('каждый вид изделия строится без ошибок и с деталями', () => {
+  for (const kind of Object.keys(PRODUCTS)) {
+    const m = newProduct(kind); solve(m);
+    const b = build(m);
+    assert.ok(b.parts.length > 2, kind);
+    for (const p of b.parts) assert.ok(p.L > 0 && p.Wd > 0 && p.T > 0, `${kind}: ${p.name}`);
+  }
+});
+
+test('каждый шаблон секции укладывается в высоту шкафа', () => {
+  for (const key of Object.keys(SECTION_PRESETS)) {
+    const m = fresh(); m.sections[1] = presetSection(key); solve(m);
+    assert.equal(m.sections[1].comps.reduce((a, c) => a + c.h, 0), innerHeight(m, m.sections[1]), key);
+  }
+});
+
+test('ключи деталей не меняются при изменении размеров (покраска сохраняется)', () => {
+  const m = fresh();
+  const k1 = build(m).parts.map((p) => p.key);
+  m.W = 2000; m.H = 2500; solve(m);
+  assert.deepEqual(build(m).parts.map((p) => p.key), k1);
+  assert.equal(new Set(k1).size, k1.length);
+});
+
+test('покраска меняет декор детали и разделяет строки раскроя', () => {
+  const m = fresh();
+  m.paint['s0-door1-0'] = 'sonoma';
+  const b = build(m);
+  assert.equal(b.parts.find((p) => p.key === 's0-door1-0').decorName, 'Дуб сонома');
+  assert.equal(cutList(b.parts).filter((r) => r.name === 'Дверь').length, 2);
+});
+
+test('комод на опорах: боковины стоят на дне, опор 6', () => {
+  const m = newProduct('chest'); solve(m);
+  const b = build(m);
+  assert.equal(b.hardware['Опора регулируемая'], 6);
+  assert.equal(b.parts.find((p) => p.key === 'side-l').box[1], m.rules.legH);
+  assert.ok(!b.parts.some((p) => p.name === 'Цоколь'));
+});
+
+test('тумба со столешницей: общая высота включает столешницу', () => {
+  const m = newProduct('kitchenBase'); solve(m);
+  const b = build(m);
+  const top = b.parts.find((p) => p.key === 'countertop');
+  assert.equal(top.box[1] + top.T, m.H);
+});
+
+test('стол: столешница, две опоры, царга', () => {
+  const m = newProduct('desk'); solve(m);
+  const b = build(m);
+  assert.deepEqual(b.parts.map((p) => p.name).sort(), ['Опора', 'Опора', 'Столешница', 'Царга']);
+});
+
+test('старый проект открывается', () => {
+  const old = fresh(); delete old.type; delete old.kind; delete old.paint; old.version = 1;
+  const m = migrate(JSON.parse(JSON.stringify(old))); solve(m);
+  assert.equal(build(m).parts.filter((p) => p.name === 'Дверь').length, 4);
+});
