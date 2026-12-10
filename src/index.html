@@ -45,9 +45,10 @@
   <aside id="panel" class="side" aria-label="Параметры"></aside>
   <div class="split" data-side="l" role="separator" aria-orientation="vertical" title="Потяните, чтобы изменить ширину. Двойной щелчок — сброс."></div>
   <section class="stage">
-    <div class="tabs adv" role="tablist">
+    <div class="tabs" role="tablist">
       <button role="tab" data-tab="asm" aria-selected="true">Сборка</button>
-      <button role="tab" data-tab="parts" aria-selected="false">Детали</button>
+      <button role="tab" data-tab="parts" aria-selected="false" class="adv">Детали</button>
+      <button role="tab" data-tab="ws" aria-selected="false">Мастерская</button>
     </div>
     <div id="asm" class="pane">
       <div class="tools">
@@ -66,6 +67,7 @@
       <div id="paintbar" class="paintbar" hidden></div>
       <div id="view" class="view"></div>
     </div>
+    <div id="ws" class="pane ws" hidden></div>
     <div id="parts" class="pane parts" hidden>
       <div id="plist" class="plist"></div>
       <div class="pmain"><div id="pview" class="pview"></div><div id="pinfo" class="pinfo"></div></div>

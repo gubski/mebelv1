@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { textureFor, SURFACE } from './textures.js';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 
 const S = 0.001;
@@ -27,7 +28,7 @@ export function createPartView(host) {
     if (!p) return;
     const L = p.L * S, Wd = p.Wd * S, T = p.T * S;
     const geo = new THREE.BoxGeometry(L, Wd, T);
-    const board = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ color: p.color, roughness: 0.7 }));
+    const board = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ color: p.color, map: p.texture ? textureFor(p.texture, p.L, p.Wd) : null, roughness: (SURFACE[p.texture] || SURFACE.none).roughness, metalness: (SURFACE[p.texture] || SURFACE.none).metalness }));
     board.add(new THREE.LineSegments(new THREE.EdgesGeometry(geo), new THREE.LineBasicMaterial({ color: '#2b2f36' })));
     group.add(board);
     // кромки: [Д1 сверху, Д2 снизу, Ш1 слева, Ш2 справа]

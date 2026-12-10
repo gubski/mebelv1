@@ -1,0 +1,93 @@
+// Карта присадки: отверстия на каждой детали по типовым правилам.
+// Координаты в системе детали: x — вдоль длины (L), y — вдоль ширины (Wd), мм.
+// face: 'A' — пласть (рисуется сплошным кругом), 'B' — внутренняя сторона фасада (пунктир), 'E1'/'E2' — торцы; side — понятное название стороны.
+// Правила упрощённые (система 32): конфирмат Ø7/Ø5, чашка петли Ø35, планка петли и направляющие Ø5.
+
+import { HANDLES } from './model.js';
+
+const EPS = 1.5;
+const thinAxis = (b) => { const [, , , w, h, d] = b; return w <= h && w <= d ? 'x' : h <= d ? 'y' : 'z'; };
+const along = (D) => (D > 600 ? [50, D / 2, D - 50] : [50, D - 50]);
+
+export function drillMap(m, built) {
+  const parts = built.parts, holes = new Map(parts.map((p) => [p.key, []]));
+  const add = (p, h) => holes.get(p.key).push(h);
+  const vert = parts.filter((p) => (p.group === 'Корпус') && thinAxis(p.box) === 'x');
+  const horiz = parts.filter((p) => p.group === 'Корпус' && thinAxis(p.box) === 'y' && p.key !== 'countertop');
+  const t = m.rules.t;
+
+  // 1. Конфирматы: горизонтальная деталь упирается торцом в вертикальную.
+  for (const hp of horiz) {
+    const [hx, hy, hz, hw, , hd] = hp.box;
+    for (const vp of vert) {
+      const [vx, vy, vz, vw, vh] = vp.box;
+      const touchL = Math.abs(hx - (vx + vw)) < EPS, touchR = Math.abs(hx + hw - vx) < EPS;
+      if (!touchL && !touchR) continue;
+      if (hy + t / 2 < vy - EPS || hy + t / 2 > vy + vh + EPS) continue;
+      for (const z of along(hd)) {
+        // в вертикальной: сквозное Ø7 с той пласти, к которой примыкает полка
+        add(vp, { x: hy + t / 2 - vy, y: z + hz - vz, d: 7, depth: 'сквозное', face: 'A', side: touchL ? 'правая сторона' : 'левая сторона', note: `конфирмат → ${hp.name.toLowerCase()}` });
+        // в горизонтальной: в торец Ø5×50
+        add(hp, { x: touchL ? 0 : hp.L, y: z, d: 5, depth: 50, face: touchL ? 'E1' : 'E2', side: touchL ? 'левый торец' : 'правый торец', note: `конфирмат ← ${vp.name.toLowerCase()}` });
+      }
+    }
+  }
+
+  // 2. Двери: чашки петель Ø35 на двери, ответные планки Ø5 на боковине/перегородке.
+  for (const dp of parts.filter((p) => p.name === 'Дверь')) {
+    const [dx, dy, , dw, dh] = dp.box;
+    const n = dp.hinges || 2;
+    const ys = Array.from({ length: n }, (_, i) => (n === 1 ? dh / 2 : 100 + ((dh - 200) * i) / (n - 1)));
+    const edgeX = dp.hinge === 'r' ? dx + dw : dx;
+    for (const yy of ys) add(dp, { x: yy, y: dp.hinge === 'r' ? dw - 22.5 : 22.5, d: 35, depth: 12, face: 'B', side: 'внутренняя сторона', note: 'чашка петли' });
+    const vp = vert.filter((v) => v.box[1] <= dy + 1 && v.box[1] + v.box[4] >= dy + dh - 1)
+      .sort((a, b) => Math.abs(a.box[0] + a.box[3] / 2 - edgeX) - Math.abs(b.box[0] + b.box[3] / 2 - edgeX))[0];
+    if (vp) {
+      const side = vp.box[0] + vp.box[3] / 2 < edgeX ? 'правая сторона' : 'левая сторона';
+      for (const yy of ys) for (const o of [-16, 16]) add(vp, { x: dy + yy + o - vp.box[1], y: vp.Wd - 37, d: 5, depth: 12, face: 'A', side, note: 'планка петли' });
+    }
+    handleHoles(m, dp, add, 'door');
+  }
+
+  // 3. Ящики: направляющие на боковине/перегородке, ручка на фасаде.
+  for (const bs of parts.filter((p) => p.name === 'Бок ящика')) {
+    const [bx, by, bz, bw, , bd] = bs.box;
+    const left = bs.key.endsWith('side-l');
+    const faceX = left ? bx - m.rules.runnerGap : bx + bw + m.rules.runnerGap;
+    const vp = vert.find((v) => Math.abs((left ? v.box[0] + v.box[3] : v.box[0]) - faceX) < 3 && v.box[1] <= by && v.box[1] + v.box[4] >= by);
+    if (!vp) continue;
+    const front = bz + bd;
+    for (const off of [37, 37 + 224, 37 + 448]) if (off < bd - 20) add(vp, { x: by + 10 - vp.box[1], y: front - off - vp.box[2], d: 5, depth: 12, face: 'A', side: left ? 'правая сторона' : 'левая сторона', note: 'направляющая' });
+  }
+  for (const fp of parts.filter((p) => p.name === 'Фасад ящика')) handleHoles(m, fp, add, 'drawer');
+
+  return holes;
+}
+
+// Высота ручки на двери (от низа двери): у высоких — около 1000 мм от пола, у навесных — внизу, иначе по центру.
+function handleX(m, p) {
+  if (m.rules.base === 'none') return Math.min(80, p.L / 2);
+  if (p.L > 1200) return Math.max(150, Math.min(p.L - 150, 1000 - p.box[1]));
+  return p.L / 2;
+}
+
+// Ручка: у двери — вертикально у края против петель, у ящика — горизонтально по центру.
+function handleHoles(m, p, add, kind) {
+  const h = HANDLES[m.style?.handle] || HANDLES.any;
+  if (!h.holes.length) return;
+  if (kind === 'door') {
+    const y = p.hinge === 'r' ? 40 : p.Wd - 40, x0 = handleX(m, p);
+    for (const o of h.holes) add(p, { x: x0 + o, y, d: 5, depth: 'сквозное', face: 'A', side: 'лицо, насквозь', note: h.name.toLowerCase() });
+  } else {
+    for (const o of h.holes) add(p, { x: p.L / 2 + o, y: p.Wd / 2, d: 5, depth: 'сквозное', face: 'A', side: 'лицо, насквозь', note: h.name.toLowerCase() });
+  }
+}
+
+// Где на детали стоит ручка (для 3D): центр в системе детали и ориентация.
+export function handlePlace(m, p) {
+  const h = HANDLES[m.style?.handle] || HANDLES.any;
+  if (!h.len) return null;
+  if (p.name === 'Дверь') return { x: handleX(m, p), y: p.hinge === 'r' ? 40 : p.Wd - 40, vertical: true, len: h.len, kind: m.style.handle };
+  if (p.name === 'Фасад ящика') return { x: p.L / 2, y: p.Wd / 2, vertical: false, len: h.len, kind: m.style.handle };
+  return null;
+}

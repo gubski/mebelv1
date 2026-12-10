@@ -171,7 +171,7 @@ body.simple details.dd.smp{display:block}
 body.simple .adv{display:none!important}
 body.simple .app{grid-template-columns:var(--lw,360px) 0 minmax(0,1fr) 0 var(--rw,300px)}
 body.simple .split{visibility:hidden;pointer-events:none}
-body.simple .tools>:not(.zoom),body.simple .zoom>:not([data-act=zoom-fit]){display:none}
+body.simple .tools>:not(.zoom):not(#paintbtn),body.simple .zoom>:not([data-act=zoom-fit]){display:none}
 body.simple .tools{justify-content:flex-end}
 .mode{display:flex;border:1px solid var(--line);border-radius:9px;padding:2px;gap:2px;background:var(--soft)}
 .mode button{border:0;min-height:30px;background:transparent;color:var(--mut)}
@@ -251,3 +251,101 @@ button.big{min-height:42px;padding:0 28px;font-size:15px}
 .stepnav{margin-top:14px}
 .ok-big{font-size:18px;font-weight:700;color:var(--ok);text-align:center;margin:10px 0 16px}
 .issues .hrow button{white-space:nowrap;min-height:30px}
+
+/* Цвет и текстура */
+.fin{display:grid;gap:8px;margin:4px 0 10px}
+.rgbtog{display:inline-flex;align-items:center;gap:5px;min-height:28px;padding:0 8px;border-radius:14px;font-size:12px;font-weight:600}
+.rgbtog span{width:14px;height:14px;border-radius:50%;box-shadow:0 0 0 1px var(--line)}
+.rgbtog.on,.rgbtog.cur{border-color:var(--acc);color:var(--acc)}
+.rgb{display:grid;grid-template-columns:44px 1fr;gap:4px 10px;align-items:center;background:var(--soft);border:1px solid var(--line);border-radius:10px;padding:8px}
+.rgb input[type=color]{grid-row:span 4;height:100%;min-height:110px;padding:2px;cursor:pointer}
+.rgbl{display:grid;grid-template-columns:34px 1fr 64px;align-items:center;gap:6px;font-size:12px}
+.rgbl input[type=range]{height:auto;padding:0;border:0;accent-color:var(--acc)}
+.rgbl input[type=number],.rgbl input[type=text]{height:28px;padding:0 6px}
+.rgbl input[type=text]{grid-column:span 2;font-family:ui-monospace,monospace}
+.texs{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:4px}
+.texb{display:grid;justify-items:center;gap:2px;padding:4px 2px;min-height:0;font-size:10.5px;line-height:1.15;color:var(--mut);border-radius:8px}
+.texb img{width:30px;height:30px;border-radius:6px;box-shadow:0 0 0 1px var(--line)}
+.texb.on{border-color:var(--acc);background:var(--acc2);color:var(--ink)}
+h3.cl{font-size:12.5px;margin:10px 0 2px;display:flex;gap:6px;align-items:baseline}
+h3.cl .hint{margin:0}
+.paintbar{display:grid;gap:6px}
+.pbrow{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.pbrow select{width:auto}
+.paintbar .fin{margin:0}
+.paintbar .texs{grid-template-columns:repeat(10,minmax(0,1fr))}
+
+/* Мастерская */
+.ws{overflow:hidden}
+.ws-nav{display:flex;gap:4px;flex-wrap:wrap;padding:8px 10px;border-bottom:1px solid var(--line);background:var(--soft)}
+.ws-nav [role=tab]{border-color:transparent;background:transparent;color:var(--mut);font-weight:600}
+.ws-nav [role=tab][aria-selected=true]{background:#fff;border-color:var(--line);color:var(--ink)}
+.ws-print{margin-left:auto}
+.ws-body{flex:1;overflow:auto;padding:16px 18px 40px}
+.ws-head{margin-bottom:12px}
+.ws-head h2{margin:0 0 6px;font-size:17px}
+.ws-body h3{font-size:14px;margin:18px 0 8px}
+.ws-bad{color:#b3261e;font-weight:600}
+.ws-group{margin-bottom:18px}
+.sheets{display:grid;grid-template-columns:repeat(auto-fill,minmax(360px,1fr));gap:12px}
+.sheet{margin:0;background:#fff;border:1px solid var(--line);border-radius:10px;padding:8px}
+.sheet svg{width:100%;height:auto;display:block}
+.sheet figcaption{font-size:12px;color:var(--mut);margin-top:4px}
+.sh-bg{fill:#f6f3ee;stroke:#8a8f97;stroke-width:4}
+.sh-part{stroke:#2b2f36;stroke-width:3;fill-opacity:.55}
+.sheet text,.drawing text,.part-svg text,.room-svg text{fill:#1b1f24;font-family:system-ui,sans-serif}
+.sheet text.sz,.draw-svg text.sz,.room-svg text.sz{fill:#5f6670}
+.seg{display:inline-flex;border:1px solid var(--line);border-radius:9px;padding:2px;gap:2px;background:var(--soft);margin-bottom:6px}
+.seg button{border:0;min-height:30px;background:transparent;color:var(--mut)}
+.seg button[aria-pressed=true]{background:#fff;color:var(--ink);box-shadow:0 1px 3px rgba(20,30,50,.15)}
+.drawing{background:#fff;border:1px solid var(--line);border-radius:10px;padding:10px}
+.draw-svg{width:100%;max-height:72vh;display:block}
+.dp{fill:#fff;stroke:#2b2f36;stroke-width:2;vector-effect:non-scaling-stroke}
+.dp-front{fill:#f7f9fc}.dp-back{fill:#efe8dc}.dp-box{fill:#fbfbf9;stroke:#9aa0a8}
+.dim line{stroke:#1f5fbf;stroke-width:1;vector-effect:non-scaling-stroke}
+.dim text{fill:#1f5fbf!important}
+.arr{fill:#1f5fbf}
+.drill{display:grid;grid-template-columns:minmax(220px,300px) minmax(0,1fr);gap:16px;align-items:start}
+.drill-list{max-height:70vh;overflow:auto;border:1px solid var(--line);border-radius:10px}
+.drill-list tr.cur td{background:var(--acc2)}
+.drill-main h3{margin-top:0}
+.part-svg{width:100%;max-height:46vh;background:#fff;border:1px solid var(--line);border-radius:10px;display:block}
+.pt{fill:#f6f3ee;stroke:#2b2f36;stroke-width:1.5;vector-effect:non-scaling-stroke}
+.h-a{fill:#1b1f24}.h-b{fill:#fff;stroke:#1b1f24;stroke-width:1.5;stroke-dasharray:3 2;vector-effect:non-scaling-stroke}.h-e{fill:#e08a00}
+.holes{margin-top:10px}
+.labels{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:8px}
+.label{border:1px dashed #b8bec6;border-radius:6px;padding:6px 8px;background:#fff;font-size:12px;display:grid;gap:1px;break-inside:avoid}
+.lt{display:flex;align-items:baseline;gap:2px}.lt b{font-size:18px}.lt span{color:var(--mut)}.lp{margin-left:auto;font-size:10.5px;max-width:60%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ln{font-weight:700;font-size:13px}.ls{font-size:15px;font-weight:700;font-variant-numeric:tabular-nums}.lm{color:var(--mut)}
+.le{display:flex;align-items:center;justify-content:space-between;color:var(--mut)}
+.room-in{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;max-width:760px}
+.room-checks{list-style:none;padding:0;margin:12px 0;display:grid;gap:4px}
+.room-checks .ok{color:var(--ok)}.room-checks .warn{color:var(--warn);font-weight:600}.room-checks .bad{color:#b3261e;font-weight:600}
+.room-views{display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:14px}
+.room-views figure{margin:0;background:#fff;border:1px solid var(--line);border-radius:10px;padding:8px}
+.room-views figcaption{font-size:12px;color:var(--mut);margin-bottom:4px}
+.room-svg{width:100%;height:auto;display:block}
+.room{fill:#fafafa;stroke:#2b2f36;stroke-width:3;vector-effect:non-scaling-stroke}
+.furn{fill:#cfdcf1;stroke:#1f5fbf;stroke-width:2;vector-effect:non-scaling-stroke}
+.swing{fill:rgba(224,138,0,.12);stroke:#e08a00;stroke-dasharray:6 4;stroke-width:1.5;vector-effect:non-scaling-stroke}
+.leaf{stroke:#e08a00;stroke-width:2;vector-effect:non-scaling-stroke}
+.pull{fill:rgba(29,138,74,.1);stroke:#1d8a4a;stroke-dasharray:6 4;stroke-width:1.5;vector-effect:non-scaling-stroke}
+.cardsel{display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:8px}
+.opt{display:grid;justify-items:center;gap:4px;padding:10px 6px;min-height:0;border-radius:12px;text-align:center}
+.opt b{font-size:13px}.opt span{font-size:11.5px;color:var(--mut)}
+.opt.on{border-color:var(--acc);box-shadow:0 0 0 2px var(--acc2)}
+.fi{fill:#f3f1ec;stroke:#8a8f97;stroke-width:1.5}.fi2{fill:#e7e3db;stroke:#8a8f97}.fg{fill:#cfe3ea;stroke:#8a8f97}.fgr{fill:none;stroke:#8a8f97;stroke-dasharray:2 0}
+@media(max-width:900px){.drill{grid-template-columns:1fr}.room-in{grid-template-columns:1fr 1fr}}
+
+/* Печать раздела «Мастерской» */
+@media print{
+  body.print-ws{overflow:visible;height:auto;display:block;background:#fff}
+  body.print-ws>*:not(.app),body.print-ws .app>*:not(.stage),body.print-ws .stage>*:not(#ws),body.print-ws .ws-nav,body.print-ws .ws-head .tog,body.print-ws .seg{display:none!important}
+  body.print-ws .app,body.print-ws .stage,body.print-ws #ws,body.print-ws .ws-body{display:block!important;overflow:visible;height:auto;padding:0;border:0}
+  body.print-ws .labels{grid-template-columns:repeat(3,1fr);gap:0}
+  body.print-ws .label{height:37mm;border-radius:0}
+  body.print-ws .sheet{break-inside:avoid}
+  body.print-ws .drill-list{display:none}
+  body.print-ws .drill{display:block}
+}
+.hn{fill:#5f6670!important}

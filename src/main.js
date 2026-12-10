@@ -1,11 +1,13 @@
-import { exampleWardrobe, newProduct, migrate, compartment, newId, presetSection, DECORS, FILLS, FRONTS, BASES, TOPS, PRODUCTS, SECTION_PRESETS, DEFAULT_RULES, DEFAULT_TABLE } from './model.js';
+import { exampleWardrobe, newProduct, migrate, compartment, newId, presetSection, TEXTURES, splitFinish, joinFinish, DECORS, FILLS, FRONTS, BASES, TOPS, PRODUCTS, SECTION_PRESETS, DEFAULT_RULES, DEFAULT_TABLE } from './model.js';
 import { solve, setSectionWidth, setCompHeight } from './layout.js';
-import { build, cutList, sameParts } from './rules.js';
+import { build, cutList, sameParts, decorInfo } from './rules.js';
 import { createView } from './view3d.js';
 import { createPartView, EDGE_COLORS } from './partview.js';
 import { download, toCSV, toOBJ, toDXF, MAT_NAMES } from './export.js';
 import { createSketchUI } from './sketchui.js';
 import { check } from './checks.js';
+import { swatchUrl } from './textures.js';
+import { createWorkshop } from './workshop.js';
 import './style.css';
 
 const $ = (s) => document.querySelector(s);
@@ -56,6 +58,7 @@ function step(from, to) {
 
 const view = createView($('#view'), { onPick: (p) => onPick(p) });
 const pview = createPartView($('#pview'));
+const ws = createWorkshop($('#ws'), { get: () => ({ m, built }), commit: (fn) => commit(fn), goto3d: () => setTab('asm') });
 
 function onPick(p) {
   if (paint.on && p) {
@@ -141,9 +144,11 @@ function renderPanel() {
   <section class="blk">
     <h2>Материалы</h2>
     <div class="dims two">
-      <label>${isCab ? 'Корпус' : 'Опоры и царга'}<select data-act="decor" data-k="body">${opt(DECORS, m.decor.body)}</select></label>
-      <label>${isCab ? 'Фасады' : 'Столешница'}<select data-act="decor" data-k="front">${opt(DECORS, m.decor.front)}</select></label>
+      <label>${isCab ? 'Корпус' : 'Опоры и царга'}<select data-act="decor" data-k="body">${opt(DECORS[m.decor.body] ? DECORS : { ...DECORS, [m.decor.body]: decorName(m.decor.body) }, m.decor.body)}</select></label>
+      <label>${isCab ? 'Фасады' : 'Столешница'}<select data-act="decor" data-k="front">${opt(DECORS[m.decor.front] ? DECORS : { ...DECORS, [m.decor.front]: decorName(m.decor.front) }, m.decor.front)}</select></label>
     </div>
+    ${more('fin-body', `${isCab ? 'Корпус' : 'Опоры'}: любой цвет RGB и текстура`, finishPicker('body'))}
+    ${more('fin-front', `${isCab ? 'Фасады' : 'Столешница'}: любой цвет RGB и текстура`, finishPicker('front'))}
     <p class="hint">${Object.keys(m.paint).length ? `Покрашено отдельно: ${Object.keys(m.paint).length} дет. ` : ''}Покраска деталей — кнопка «Покраска» над 3D.</p>
   </section>`;
   const secs = !isCab ? '' : `
@@ -161,6 +166,7 @@ function renderPanel() {
 const simple = () => ui.mode !== 'full';
 const openSet = new Set(ui.open || []);
 const more = (id, title, body) => `<details class="more" data-open="${id}" ${openSet.has(id) ? 'open' : ''}><summary>${title}</summary><div class="more-in">${body}</div></details>`;
+const decorName = (v) => decorInfo(v)?.name || '';
 const swatches = (k, cur) => `<div class="pal">${Object.entries(DECORS).map(([dk, d]) => `<button class="swb ${cur === dk ? 'on' : ''}" data-act="decor-b" data-k="${k}" data-c="${dk}" title="${esc(d.name)}" aria-label="${esc(d.name)}" aria-pressed="${cur === dk}" style="background:${d.color}"></button>`).join('')}</div><span class="hint">${esc(DECORS[cur]?.name || '')}</span>`;
 const presetNames = () => Object.fromEntries(Object.entries(SECTION_PRESETS).map(([k, v]) => [k, v.name]));
 
@@ -186,8 +192,9 @@ function renderPanelSimple() {
     <button class="add wide" data-act="add-sec-b">+ Добавить секцию</button>`)
     : step(2, 'Стол', `<div class="dims two">${numIn('Толщина столешницы', 'topT', r.topT)}${numIn('Высота царги (0 — нет)', 'modesty', r.modesty)}</div>`);
   const color = step(3, 'Цвет', `
-    <div class="cgrid"><span class="cl">${isCab ? 'Корпус' : 'Опоры'}</span>${swatches('body', m.decor.body)}</div>
-    <div class="cgrid"><span class="cl">${isCab ? 'Фасады' : 'Столешница'}</span>${swatches('front', m.decor.front)}</div>`);
+    <h3 class="cl">${isCab ? 'Корпус' : 'Опоры'} <span class="hint">${esc(decorName(m.decor.body))}</span></h3>${finishPicker('body')}
+    <h3 class="cl">${isCab ? 'Фасады' : 'Столешница'} <span class="hint">${esc(decorName(m.decor.front))}</span></h3>${finishPicker('front')}
+    <p class="hint">Отдельные детали — кнопка «Покраска» над 3D.</p>`);
   const constr = isCab ? `<section class="blk">${more('constr', 'Конструкция: основание, верх, задняя стенка', `
     <div class="dims two">
       <label>Основание<select data-act="rule-s" data-k="base">${opt(BASES, r.base)}</select></label>
@@ -276,7 +283,7 @@ function setMode(mode) {
   ui.mode = mode; saveUi();
   document.body.classList.toggle('simple', mode !== 'full');
   document.querySelectorAll('[data-mode]').forEach((b) => b.setAttribute('aria-pressed', b.dataset.mode === mode));
-  if (mode !== 'full') { if (tab !== 'asm') setTab('asm'); paint.on = false; }
+  if (mode !== 'full') { if (tab === 'parts') setTab('asm'); paint.on = false; }
   render();
 }
 
@@ -393,20 +400,75 @@ function renderParts() {
     </dl>
     <p class="legend"><span style="background:${EDGE_COLORS.thick}"></span>кромка ${mm(m.rules.edgeVisible)} мм&nbsp; <span style="background:${EDGE_COLORS.thin}"></span>кромка ${mm(m.rules.edgeHidden)} мм</p>
     <h3>Покрасить эти детали (${row.qty} шт)</h3>
-    <div class="pal">${palette('paint-row')}</div>`;
+    ${finishPicker('row', built.parts.find((x) => x.key === row.keys[0])?.decor || paint.color)}`;
   pview.show(p, m.rules.edgeVisible);
 }
 
-const palette = (act) => Object.entries(DECORS).map(([k, d]) => `<button class="swb ${paint.color === k ? 'on' : ''}" data-act="${act}" data-c="${k}" title="${esc(d.name)}" aria-label="${esc(d.name)}" style="background:${d.color}"></button>`).join('')
-  + `<label class="swc" title="Свой цвет"><input type="color" data-act="${act}-custom" value="${/^#/.test(paint.color) ? paint.color : '#c0392b'}" aria-label="Свой цвет"></label>`;
+// ---------- Цвет и текстура: готовые декоры, любой цвет RGB, текстуры ----------
+// target: 'pick' (кисть покраски), 'row' (строка во вкладке «Детали»), 'body' / 'front' (весь корпус / все фасады).
+const rgbOpen = new Set();
+const swCache = new Map();
+const texImg = (t, color) => { const k = `${t}|${color}`; if (!swCache.has(k)) swCache.set(k, swatchUrl(t, color)); return swCache.get(k); };
+const hexOf = (c) => DECORS[c]?.color || (/^#[0-9a-f]{6}$/i.test(c) ? c : '#cccccc');
+const finCurrent = (target) => (target === 'body' || target === 'front' ? m.decor[target] || 'white' : paint.color);
+function finishPicker(target, cur = finCurrent(target)) {
+  const { c, t } = splitFinish(cur), hex = hexOf(c);
+  const rgb = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
+  return `<div class="fin" data-fin="${target}">
+    <div class="pal">${Object.entries(DECORS).map(([k, d]) => `<button class="swb ${c === k ? 'on' : ''}" data-kind="base" data-c="${k}" title="${esc(d.name)}" aria-label="${esc(d.name)}" aria-pressed="${c === k}" style="background:${d.color}"></button>`).join('')}
+      <button class="rgbtog ${rgbOpen.has(target) ? 'on' : ''} ${/^#/.test(c) ? 'cur' : ''}" data-kind="rgbtog" aria-pressed="${rgbOpen.has(target)}" title="Любой цвет"><span style="background:${hex}"></span>RGB</button></div>
+    ${rgbOpen.has(target) ? `<div class="rgb">
+      <input type="color" data-kind="hex" value="${hex}" aria-label="Выбрать цвет">
+      ${['R', 'G', 'B'].map((n, i) => `<label class="rgbl">${n}<input type="range" min="0" max="255" value="${rgb[i]}" data-kind="ch" data-i="${i}" aria-label="${n}"><input type="number" min="0" max="255" value="${rgb[i]}" data-kind="ch" data-i="${i}" aria-label="${n}, число"></label>`).join('')}
+      <label class="rgbl">HEX<input type="text" value="${hex.toUpperCase()}" data-kind="hext" maxlength="7" spellcheck="false" aria-label="Код цвета"></label>
+    </div>` : ''}
+    <div class="texs" role="group" aria-label="Текстура">${Object.entries(TEXTURES).map(([k, name]) => `<button class="texb ${(t || 'none') === k ? 'on' : ''}" data-kind="tex" data-t="${k}" title="${esc(name)}" aria-pressed="${(t || 'none') === k}"><img src="${texImg(k, hex)}" alt=""><span>${esc(name.replace(' (без текстуры)', ''))}</span></button>`).join('')}</div>
+  </div>`;
+}
+function setFinish(target, value) {
+  if (target === 'pick') { paint.color = value; renderPaintBar(); return; }
+  if (target === 'row') { paintRow(value); return; }
+  commit((m) => { m.decor[target] = value; });
+}
+function finishEvent(el, isChange) {
+  const box = el.closest('.fin');
+  if (!box || !el.dataset.kind) return false;
+  const target = box.dataset.fin, cur = splitFinish(finCurrent(target));
+  const kind = el.dataset.kind;
+  if (!isChange) {
+    if (kind === 'base') setFinish(target, joinFinish(el.dataset.c, cur.t));
+    if (kind === 'tex') setFinish(target, joinFinish(cur.c, el.dataset.t));
+    if (kind === 'rgbtog') { rgbOpen.has(target) ? rgbOpen.delete(target) : rgbOpen.add(target); rerenderFinish(target); }
+    return true;
+  }
+  let hex = hexOf(cur.c);
+  if (kind === 'hex') hex = el.value;
+  if (kind === 'hext') { const v = el.value.trim().replace(/^#?/, '#'); if (!/^#[0-9a-f]{6}$/i.test(v)) return true; hex = v.toLowerCase(); }
+  if (kind === 'ch') { const rgb = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16)); rgb[+el.dataset.i] = Math.max(0, Math.min(255, Math.round(+el.value) || 0)); hex = `#${rgb.map((x) => x.toString(16).padStart(2, '0')).join('')}`; }
+  setFinish(target, joinFinish(hex, cur.t));
+  return true;
+}
+function rerenderFinish(target) {
+  if (target === 'pick') renderPaintBar(); else if (target === 'row') renderParts(); else renderPanel();
+}
+// живой предпросмотр цвета у ползунков RGB, без пересчёта модели
+document.addEventListener('input', (e) => {
+  const el = e.target;
+  if (el.dataset.kind !== 'ch' || !el.closest('.fin')) return;
+  const lab = el.closest('.rgbl');
+  lab.querySelectorAll('input').forEach((x) => { if (x !== el) x.value = el.value; });
+});
+document.addEventListener('click', (e) => { const el = e.target.closest('[data-kind]'); if (el && el.tagName === 'BUTTON') finishEvent(el, false); });
+document.addEventListener('change', (e) => { if (e.target.dataset?.kind) finishEvent(e.target, true); });
 
 function renderPaintBar() {
   $('#paintbar').hidden = !paint.on;
   $('#paintbtn').setAttribute('aria-pressed', paint.on);
   if (!paint.on) return;
-  $('#paintbar').innerHTML = `<div class="pal">${palette('pick-color')}</div>
-    <select data-act="paint-scope" aria-label="Что красить">${opt({ one: 'Одну деталь', same: 'Все такие же', group: 'Всю группу' }, paint.scope)}</select>
-    <button data-act="paint-clear">Сбросить покраску</button><span class="hint">Нажмите на деталь, чтобы покрасить</span>`;
+  $('#paintbar').innerHTML = `${finishPicker('pick')}
+    <div class="pbrow"><select data-act="paint-scope" aria-label="Что красить">${opt({ one: 'Одну деталь', same: 'Все такие же', group: 'Всю группу' }, paint.scope)}</select>
+    <span class="hint">Нажмите на деталь, чтобы покрасить</span>
+    <button data-act="paint-all">Покрасить всё изделие</button><button data-act="paint-clear">Сбросить покраску</button></div>`;
 }
 
 function render() {
@@ -417,6 +479,7 @@ function render() {
   renderPaintBar();
   view.update(m, built);
   if (tab === 'parts') renderParts();
+  if (tab === 'ws') ws.render();
   $('#name').value = m.name;
   $('#undo').disabled = !undo.length;
   $('#redo').disabled = !redo.length;
@@ -427,8 +490,10 @@ function setTab(t) {
   document.querySelectorAll('[data-tab]').forEach((b) => b.setAttribute('aria-selected', b.dataset.tab === t));
   $('#asm').hidden = t !== 'asm';
   $('#parts').hidden = t !== 'parts';
+  $('#ws').hidden = t !== 'ws';
   pview.setActive(t === 'parts');
   if (t === 'parts') renderParts();
+  if (t === 'ws') ws.render();
 }
 
 // ---------- События ----------
@@ -479,8 +544,6 @@ document.addEventListener('change', (e) => {
   if (a === 'rule-s') commit((m) => { m.rules[el.dataset.k] = el.value; });
   if (a === 'fronts-view') { view.setFronts(el.value); view.update(m, built); }
   if (a === 'paint-scope') paint.scope = el.value;
-  if (a === 'pick-color-custom') { paint.color = el.value; renderPaintBar(); }
-  if (a === 'paint-row-custom') paintRow(el.value);
   if (a === 'zoom') view.setZoom(2 ** +el.value);
 });
 
@@ -504,9 +567,8 @@ document.addEventListener('click', (e) => {
   if (a === 'open-stretch') openStretch();
   if (a === 'open-rules') openRules();
   if (a === 'close') closeModal();
-  if (a === 'pick-color') { paint.color = el.dataset.c; renderPaintBar(); }
+  if (a === 'paint-all') commit((m) => { built.parts.filter((p) => p.mat !== 'back').forEach((p) => { m.paint[p.key] = paint.color; }); });
   if (a === 'paint-clear') commit((m) => { m.paint = {}; });
-  if (a === 'paint-row') paintRow(el.dataset.c);
   if (a === 'row-part') { partRow = +el.dataset.i; setTab('parts'); }
   if (a === 'show-part') { partRow = Math.max(0, cutList(built.parts).findIndex((r) => r.keys.includes(el.dataset.k))); setTab('parts'); }
   if (a === 'zoom-in') view.setZoom(view.zoom() * 1.25);

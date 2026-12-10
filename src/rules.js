@@ -2,24 +2,32 @@
 // Оси: x — слева направо, y — снизу вверх, z — от задней стенки (0) к фасаду (D).
 // У каждой детали есть постоянный ключ (key): по нему хранится покраска, он не меняется при правках размеров.
 
-import { DECORS } from './model.js';
+import { DECORS, TEXTURES, HANDLES, splitFinish } from './model.js';
 import { baseH, topH } from './layout.js';
 
 const RUNNERS = [250, 300, 350, 400, 450, 500, 550, 600];
 const MAT_COLORS = { back: '#c9b89f', box: '#ecebe6' };
 
-function hingesFor(h) {
+function handleHw(m, hw) {
+  const h = HANDLES[m.style?.handle] || HANDLES.any;
+  hw(h.hw, 1);
+}
+
+export function hingesFor(h) {
   if (h <= 900) return 2;
   if (h <= 1600) return 3;
   if (h <= 2000) return 4;
   return 5;
 }
 
-export function decorInfo(d) {
-  if (!d) return null;
-  if (DECORS[d]) return { key: d, name: DECORS[d].name, color: DECORS[d].color };
-  if (/^#[0-9a-f]{6}$/i.test(d)) return { key: d, name: `Цвет ${d.toUpperCase()}`, color: d };
-  return null;
+export function decorInfo(v) {
+  if (!v) return null;
+  const { c: d, t } = splitFinish(v);
+  let base = null;
+  if (DECORS[d]) base = { key: d, name: DECORS[d].name, color: DECORS[d].color };
+  else if (/^#[0-9a-f]{6}$/i.test(d)) base = { key: d, name: `Цвет ${d.toUpperCase()}`, color: d };
+  if (!base) return null;
+  return t ? { key: `${base.key}|${t}`, name: `${base.name}, ${TEXTURES[t].toLowerCase()}`, color: base.color, texture: t } : base;
 }
 
 // Общая часть: сбор деталей, покраска, проверка листа, сводка.
@@ -30,7 +38,7 @@ function collector(m) {
     const def = o.mat === 'front' ? m.decor.front : o.mat === 'body' ? m.decor.body : null;
     const d = decorInfo(m.paint?.[o.key]) || decorInfo(def);
     const painted = !!m.paint?.[o.key];
-    parts.push({ id: o.key, ...o, decor: d?.key || null, decorName: d?.name || (o.mat === 'back' ? 'ХДФ' : 'Белый'), color: d?.color || MAT_COLORS[o.mat] || '#eeeeee', painted });
+    parts.push({ id: o.key, ...o, decor: d?.key || null, decorName: d?.name || (o.mat === 'back' ? 'ХДФ' : 'Белый'), color: d?.color || MAT_COLORS[o.mat] || '#eeeeee', texture: d?.texture || null, painted });
   };
   return { parts, hardware, warnings, extras, hw, part };
 }
@@ -137,9 +145,11 @@ function buildCabinet(m) {
         const hDoor = yB - yA - r.gap;
         for (let q = 0; q < leaves; q++) {
           const lx = fx0 + r.gap / 2 + q * (wLeaf + r.gap);
-          part({ key: `${k}-door${i}-${q}`, name: 'Дверь', group: 'Фасады', mat: 'front', L: hDoor, Wd: wLeaf, T: r.tFront, edges: [ev, ev, ev, ev], box: [lx, yA + r.gap / 2, D, wLeaf, hDoor, r.tFront], sec: si });
+          // петли: у одной створки — слева, у пары — снаружи, у третьей — справа
+          const hinge = leaves === 1 ? 'l' : q === 0 ? 'l' : q === leaves - 1 ? 'r' : 'l';
+          part({ key: `${k}-door${i}-${q}`, name: 'Дверь', group: 'Фасады', mat: 'front', L: hDoor, Wd: wLeaf, T: r.tFront, edges: [ev, ev, ev, ev], box: [lx, yA + r.gap / 2, D, wLeaf, hDoor, r.tFront], sec: si, hinge, hinges: hingesFor(hDoor) });
           hw('Петля накладная', hingesFor(hDoor));
-          hw('Ручка', 1);
+          handleHw(m, hw);
           if (wLeaf > 600) warnings.push(`Секция ${si + 1}: створка шириной ${Math.round(wLeaf)} мм шире 600 мм.`);
           if (wLeaf < 250) warnings.push(`Секция ${si + 1}: створка шириной ${Math.round(wLeaf)} мм уже 250 мм.`);
         }
@@ -167,7 +177,7 @@ function buildCabinet(m) {
           part({ key: `${kd}-bk`, name: 'Задняя стенка ящика', group: 'Ящики', mat: 'box', L: bw - 2 * r.tBox, Wd: hb, T: r.tBox, edges: [eh, 0, 0, 0], box: [bx + r.tBox, by, bz, bw - 2 * r.tBox, hb, r.tBox], sec: si });
           part({ key: `${kd}-bot`, name: 'Дно ящика', group: 'Ящики', mat: 'back', L: bw, Wd: L, T: r.tBack, edges: [0, 0, 0, 0], box: [bx, by - r.tBack, bz, bw, r.tBack, L], sec: si });
           hw(`Направляющие ${L} мм (пара)`, 1);
-          hw('Ручка', 1);
+          handleHw(m, hw);
           hw('Конфирмат', 4);
         }
       }

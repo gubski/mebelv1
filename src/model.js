@@ -15,6 +15,34 @@ export const DECORS = {
   navy: { name: 'Тёмно-синий', color: '#2f3d55' },
 };
 
+// Текстуры поверх любого цвета. Хранятся в покраске как «цвет|текстура», например «#a0522d|wood» или «sonoma|wood».
+export const TEXTURES = {
+  none: 'Гладкая (без текстуры)', wood: 'Дерево', oak: 'Дуб (крупная пора)', concrete: 'Бетон', marble: 'Мрамор',
+  stone: 'Камень', linen: 'Текстиль (лён)', metal: 'Металл шлифованный', gloss: 'Глянец', matte: 'Супермат',
+};
+export const splitFinish = (v) => { const [c, t] = String(v || '').split('|'); return { c, t: TEXTURES[t] && t !== 'none' ? t : null }; };
+export const joinFinish = (c, t) => (t && t !== 'none' ? `${c}|${t}` : c);
+
+// Вид фасадов и ручек (вкладка «Мастерская»). По умолчанию — как раньше: гладкие, ручка не выбрана.
+export const FRONT_STYLES = {
+  flat: { name: 'Гладкий', note: 'ЛДСП с кромкой' },
+  frame: { name: 'Рамочный', note: 'рамка 60 мм и филёнка, МДФ' },
+  shaker: { name: 'Шейкер', note: 'узкая рамка 45 мм, МДФ' },
+  glass: { name: 'Со стеклом', note: 'рамка и стекло, только двери' },
+  groove: { name: 'Фрезеровка', note: 'декоративные пазы' },
+};
+export const HANDLES = {
+  any: { name: 'Не выбрана', hw: 'Ручка', holes: [] },
+  bar96: { name: 'Скоба 96 мм', hw: 'Ручка-скоба 96 мм', holes: [-48, 48], len: 116 },
+  bar128: { name: 'Скоба 128 мм', hw: 'Ручка-скоба 128 мм', holes: [-64, 64], len: 148 },
+  bar192: { name: 'Скоба 192 мм', hw: 'Ручка-скоба 192 мм', holes: [-96, 96], len: 212 },
+  rail: { name: 'Рейлинг 320 мм', hw: 'Ручка-рейлинг 320 мм', holes: [-160, 160], len: 380 },
+  knob: { name: 'Кнопка', hw: 'Ручка-кнопка', holes: [0], len: 30 },
+  edge: { name: 'Профиль по торцу', hw: 'Ручка-профиль торцевая', holes: [], len: 0 },
+  push: { name: 'Без ручек (push-to-open)', hw: 'Толкатель push-to-open', holes: [] },
+};
+export const STYLE_DEFAULT = { front: 'flat', handle: 'any', handleColor: '#2a2b2e' };
+
 export const FILLS = { none: 'Пусто', rail: 'Штанга', drawers: 'Ящики' };
 export const FRONTS = { door: 'Дверь', drawer: 'Фасады ящиков', open: 'Открыто' };
 export const BASES = { plinth: 'Цоколь', legs: 'Опоры', none: 'Без основания (навесной)' };
@@ -81,7 +109,7 @@ export function newProduct(kind, over = {}) {
   const base = {
     version: 2, kind, type: P.type, name: over.name || P.name,
     W: +over.W || P.W, H: +over.H || P.H, D: +over.D || P.D,
-    linked: true, paint: {},
+    linked: true, paint: {}, style: { ...STYLE_DEFAULT },
     decor: { body: over.body || 'white', front: over.front || 'white' },
   };
   if (P.type === 'table') return { ...base, rules: { ...DEFAULT_TABLE }, sections: [] };
@@ -106,7 +134,7 @@ export function exampleWardrobe() {
     version: 2, kind: 'wardrobe', type: 'cabinet',
     name: 'Шкаф 30605977',
     W: 1800, H: 2694, D: 570,
-    linked: true, paint: {},
+    linked: true, paint: {}, style: { ...STYLE_DEFAULT },
     rules: { ...DEFAULT_RULES },
     decor: { body: 'white', front: 'white' },
     sections: [sec(), sec()],
@@ -122,6 +150,7 @@ export function migrate(m) {
   m.decor ||= { body: 'white', front: 'white' };
   m.rules = { ...(m.type === 'table' ? DEFAULT_TABLE : DEFAULT_RULES), ...(m.rules || {}) };
   m.sections ||= [];
+  m.style = { ...STYLE_DEFAULT, ...(m.style || {}) };
   m.version = 2;
   return m;
 }
