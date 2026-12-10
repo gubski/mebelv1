@@ -593,7 +593,8 @@ document.addEventListener('click', (e) => {
   });
 });
 
-$('#doorsbtn').onclick = (e) => { const on = !view.isOpen(); view.setOpen(on); e.currentTarget.setAttribute('aria-pressed', on); e.currentTarget.textContent = on ? 'Закрыть двери' : 'Открыть двери'; };
+$('#doorsbtn').onclick = () => view.setOpen(!view.isOpen());
+view.onOpenChange((on) => { const b = $('#doorsbtn'); b.setAttribute('aria-pressed', on); b.textContent = on ? 'Закрыть двери' : 'Открыть двери'; });
 $('#paintbtn').onclick = () => { paint.on = !paint.on; if (paint.on) { picked = null; view.select(null); renderSpecs(); } renderPaintBar(); };
 document.querySelectorAll('[data-tab]').forEach((b) => { b.onclick = () => setTab(b.dataset.tab); });
 $('#zoomr').addEventListener('input', (e) => view.setZoom(2 ** +e.target.value));

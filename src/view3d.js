@@ -64,13 +64,14 @@ export function createView(host, { onPick, onHolo = () => {} }) {
       const ax = p.hinge === 'r' ? x + w : x;
       const pivot = P(ax, 0, z + d);
       mover.position.copy(pivot); inner.position.copy(pivot).negate();
-      u.kind = 'door'; u.sign = p.hinge === 'r' ? 1 : -1;
+      u.kind = 'door'; u.sign = p.hinge === 'r' ? 1 : -1; u.okey = p.key;
     }
     const dk = /^(s\d+-c\d+-([di])\d+)-/.exec(p.key || '');
     if (dk) {
       const side = built0.parts.find((q) => q.key === `${dk[1]}-side-l`);
       u.kind = 'drawer'; u.slide = (side ? side.box[5] : 400) * (dk[2] === 'i' ? 0.55 : 0.7) * S;
       u.inner2 = dk[2] === 'i';
+      if (u.inner2) u.inside = { sec: p.sec, y: y + h / 2 }; else u.okey = dk[1];
     }
     units.push(u);
     return u;
@@ -107,6 +108,9 @@ export function createView(host, { onPick, onHolo = () => {} }) {
     if (!framed || size !== lastSize) { frame(m); framed = true; lastSize = size; }
     if (selected) select(selected);
     if (holo.on) holoApply(true);
+    // что за какой дверью: внутренние ящики и выдвижные аксессуары открываются вместе со своей дверью
+    for (const u of units) if (u.inside) u.doors = doorsAt(u.inside.sec, u.inside.y);
+    for (const u of units) u.t = tNow.get(u.p.key) ?? targetOf(u);
     applyMotion(true);
   }
 
@@ -124,7 +128,7 @@ export function createView(host, { onPick, onHolo = () => {} }) {
   };
   function addExtra(m, e) {
     const g = new THREE.Group();
-    const u = { p: { key: `extra-${units.length}` }, outer: new THREE.Group(), mover: new THREE.Group(), inner: g, kind: e.slide ? 'drawer' : 'fixed', slide: (e.slide || 0) * S, inner2: true };
+    const u = { p: { key: `extra-${units.length}` }, outer: new THREE.Group(), mover: new THREE.Group(), inner: g, kind: e.slide ? 'drawer' : 'fixed', slide: (e.slide || 0) * S, inner2: true, inside: { sec: e.sec, y: e.box ? e.box[1] + e.box[4] / 2 : e.y } };
     u.outer.add(u.mover); u.mover.add(g); group.add(u.outer);
     if (e.type === 'rail') {
       g.add(rod(P(e.x0, e.y, e.z), P(e.x1, e.y, e.z), 12.5));
@@ -168,16 +172,40 @@ export function createView(host, { onPick, onHolo = () => {} }) {
   }
 
   // ---------- Открывание дверей и ящиков ----------
-  let openT = 0, openTarget = 0;
+  // Состояние хранится по ключу двери/ящика, поэтому переживает перестройку модели.
+  // Двери и ящики открываются все сразу (кнопка) или по одной (двойной щелчок).
+  const openState = new Map(), tNow = new Map();
+  let onOpenChange = () => {};
   const ease = (t) => t * t * (3 - 2 * t);
+  const doorsAt = (sec, y) => units.filter((d) => d.kind === 'door' && d.p.sec === sec && y >= d.p.box[1] - 1 && y <= d.p.box[1] + d.p.box[4] + 1).map((d) => d.p.key);
+  function targetOf(u) {
+    if (u.okey) return openState.get(u.okey) || 0;
+    if (u.inside) return u.doors?.length ? Math.max(...u.doors.map((k) => openState.get(k) || 0)) : openState.get('free') || 0;
+    return 0;
+  }
   function applyMotion(force, dt = 1 / 60) {
-    if (!force && Math.abs(openTarget - openT) < 1e-3) return;
-    if (!force) openT = openTarget > openT ? Math.min(1, openT + dt / 1.1) : Math.max(0, openT - dt / 1.1);
-    const k = ease(openT);
     for (const u of units) {
+      if (u.kind !== 'door' && u.kind !== 'drawer') continue;
+      const tg = targetOf(u);
+      if (!force && u.t === tg) continue;
+      if (!force) u.t = tg > u.t ? Math.min(1, u.t + dt / 1.1) : Math.max(0, u.t - dt / 1.1);
+      tNow.set(u.p.key, u.t);
+      const k = ease(u.t);
       if (u.kind === 'door') u.mover.rotation.y = u.sign * 1.75 * k;
-      if (u.kind === 'drawer') u.mover.position.z = u.slide * (u.inner2 ? ease(Math.max(0, openT * 1.6 - 0.6)) : k);
+      else u.mover.position.z = u.slide * (u.inner2 ? ease(Math.max(0, u.t * 1.6 - 0.6)) : k);
     }
+  }
+  const anyOpen = () => [...openState.values()].some((v) => v);
+  function setOpenAll(v) {
+    for (const u of units) if (u.okey) openState.set(u.okey, v ? 1 : 0);
+    openState.set('free', v ? 1 : 0);
+    onOpenChange(anyOpen());
+  }
+  function toggle(keys) {
+    if (!keys.length) return;
+    const v = keys.some((k) => openState.get(k)) ? 0 : 1;
+    for (const k of keys) openState.set(k, v);
+    onOpenChange(anyOpen());
   }
 
   // ---------- Голограмма: 5 щелчков в одну точку — детали разлетаются и парят ----------
@@ -346,6 +374,25 @@ export function createView(host, { onPick, onHolo = () => {} }) {
     onPick(p);
   });
 
+  // Двойной щелчок: открыть/закрыть одну дверь или ящик.
+  // По полке, стенке или внутреннему ящику — открывается дверь, за которой это стоит.
+  renderer.domElement.addEventListener('dblclick', (e) => {
+    if (holo.on) return;
+    const rect = renderer.domElement.getBoundingClientRect();
+    ptr.set(((e.clientX - rect.left) / rect.width) * 2 - 1, -((e.clientY - rect.top) / rect.height) * 2 + 1);
+    ray.setFromCamera(ptr, camera);
+    const hit = ray.intersectObjects(meshes, false)[0];
+    const p = hit?.object.userData.part;
+    if (!p) return;
+    select(null); onPick(null);
+    const u = units.find((x) => x.p === p);
+    if (u?.okey) return toggle([u.okey]);
+    const y = hit.point.y / S;
+    let keys = u?.doors || doorsAt(p.sec, y);
+    if (!keys.length && p.sec === undefined) keys = units.filter((d) => d.kind === 'door' && y >= d.p.box[1] && y <= d.p.box[1] + d.p.box[4] && Math.abs(d.p.box[0] + d.p.box[3] / 2 - (hit.point.x / S + curM.W / 2)) < d.p.box[3]).map((d) => d.p.key);
+    toggle(keys);
+  });
+
   const resize = () => {
     const w = host.clientWidth, h = host.clientHeight;
     renderer.setSize(w, h, false);
@@ -368,8 +415,9 @@ export function createView(host, { onPick, onHolo = () => {} }) {
     setZoom, zoom,
     onZoom(fn) { onZoom = fn; },
     snapshot: () => renderer.domElement.toDataURL('image/png'),
-    setOpen(v) { openTarget = v ? 1 : 0; },
-    isOpen: () => openTarget === 1,
+    setOpen: setOpenAll,
+    isOpen: anyOpen,
+    onOpenChange(fn) { onOpenChange = fn; },
     setHolo, isHolo: () => holo.on,
   };
 }
