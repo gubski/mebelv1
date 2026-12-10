@@ -1,0 +1,47 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Мебель 3D</title>
+<meta name="claude:search" content="Редактор корпусной мебели «Мебель 3D»: шкаф строится по правилам из габаритов, секций и отсеков и сразу показывается в 3D. Можно менять размеры, добавлять двери, ящики, полки и секции, фиксировать или растягивать размеры, смотреть спецификацию, фурнитуру и карту раскроя, выгружать CSV, OBJ и DXF. Похоже на конфигуратор шкафов или упрощённый Базис-Мебельщик.">
+<!--STYLE-->
+</head>
+<body>
+<header class="top">
+  <input id="name" class="pname" aria-label="Название проекта">
+  <nav id="menu" aria-label="Меню работ">
+    <details class="dd"><summary>Файл</summary><div class="ddm">
+      <button data-w="new">Новый проект (вопросы)…</button>
+      <button data-w="example">Пример: шкаф 30605977</button>
+      <button data-w="open">Открыть проект…</button>
+      <button data-w="json">Сохранить проект</button>
+    </div></details>
+    <button data-w="spec">Спецификация</button>
+    <button data-w="cut">Карта раскроя</button>
+    <details class="dd"><summary>Экспорт</summary><div class="ddm">
+      <button data-w="csv">Раскрой для Excel (CSV)</button>
+      <button data-w="dxf">Детали в DXF</button>
+      <button data-w="obj">3D-модель OBJ</button>
+      <button data-w="png">Снимок PNG</button>
+      <button disabled title="После изучения форматов Базиса">Базис-Мебельщик (позже)</button>
+    </div></details>
+    <button disabled title="Этап 2: распознавание эскиза">Из эскиза (скоро)</button>
+  </nav>
+  <div class="hist"><button id="undo" aria-label="Отменить">↶</button><button id="redo" aria-label="Повторить">↷</button></div>
+  <input type="file" id="file" accept=".json,application/json" hidden>
+</header>
+<main class="app">
+  <aside id="panel" class="side" aria-label="Параметры"></aside>
+  <section class="stage">
+    <div id="view" class="view"></div>
+    <label class="fv">Фасады
+      <select data-act="fronts-view"><option value="solid">Сплошные</option><option value="ghost">Прозрачные</option><option value="hidden">Скрыть</option></select>
+    </label>
+  </section>
+  <aside id="specs" class="side right" aria-label="Спецификация"></aside>
+</main>
+<div id="modal" class="modal" hidden></div>
+<!--SCRIPT-->
+</body>
+</html>
