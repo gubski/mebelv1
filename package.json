@@ -17,6 +17,7 @@
   },
   "homepage": "https://github.com/gubski/mebelv1#readme",
   "dependencies": {
+    "pdfjs-dist": "^3.11.174",
     "three": "^0.170.0"
   },
   "devDependencies": {

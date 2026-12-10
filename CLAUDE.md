@@ -10,6 +10,7 @@ Owner is not a programmer: explain changes plainly, keep the app working offline
 - `src/layout.js` stretch/fixed solver; `linked` mode keeps overall size.
 - `src/rules.js` construction rules: buildCabinet, buildTable (parts, hardware, warnings). New rules go here, with a test in `test/`.
 - `src/view3d.js` assembly view (zoom, paint picking); `src/partview.js` single-part view for the «Детали» tab.
+- `src/sketch.js` offline line detection (Otsu binarize, projection profiles, stroke width vs outer frame: thin = dimension line → 'off'; plinth/drawer heuristics; `toModel`). Pure, tested in `test/sketch.test.mjs`. `src/sketchui.js` is the «Из эскиза» window (pdf.js legacy 3.11.174, worker embedded as text by the build plugin, `isEvalSupported:false`).
 - Build: `npm run build` → `dist/mebel.html` (single file, three.js bundled, no network). Commit the rebuilt dist.
 - Test: `npm test`. Run both before every commit.
 - No cloud services in the app for now (owner's decision). Basis (Базис-Мебельщик) export is planned once its format is known.

@@ -4,6 +4,7 @@ import { build, cutList, sameParts } from './rules.js';
 import { createView } from './view3d.js';
 import { createPartView, EDGE_COLORS } from './partview.js';
 import { download, toCSV, toOBJ, toDXF, MAT_NAMES } from './export.js';
+import { createSketchUI } from './sketchui.js';
 import './style.css';
 
 const $ = (s) => document.querySelector(s);
@@ -408,6 +409,9 @@ function exportAs(kind) {
   if (kind === 'png') fetch(view.snapshot()).then((r) => r.blob()).then((b) => download(`${safe()}.png`, b));
 }
 
+// Окно «Из эскиза»
+const sketch = createSketchUI({ current: () => m, onBuild: (nm) => { commit(() => { m = nm; }); setTab('asm'); view.reframe(m); } });
+
 // Меню работ
 $('#menu').addEventListener('click', (e) => {
   const b = e.target.closest('button[data-w]');
@@ -416,6 +420,7 @@ $('#menu').addEventListener('click', (e) => {
   if (w === 'new') openWizard(m.kind in PRODUCTS ? m.kind : 'wardrobe');
   if (w === 'example') { commit(() => { m = exampleWardrobe(); }); view.reframe(m); }
   if (w === 'open') $('#file').click();
+  if (w === 'sketch') sketch.open();
   if (w === 'cut') openCutList();
   if (w === 'spec') { setTab('asm'); $('#specs').scrollTop = 0; document.querySelectorAll('#specs details').forEach((d) => { d.open = true; }); }
   if (['csv', 'obj', 'dxf', 'json', 'png'].includes(w)) exportAs(w);

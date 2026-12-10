@@ -2,9 +2,15 @@
 import { build } from 'esbuild';
 import { readFileSync, writeFileSync, mkdirSync } from 'node:fs';
 
+// Рабочий поток pdf.js встраивается в файл как текст и запускается из Blob — интернет не нужен.
+const workerAsText = {
+  name: 'pdf-worker-text',
+  setup(b) { b.onLoad({ filter: /pdf\.worker\.min\.js$/ }, (a) => ({ contents: readFileSync(a.path, 'utf8'), loader: 'text' })); },
+};
+
 const res = await build({
   entryPoints: ['src/main.js'], bundle: true, minify: true, format: 'iife',
-  write: false, outdir: 'dist', loader: { '.css': 'css' }, legalComments: 'none',
+  write: false, outdir: 'dist', loader: { '.css': 'css' }, legalComments: 'none', plugins: [workerAsText],
 });
 const js = res.outputFiles.find((f) => f.path.endsWith('.js')).text;
 const css = res.outputFiles.find((f) => f.path.endsWith('.css')).text;
