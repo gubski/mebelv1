@@ -223,3 +223,31 @@ button.big{min-height:42px;padding:0 28px;font-size:15px}
 .sk-head .back{min-height:30px;padding:0 10px}
 .st-head{display:flex;align-items:center;gap:14px}
 .st-head .back[hidden]{display:none}
+
+/* Проверка */
+.issues{background:#fffaf2}
+.issues h3{margin:0}
+.issues ol{margin:8px 0 0;padding-left:20px;display:grid;gap:10px}
+.iss{font-size:13px}
+.iss .lv{display:inline-block;font-size:11px;font-weight:700;padding:1px 6px;border-radius:5px;margin-right:4px;text-transform:uppercase;letter-spacing:.03em}
+.iss.error .lv{background:#fde4e1;color:#b3261e}
+.iss.warn .lv{background:var(--warnbg);color:var(--warn)}
+.iss .why{display:block;color:var(--mut);font-size:12px;margin-top:2px}
+.fx{display:flex;gap:6px;flex-wrap:wrap;margin-top:6px}
+.fx button{min-height:28px;padding:0 10px;font-size:12.5px}
+.issbtn{font-weight:600}
+.issbtn.error{background:#fde4e1;border-color:#f1b8b2;color:#b3261e}
+.issbtn.warn{background:var(--warnbg);border-color:#f0d7a8;color:var(--warn)}
+.issbtn[hidden]{display:none}
+.toast{position:fixed;left:50%;top:64px;transform:translateX(-50%);z-index:30;width:min(560px,calc(100% - 24px));background:#fff;border:1px solid #f1b8b2;border-left:5px solid #b3261e;border-radius:12px;padding:12px 14px;box-shadow:0 14px 40px -14px rgba(20,30,50,.45);font-size:13.5px}
+.toast[hidden]{display:none}
+.toast .x{margin-left:auto}
+.stepn{margin:0 0 8px;color:var(--mut);font-size:12.5px}
+.iss.big{border:1px solid var(--line);border-radius:12px;padding:14px;font-size:14px}
+.iss.big.error{border-color:#f1b8b2;background:#fff8f7}
+.iss.big p{margin:8px 0 0}
+.iss.big .fx{margin-top:12px}
+.iss.big .fx button{min-height:34px;font-size:13.5px}
+.stepnav{margin-top:14px}
+.ok-big{font-size:18px;font-weight:700;color:var(--ok);text-align:center;margin:10px 0 16px}
+.issues .hrow button{white-space:nowrap;min-height:30px}

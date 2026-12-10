@@ -14,13 +14,20 @@ export function distribute(total, items, key, pinnedId = null) {
   const fixedSum = items.filter((it) => !stretch.includes(it)).reduce((s, it) => s + it[key], 0);
   const free = total - fixedSum;
   if (free < MIN_SIZE * stretch.length) warnings.push(`Не хватает места: ${Math.round(free)} мм на ${stretch.length} тянущихся элемент(а).`);
-  const wSum = stretch.reduce((s, it) => s + Math.max(it[key], 1), 0);
-  let left = free;
-  stretch.forEach((it, i) => {
-    const v = i === stretch.length - 1 ? left : Math.round((free * Math.max(it[key], 1)) / wSum);
-    it[key] = Math.max(MIN_SIZE, v);
-    left -= v;
-  });
+  // делим пропорционально; кто получил меньше минимума — встаёт на минимум, остальным делим заново
+  let rest = stretch.slice(), left = free;
+  for (let guard = 0; guard < 50 && rest.length; guard++) {
+    const wSum = rest.reduce((s, it) => s + Math.max(it[key], 1), 0);
+    const share = new Map(rest.map((it) => [it, (left * Math.max(it[key], 1)) / wSum]));
+    const small = rest.filter((it) => share.get(it) < MIN_SIZE);
+    if (!small.length || small.length === rest.length) {
+      let acc = left;
+      rest.forEach((it, i) => { const v = i === rest.length - 1 ? acc : Math.round(share.get(it)); it[key] = Math.max(MIN_SIZE, v); acc -= v; });
+      break;
+    }
+    small.forEach((it) => { it[key] = MIN_SIZE; left -= MIN_SIZE; });
+    rest = rest.filter((it) => !small.includes(it));
+  }
   return warnings;
 }
 
@@ -40,16 +47,21 @@ export function solve(m, pin = {}) {
 }
 
 // Правки с учётом режима «связанные изменения».
+// Если введённый размер не поместился, возвращается запись { asked } — проверка расскажет об этом и предложит увеличить габарит.
 export function setSectionWidth(m, idx, w) {
   const s = m.sections[idx];
-  if (m.linked) { s.w = w; return solve(m, { section: s.id }); }
-  m.W += w - s.w; s.w = w;
-  return solve(m, { section: s.id });
+  if (m.linked) s.w = w; else { m.W += w - s.w; s.w = w; }
+  solve(m, { section: s.id });
+  const res = solve(m);
+  if (Math.abs(s.w - w) > 1) res.push({ asked: 'sec', si: idx, want: w, got: s.w });
+  return res;
 }
 
 export function setCompHeight(m, si, ci, h) {
   const c = m.sections[si].comps[ci];
-  if (m.linked) { c.h = h; return solve(m, { comp: c.id }); }
-  m.H += h - c.h; c.h = h;
-  return solve(m, { comp: c.id });
+  if (m.linked) c.h = h; else { m.H += h - c.h; c.h = h; }
+  solve(m, { comp: c.id });
+  const res = solve(m);
+  if (Math.abs(c.h - h) > 1) res.push({ asked: 'comp', si, ci, want: h, got: c.h });
+  return res;
 }

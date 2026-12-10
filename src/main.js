@@ -5,6 +5,7 @@ import { createView } from './view3d.js';
 import { createPartView, EDGE_COLORS } from './partview.js';
 import { download, toCSV, toOBJ, toDXF, MAT_NAMES } from './export.js';
 import { createSketchUI } from './sketchui.js';
+import { check } from './checks.js';
 import './style.css';
 
 const $ = (s) => document.querySelector(s);
@@ -14,7 +15,7 @@ const mm = (v) => String(v).replace('.', ',');
 const KEY = 'mebel3d.project';
 const UIKEY = 'mebel3d.ui';
 
-let m, built, layoutWarnings = [], picked = null;
+let m, built, layoutWarnings = [], picked = null, issues = [], knownErr = null;
 let tab = 'asm', paint = { on: false, color: 'sonoma', scope: 'one' }, partRow = 0;
 const undo = [], redo = [];
 const ui = (() => { try { return JSON.parse(localStorage.getItem(UIKEY)) || {}; } catch (e) { return {}; } })();
@@ -40,6 +41,10 @@ function commit(fn) {
   recompute();
   layoutWarnings = [...new Set([...(Array.isArray(extra) ? extra : []), ...layoutWarnings])];
   render();
+  // новая ошибка после правки — сразу говорим об этом
+  const fresh = issues.filter((x) => x.level === 'error' && !knownErr?.has(x.id));
+  if (fresh.length && modal.hidden) showToast(fresh[0]); else if (!issues.some((x) => x.level === 'error')) hideToast();
+  knownErr = new Set(issues.filter((x) => x.level === 'error').map((x) => x.id));
 }
 function step(from, to) {
   if (!from.length) return;
@@ -275,10 +280,73 @@ function setMode(mode) {
   render();
 }
 
+
+// ---------- Проверка: ошибки и предупреждения по порядку ----------
+const plural = (n, a, b, c) => `${n} ${n % 10 === 1 && n % 100 !== 11 ? a : n % 10 >= 2 && n % 10 <= 4 && (n % 100 < 10 || n % 100 >= 20) ? b : c}`;
+const issueCount = () => {
+  const e = issues.filter((x) => x.level === 'error').length, w = issues.length - e;
+  return [e ? plural(e, 'ошибка', 'ошибки', 'ошибок') : '', w ? plural(w, 'замечание', 'замечания', 'замечаний') : ''].filter(Boolean).join(', ');
+};
+const fixButtons = (x, i) => `${x.fixes.map((f, fi) => `<button class="${fi === 0 ? 'pri' : ''}" data-act="iss-fix" data-i="${i}" data-f="${fi}">${esc(f.label)}</button>`).join('')}${x.keys.length ? `<button data-act="iss-show" data-i="${i}">Показать</button>` : ''}`;
+function issuesHtml() {
+  if (!issues.length) return '<section class="blk ok">Проверка: всё в порядке ✓</section>';
+  return `<section class="blk issues"><div class="hrow"><h3>Проверка: ${issueCount()}</h3><button data-act="iss-steps">По шагам</button></div>
+    <ol>${issues.map((x, i) => `<li class="iss ${x.level}"><span class="lv">${x.level === 'error' ? 'Ошибка' : 'Замечание'}</span> ${esc(x.text)}
+      ${x.why ? `<span class="why">${esc(x.why)}</span>` : ''}<div class="fx">${fixButtons(x, i)}</div></li>`).join('')}</ol></section>`;
+}
+function renderIssueBadge() {
+  const b = $('#issbtn'), e = issues.filter((x) => x.level === 'error').length;
+  b.hidden = !issues.length;
+  b.className = `issbtn ${e ? 'error' : 'warn'}`;
+  b.textContent = issueCount();
+}
+const toast = $('#toast');
+function showToast(x) {
+  toast.innerHTML = `<b>Похоже на ошибку:</b> ${esc(x.text)}<div class="fx">${x.fixes[0] ? `<button class="pri" data-act="iss-fix" data-i="${issues.indexOf(x)}" data-f="0">${esc(x.fixes[0].label)}</button>` : ''}<button data-act="iss-steps">Разобрать по шагам</button><button class="x" data-act="toast-close" aria-label="Закрыть">×</button></div>`;
+  toast.hidden = false;
+}
+function hideToast() { toast.hidden = true; }
+let stepAt = 0;
+function openSteps(i = 0) {
+  hideToast();
+  view.select(null);
+  if (!issues.length) {
+    openModal('Проверка', '<p class="ok-big">Всё в порядке ✓<br><span class="hint">Ошибок и замечаний нет.</span></p><div class="row2"><button class="pri" data-act="close">Готово</button></div>');
+    return;
+  }
+  stepAt = Math.max(0, Math.min(i, issues.length - 1));
+  const x = issues[stepAt];
+  openModal('Проверка по шагам', `
+    <p class="stepn">Шаг ${stepAt + 1} из ${issues.length}</p>
+    <div class="iss big ${x.level}"><span class="lv">${x.level === 'error' ? 'Ошибка' : 'Замечание'}</span>
+      <p>${esc(x.text)}</p>${x.why ? `<p class="why">${esc(x.why)}</p>` : ''}
+      <div class="fx">${fixButtons(x, stepAt)}</div></div>
+    <div class="row2 stepnav"><button data-act="step-prev" ${stepAt ? '' : 'disabled'}>← Предыдущая</button><button data-act="step-next">${stepAt < issues.length - 1 ? 'Следующая →' : 'Закрыть'}</button></div>`);
+  if (x.keys.length) view.select(x.keys);
+}
+function applyFix(i, f) {
+  const x = issues[i];
+  if (!x?.fixes[f]) return;
+  const inSteps = !modal.hidden;
+  commit((m) => { x.fixes[f].apply(m); });
+  view.reframe(m);
+  if (inSteps) openSteps(stepAt);
+}
+document.addEventListener('click', (e) => {
+  const el = e.target.closest('[data-act]');
+  if (!el) return;
+  const a = el.dataset.act;
+  if (a === 'iss-fix') applyFix(+el.dataset.i, +el.dataset.f);
+  if (a === 'iss-show') { const x = issues[+el.dataset.i]; view.select(x.keys); picked = null; }
+  if (a === 'iss-steps') openSteps(0);
+  if (a === 'toast-close') hideToast();
+  if (a === 'step-prev') openSteps(stepAt - 1);
+  if (a === 'step-next') { if (stepAt < issues.length - 1) openSteps(stepAt + 1); else { closeModal(); view.select(null); } }
+});
+
 // ---------- Правая панель: спецификация ----------
 function renderSpecs() {
   const s = built.summary;
-  const warns = [...layoutWarnings, ...built.warnings];
   const cl = cutList(built.parts);
   const isCab = m.type === 'cabinet';
   $('#specs').innerHTML = `
@@ -293,7 +361,7 @@ function renderSpecs() {
       <dt>Кромка</dt><dd>${Object.entries(s.edge).map(([k, v]) => `${mm(k)} мм: ${n1(v)} м`).join('<br>') || '—'}</dd>
     </dl>
   </section>
-  ${warns.length ? `<section class="blk warn"><h3>Проверка</h3><ul>${warns.map((w) => `<li>${esc(w)}</li>`).join('')}</ul></section>` : '<section class="blk ok">Ограничения соблюдены</section>'}
+  ${issuesHtml()}
   ${picked ? `<section class="blk pick"><h3>Выбрано: ${esc(picked.name)}</h3><p>${n1(picked.L)} × ${n1(picked.Wd)} × ${picked.T} мм · ${MAT_NAMES[picked.mat]} · ${esc(picked.decorName)}<br>Кромка: ${picked.edges.map((e) => (e ? mm(e) : '–')).join(' / ')}</p>${simple() ? '' : `<button data-act="show-part" data-k="${esc(picked.key)}">Открыть во вкладке «Детали»</button>`}</section>` : '<p class="hint pad">Нажмите на деталь в 3D, чтобы увидеть её размеры.</p>'}
   <details class="blk"><summary>Материалы</summary>
     <dl class="kv">${Object.entries(s.area).map(([k, v]) => `<dt>${MAT_NAMES[k]}</dt><dd>${n1(v)} м²</dd>`).join('')}</dl>
@@ -342,6 +410,8 @@ function renderPaintBar() {
 }
 
 function render() {
+  issues = check(m, built, layoutWarnings);
+  renderIssueBadge();
   renderPanel();
   renderSpecs();
   renderPaintBar();
@@ -622,3 +692,4 @@ setTab('asm');
 document.querySelectorAll('[data-mode]').forEach((b) => { b.onclick = () => setMode(b.dataset.mode); });
 setMode(simple() ? 'simple' : 'full');
 if (simple()) openStart();
+knownErr = new Set(issues.filter((x) => x.level === 'error').map((x) => x.id));

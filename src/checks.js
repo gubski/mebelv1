@@ -1,0 +1,163 @@
+// Проверка на здравый смысл: что физически не получится (ошибка) и что странно (предупреждение).
+// Каждая находка: id, уровень, текст, «почему», детали для подсветки и готовые исправления.
+// Чистые функции: исправление получает модель и меняет её на месте.
+
+import { PRODUCTS, newId } from './model.js';
+import { baseH, topH } from './layout.js';
+
+// Обычные размеры изделий, мм: [мин, макс]. Вне их — предупреждение, а не запрет.
+export const LIMITS = {
+  wardrobe: { W: [400, 3600], H: [1200, 2800], D: [350, 750] },
+  chest: { W: [400, 2000], H: [500, 1300], D: [300, 600] },
+  kitchenBase: { W: [150, 1200], H: [700, 950], D: [300, 700] },
+  wall: { W: [150, 1200], H: [250, 1000], D: [200, 450] },
+  shelving: { W: [300, 3000], H: [300, 2800], D: [200, 600] },
+  pencil: { W: [250, 600], H: [1200, 2600], D: [300, 650] },
+  tv: { W: [600, 3000], H: [250, 800], D: [300, 600] },
+  desk: { W: [600, 2400], H: [600, 800], D: [400, 900] },
+};
+const DIM = { W: 'Ширина', H: 'Высота', D: 'Глубина' };
+const R = Math.round;
+
+export function check(m, built, layoutWarnings = []) {
+  const out = [];
+  const add = (o) => out.push({ level: 'warn', keys: [], fixes: [], why: '', ...o });
+  const parts = built?.parts || [];
+  const keysOf = (pred) => parts.filter(pred).map((p) => p.key);
+  const lim = LIMITS[m.kind];
+  const name = (PRODUCTS[m.kind]?.name || 'изделие').toLowerCase();
+
+  // 1. Габариты: совсем нереальные — ошибка, необычные для этого изделия — предупреждение.
+  for (const k of ['W', 'H', 'D']) {
+    const v = m[k];
+    if (v < 100) {
+      add({ id: `dim-${k}`, level: 'error', text: `${DIM[k]} ${R(v)} мм — так мало мебель не бывает.`, why: 'Меньше 100 мм не поместится даже корпус из двух стенок.', fixes: lim ? [{ label: `${DIM[k]} ${lim[k][0]} мм`, apply: (m) => { m[k] = lim[k][0]; } }] : [] });
+    } else if (lim && (v < lim[k][0] || v > lim[k][1])) {
+      const to = v < lim[k][0] ? lim[k][0] : lim[k][1];
+      add({ id: `dim-${k}`, text: `${DIM[k]} ${R(v)} мм — необычно для «${name}» (обычно ${lim[k][0]}–${lim[k][1]} мм).`, why: 'Возможно, опечатка в размере.', fixes: [{ label: `Сделать ${to} мм`, apply: (m) => { m[k] = to; } }] });
+    }
+  }
+
+  if (m.type === 'cabinet') checkCabinet(m, add, keysOf, parts);
+  else if (m.type === 'table') checkTable(m, add);
+
+  // 2. Сообщения правил построения, которые здесь не разобраны подробно (лист, стол).
+  for (const w of built?.warnings || []) {
+    if (/^Секция \d+:/.test(w) || /^Высота стола/.test(w)) continue;
+    add({ id: `rule-${w}`, text: w });
+  }
+  for (const a of layoutWarnings.filter((w) => w?.asked)) {
+    const d = R(a.want - a.got);
+    if (a.asked === 'sec') add({ id: `asked-sec-${a.si}`, level: 'error', text: `Секция ${a.si + 1}: вы ввели ${R(a.want)} мм, а поместилось только ${R(a.got)} мм.`, why: `Ширина изделия ${R(m.W)} мм — шире секцию не сделать, соседние уже сжаты до предела.`, keys: keysOf((p) => p.key.startsWith(`s${a.si}-`)),
+      fixes: [{ label: `Увеличить ширину изделия до ${R(m.W + d)} мм`, apply: (m) => { m.W += d; m.sections[a.si].w = a.want; m.sections[a.si].fixed = true; } }] });
+    if (a.asked === 'comp') add({ id: `asked-comp-${a.si}-${a.ci}`, level: 'error', text: `Секция ${a.si + 1}, отсек ${a.ci + 1}: вы ввели ${R(a.want)} мм, а поместилось только ${R(a.got)} мм.`, why: `Высота изделия ${R(m.H)} мм — выше отсек не сделать.`, keys: keysOf((p) => p.key.startsWith(`s${a.si}-c${a.ci}-`)),
+      fixes: [{ label: `Увеличить высоту изделия до ${R(m.H + d)} мм`, apply: (m) => { m.H += d; const c = m.sections[a.si].comps[a.ci]; c.h = a.want; c.fixed = true; } }] });
+  }
+  if (layoutWarnings.some((w) => typeof w === 'string' && w.startsWith('Все размеры зафиксированы'))) {
+    add({ id: 'all-fixed', text: 'Все размеры зафиксированы — подогнать под габарит нечего.', why: 'Разница отдана последней секции или отсеку.', fixes: [{ label: 'Разрешить всем тянуться', apply: (m) => { m.sections.forEach((s) => { s.fixed = false; s.comps.forEach((c) => { c.fixed = false; }); }); } }] });
+  }
+
+  const seen = new Set();
+  return out.filter((x) => (seen.has(x.id) ? false : seen.add(x.id)))
+    .sort((a, b) => (a.level === b.level ? 0 : a.level === 'error' ? -1 : 1));
+}
+
+function checkCabinet(m, add, keysOf, partList) {
+  const r = m.rules, t = r.t, n = m.sections.length;
+  const P = baseH(m), T = topH(m);
+  const unfixAll = (m) => { m.sections.forEach((s) => { s.fixed = false; s.comps.forEach((c) => { c.fixed = false; }); }); };
+
+  // Основание и столешница не должны съедать всю высоту.
+  if (P + T + 2 * t + 60 > m.H) {
+    add({ id: 'base-h', level: 'error', text: `Высота ${R(m.H)} мм меньше, чем основание ${R(P)} мм + столешница + крыша и дно.`, why: 'Внутри не остаётся места.', fixes: [{ label: `Высота ${R(P + T + 2 * t + 300)} мм`, apply: (m) => { m.H = R(P + T + 2 * t + 300); } }] });
+  } else if (P > m.H * 0.3) {
+    add({ id: 'base-tall', text: `${r.base === 'legs' ? 'Опоры' : 'Цоколь'} ${R(P)} мм — почти треть высоты изделия.`, fixes: [{ label: `${r.base === 'legs' ? 'Опоры' : 'Цоколь'} 100 мм`, apply: (m) => { m.rules[m.rules.base === 'legs' ? 'legH' : 'plinth'] = 100; } }] });
+  }
+
+  // Секции должны помещаться в ширину.
+  const need = m.sections.reduce((a, s) => a + s.w, 0) + (n + 1) * t;
+  if (need > m.W + 1) {
+    add({ id: 'sec-sum', level: 'error', text: `Секции вместе ${R(need)} мм, а ширина изделия ${R(m.W)} мм.`, why: 'Секции (и двери на них) шире самого шкафа — так собрать нельзя.', keys: keysOf((p) => p.sec !== undefined && p.group === 'Фасады'),
+      fixes: [{ label: `Ширина изделия ${R(need)} мм`, apply: (m) => { m.W = R(need); } }, { label: 'Поделить ширину поровну', apply: (m) => { unfixAll(m); m.sections.forEach((s) => { s.w = 1; }); } }] });
+  }
+  const minW = (n + 1) * t + n * 100;
+  if (m.W < minW) {
+    add({ id: 'too-many-sec', level: 'error', text: `${n} секций не поместятся в ширину ${R(m.W)} мм.`, why: 'Каждой секции нужно хотя бы 100 мм внутри.', fixes: [
+      { label: `Оставить ${Math.max(1, Math.floor((m.W - t) / (100 + t)))} секц.`, apply: (m) => { m.sections.length = Math.max(1, Math.floor((m.W - t) / (100 + t))); } },
+      { label: `Ширина ${R(minW)} мм`, apply: (m) => { m.W = R(minW); } }] });
+  }
+
+  m.sections.forEach((s, si) => {
+    const S = `Секция ${si + 1}`, sk = `s${si}-`;
+    const inSec = (p) => p.key.startsWith(sk);
+    const hNeed = s.comps.reduce((a, c) => a + c.h, 0) + (s.comps.length + 1) * t + P + T;
+    if (hNeed > m.H + 1) {
+      add({ id: `comp-sum-${si}`, level: 'error', text: `${S}: отсеки вместе ${R(hNeed)} мм, а высота изделия ${R(m.H)} мм.`, why: 'Отсеки выше шкафа.', keys: keysOf(inSec),
+        fixes: [{ label: `Высота изделия ${R(hNeed)} мм`, apply: (m) => { m.H = R(hNeed); } }, { label: 'Ужать отсеки под высоту', apply: (m) => { m.sections[si].comps.forEach((c) => { c.fixed = false; }); } }] });
+    }
+    if (s.w < 100) {
+      add({ id: `sec-narrow-${si}`, level: 'error', text: `${S}: ширина ${R(s.w)} мм — внутрь ничего не поместится.`, keys: keysOf(inSec),
+        fixes: [...(n > 1 ? [{ label: `Убрать секцию ${si + 1}`, apply: (m) => { m.sections.splice(si, 1); } }] : []), { label: 'Разрешить тянуться', apply: unfixAll }] });
+    } else if (s.w < 250) {
+      add({ id: `sec-narrow-${si}`, text: `${S}: ширина ${R(s.w)} мм — очень узкая.`, keys: keysOf(inSec) });
+    }
+    if (s.w > 900 && t <= 18 && s.comps.length > 1) {
+      add({ id: `sag-${si}`, text: `${S}: полки ${R(s.w)} мм длиннее 900 мм, будут прогибаться.`, why: 'ЛДСП 16–18 мм провисает на большом пролёте.', keys: keysOf((p) => inSec(p) && p.name === 'Полка'),
+        fixes: [{ label: 'Разделить секцию на две', apply: (m) => splitSection(m, si) }] });
+    }
+
+    // Двери: створки по ширине и высоте.
+    const hasDoor = s.comps.some((c) => c.front === 'door');
+    if (hasDoor) {
+      const leaf = (s.w + t - r.gap * s.leaves) / s.leaves;
+      const doors = keysOf((p) => inSec(p) && p.name === 'Дверь');
+      if (leaf > 600) {
+        add({ id: `leaf-wide-${si}`, level: leaf > 900 ? 'error' : 'warn', text: `${S}: створка двери ${R(leaf)} мм шириной.`, why: leaf > 900 ? 'Такая дверь тяжёлая, её не удержат петли, и она заденет всё вокруг при открывании.' : 'Обычно створку делают не шире 600 мм.', keys: doors,
+          fixes: s.leaves < 3 ? [{ label: `${s.leaves + 1} створки`, apply: (m) => { m.sections[si].leaves += 1; } }] : [{ label: 'Разделить секцию на две', apply: (m) => splitSection(m, si) }] });
+      }
+      if (leaf < 250) {
+        add({ id: `leaf-narrow-${si}`, level: leaf < 120 ? 'error' : 'warn', text: `${S}: створка двери всего ${R(leaf)} мм шириной.`, why: 'На узкую дверь не встанут петли и ручка.', keys: doors,
+          fixes: s.leaves > 1 ? [{ label: `${s.leaves - 1} створк${s.leaves - 1 === 1 ? 'а' : 'и'}`, apply: (m) => { m.sections[si].leaves -= 1; } }] : [{ label: 'Сделать открытой', apply: (m) => { m.sections[si].comps.forEach((c) => { if (c.front === 'door') c.front = 'open'; }); } }] });
+      }
+      const doorH = Math.max(0, ...partList.filter((p) => doors.includes(p.key)).map((p) => p.L));
+      if (doorH > 2400) add({ id: `door-tall-${si}`, text: `${S}: дверь ${R(doorH)} мм высотой — выше 2400 мм.`, why: 'Длинную дверь ведёт, лучше разделить полкой на две.', keys: doors });
+    }
+
+    s.comps.forEach((c, ci) => {
+      const C = `${S}, отсек ${ci + 1}`;
+      const ck = keysOf((p) => p.key.startsWith(`${sk}c${ci}-`));
+      if (c.h < 60) add({ id: `comp-low-${si}-${ci}`, level: 'error', text: `${C}: высота ${R(c.h)} мм — слишком низко.`, keys: ck, fixes: s.comps.length > 1 ? [{ label: 'Убрать отсек', apply: (m) => { m.sections[si].comps.splice(ci, 1); m.sections[si].preset = 'custom'; } }] : [] });
+      if (c.fill === 'drawers' && c.drawers > 0) {
+        const hF = c.h / c.drawers;
+        const fit = Math.max(1, Math.floor(c.h / 140));
+        if (hF < 100) add({ id: `drw-low-${si}-${ci}`, level: hF < 70 ? 'error' : 'warn', text: `${C}: ${c.drawers} ящиков в ${R(c.h)} мм — фасады по ${R(hF)} мм.`, why: 'Ящик ниже 100 мм почти ничего не вмещает, а ниже 70 мм не встанут направляющие.', keys: ck,
+          fixes: [{ label: `${fit} ящик${fit === 1 ? '' : fit < 5 ? 'а' : 'ов'}`, apply: (m) => { m.sections[si].comps[ci].drawers = fit; m.sections[si].preset = 'custom'; } }] });
+        if (m.D < 280) add({ id: `drw-deep-${si}-${ci}`, level: 'error', text: `${C}: ящики при глубине ${R(m.D)} мм.`, why: 'Самые короткие направляющие — 250 мм, плюс задняя стенка и фасад.', keys: ck,
+          fixes: [{ label: 'Глубина 350 мм', apply: (m) => { m.D = 350; } }, { label: 'Полки вместо ящиков', apply: (m) => { const x = m.sections[si].comps[ci]; x.fill = 'none'; x.front = 'door'; m.sections[si].preset = 'custom'; } }] });
+        if (s.w > 1000) add({ id: `drw-wide-${si}-${ci}`, text: `${C}: ящик шириной ${R(s.w)} мм.`, why: 'Широкий ящик перекашивает, обычно до 1000 мм.', keys: ck, fixes: [{ label: 'Разделить секцию на две', apply: (m) => splitSection(m, si) }] });
+      }
+      if (c.fill === 'rail') {
+        if (m.D < 450) add({ id: `rail-deep-${si}-${ci}`, level: m.D < 350 ? 'error' : 'warn', text: `${C}: штанга для одежды при глубине ${R(m.D)} мм.`, why: 'Плечики шириной 450 мм не поместятся поперёк.', keys: ck,
+          fixes: [{ label: 'Глубина 550 мм', apply: (m) => { m.D = 550; } }, { label: 'Полки вместо штанги', apply: (m) => { m.sections[si].comps[ci].fill = 'none'; m.sections[si].preset = 'custom'; } }] });
+        if (c.h < 800) add({ id: `rail-low-${si}-${ci}`, text: `${C}: штанга в отсеке ${R(c.h)} мм — одежда не повиснет.`, why: 'Для рубашек нужно от 900 мм, для платьев — от 1400 мм.', keys: ck,
+          fixes: [{ label: 'Сделать полкой', apply: (m) => { m.sections[si].comps[ci].fill = 'none'; m.sections[si].preset = 'custom'; } }] });
+      }
+    });
+  });
+}
+
+function checkTable(m, add) {
+  const r = m.rules;
+  if (r.modesty > m.H - r.topT - 100) add({ id: 'modesty', level: 'error', text: `Царга ${R(r.modesty)} мм почти во всю высоту стола.`, why: 'Под столом не останется места для ног.', fixes: [{ label: 'Царга 300 мм', apply: (m) => { m.rules.modesty = 300; } }] });
+  if (m.W > 1200 && r.modesty > 0) add({ id: 'table-long', text: `Стол ${R(m.W)} мм длиной на двух опорах.`, why: 'Длиннее 1200 мм нужна средняя опора, иначе столешница прогнётся.' });
+}
+
+// Делит секцию пополам: вторая половина — копия первой.
+export function splitSection(m, si) {
+  const s = m.sections[si];
+  const copy = JSON.parse(JSON.stringify(s));
+  copy.id = newId('s'); copy.comps.forEach((c) => { c.id = newId('c'); });
+  s.w = copy.w = (s.w - m.rules.t) / 2;
+  s.leaves = copy.leaves = Math.max(1, Math.ceil(s.leaves / 2));
+  m.sections.splice(si + 1, 0, copy);
+}

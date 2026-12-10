@@ -72,7 +72,7 @@ export function createView(host, { onPick }) {
     }
     const size = `${m.W}|${m.H}|${m.D}`;
     if (!framed || size !== lastSize) { frame(m); framed = true; lastSize = size; }
-    if (selected) select(meshes.find((x) => x.userData.part.id === selected) ? selected : null);
+    if (selected) select(selected);
   }
 
   let baseDist = 1, onZoom = () => {};
@@ -93,10 +93,12 @@ export function createView(host, { onPick }) {
   const zoom = () => baseDist / camera.position.distanceTo(controls.target);
   controls.addEventListener('change', () => onZoom(zoom()));
 
+  // id — одна деталь или список (подсветка всех деталей, к которым относится ошибка)
   function select(id) {
     selected = id;
+    const ids = new Set(Array.isArray(id) ? id : [id]);
     for (const mesh of meshes) {
-      const on = mesh.userData.part.id === id;
+      const on = ids.has(mesh.userData.part.id);
       if (on && !mesh.userData.base) { mesh.userData.base = mesh.material; mesh.material = selMat; }
       if (!on && mesh.userData.base) { mesh.material = mesh.userData.base; mesh.userData.base = null; }
     }

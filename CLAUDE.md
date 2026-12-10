@@ -11,6 +11,7 @@ Owner is not a programmer: explain changes plainly, keep the app working offline
 - `src/rules.js` construction rules: buildCabinet, buildTable (parts, hardware, warnings). New rules go here, with a test in `test/`.
 - `src/view3d.js` assembly view (zoom, paint picking); `src/partview.js` single-part view for the «Детали» tab.
 - `src/sketch.js` offline line detection (Otsu binarize, projection profiles, stroke width vs outer frame: thin = dimension line → 'off'; plinth/drawer heuristics; `toModel`). Pure, tested in `test/sketch.test.mjs`. `src/sketchui.js` is the «Из эскиза» window (pdf.js legacy 3.11.174, worker embedded as text by the build plugin, `isEvalSupported:false`).
+- `src/checks.js` sanity checks → ordered issues {id, level error|warn, text, why, keys, fixes[{label, apply(m)}]}; LIMITS per kind. `setSectionWidth/setCompHeight` return `{asked}` records when a typed size did not fit. Tested in `test/checks.test.mjs`.
 - UI modes: `ui.mode` 'simple' (default) | 'full'. `body.simple` hides `.adv`, shows `.smp`; simple panel is `renderPanelSimple()` (steps + `<details data-open>` remembered in `ui.open`), start screen `openStart()`. New advanced controls: mark `.adv` or keep them out of the simple panel.
 - Build: `npm run build` → `dist/mebel.html` (single file, three.js bundled, no network). Commit the rebuilt dist.
 - Test: `npm test`. Run both before every commit.

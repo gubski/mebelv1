@@ -36,6 +36,7 @@
       <button data-w="open">Открыть проект…</button>
     </div></details>
   </nav>
+  <button id="issbtn" class="issbtn" data-act="iss-steps" hidden></button>
   <div class="mode" role="group" aria-label="Режим"><button data-mode="simple" aria-pressed="true">Простой</button><button data-mode="full" aria-pressed="false">Полный</button></div>
   <div class="hist"><button id="undo" aria-label="Отменить">↶</button><button id="redo" aria-label="Повторить">↷</button></div>
   <input type="file" id="file" accept=".json,application/json" hidden>
@@ -74,6 +75,7 @@
   <aside id="specs" class="side right" aria-label="Спецификация"></aside>
 </main>
 <div id="modal" class="modal" hidden></div>
+<div id="toast" class="toast" role="alert" hidden></div>
 <div id="start" class="start" hidden></div>
 <!--SCRIPT-->
 </body>
