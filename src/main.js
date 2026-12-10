@@ -206,7 +206,7 @@ function openStart() {
   const st = $('#start');
   const hasSaved = (() => { try { return !!localStorage.getItem(KEY); } catch (e) { return false; } })();
   st.innerHTML = `<div class="start-box" role="dialog" aria-modal="true" aria-label="Начало работы">
-    <h1>Что будем делать?</h1>
+    <div class="st-head"><button class="back" data-st="back" hidden>← Назад</button><h1>Что будем делать?</h1></div>
     <div class="cards">
       <button class="card" data-st="sketch"><b>По эскизу или чертежу</b><span>Фото, скан, PDF или снимок экрана. Программа сама найдёт перегородки, двери и ящики.</span></button>
       <button class="card" data-st="pick"><b>Выбрать изделие</b><span>Шкаф, комод, тумба, стеллаж, стол — потом поменяете всё что нужно.</span></button>
@@ -245,8 +245,13 @@ function openStart() {
       return;
     }
     const a = b.dataset.st;
-    if (a === 'pick') { st.querySelector('.st-kinds').hidden = false; st.querySelectorAll('.card').forEach((x) => x.classList.toggle('on', x === b)); }
-    if (a === 'sketch') { closeStart(); sketch.open(); }
+    if (a === 'pick') { st.querySelector('.st-kinds').hidden = false; st.querySelector('[data-st="back"]').hidden = false; st.querySelectorAll('.card').forEach((x) => x.classList.toggle('on', x === b)); }
+    if (a === 'back') {
+      const f = st.querySelector('.st-size');
+      if (!f.hidden) { f.hidden = true; kind = null; st.querySelectorAll('.kind').forEach((x) => x.classList.remove('on')); }
+      else { st.querySelector('.st-kinds').hidden = true; b.hidden = true; st.querySelectorAll('.card').forEach((x) => x.classList.remove('on')); }
+    }
+    if (a === 'sketch') { closeStart(); sketch.open({ onBack: () => { if (simple()) openStart(); } }); }
     if (a === 'continue') closeStart();
     if (a === 'example') { closeStart(); commit(() => { m = exampleWardrobe(); }); view.reframe(m); }
     if (a === 'open') { closeStart(); $('#file').click(); }

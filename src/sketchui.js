@@ -25,7 +25,7 @@ export function createSketchUI({ current, onBuild }) {
   root.hidden = true;
   root.innerHTML = `
   <aside class="sk-side">
-    <h2>Модель из эскиза</h2>
+    <div class="sk-head"><button class="back" data-a="back">← Назад</button><h2>Модель из эскиза</h2></div>
     <section data-step="1"><h3>1. Чертёж</h3>
       <button class="pri" data-a="file">Выбрать картинку или PDF…</button>
       <p class="hint">или вставьте снимок экрана: <b>Ctrl+V</b></p>
@@ -303,7 +303,8 @@ export function createSketchUI({ current, onBuild }) {
   root.addEventListener('click', (e) => {
     const a = e.target.closest('[data-a]')?.dataset.a;
     if (a === 'file') fileIn.click();
-    if (a === 'close') close();
+    if (a === 'close') close(true);
+    if (a === 'back') back();
     if (a === 'all' && S.img) { S.crop = { x: 0, y: 0, w: S.img.width, h: S.img.height }; S.v = []; S.h = []; S.det = null; detect(); }
     if (a === 'detect') detect();
     if (a === 'build') {
@@ -327,7 +328,7 @@ export function createSketchUI({ current, onBuild }) {
     const item = [...(e.clipboardData?.items || [])].find((i) => i.type.startsWith('image/') || i.type === 'application/pdf');
     if (item) { e.preventDefault(); loadFile(item.getAsFile()); }
   };
-  const onKey = (e) => { if (!root.hidden && e.key === 'Escape') close(); };
+  const onKey = (e) => { if (!root.hidden && e.key === 'Escape') close(true); };
   const onResize = () => { if (!root.hidden) draw(); };
   document.addEventListener('paste', onPaste);
   document.addEventListener('keydown', onKey);
@@ -335,7 +336,16 @@ export function createSketchUI({ current, onBuild }) {
   root.addEventListener('dragover', (e) => e.preventDefault());
   root.addEventListener('drop', (e) => { e.preventDefault(); const f = e.dataTransfer.files[0]; if (f) loadFile(f); });
 
-  function open() {
+  // Назад: на шаг раньше; с первого шага — закрыть окно и вернуться туда, откуда пришли.
+  function back() {
+    if (S.crop) { S.crop = null; S.v = []; S.h = []; S.det = null; stat(''); }
+    else if (S.img) { S.img = null; S.pdf = null; $('.sk-page').hidden = true; stat(''); }
+    else return close(true);
+    update(); draw();
+  }
+  let onBack = null;
+  function open(opts = {}) {
+    onBack = opts.onBack || null;
     const m = current();
     field('kind').value = m.kind in PRODUCTS ? m.kind : 'wardrobe';
     field('W').value = m.W; field('H').value = m.H; field('D').value = m.D;
@@ -343,7 +353,7 @@ export function createSketchUI({ current, onBuild }) {
     requestAnimationFrame(() => { if (S.img && !S.crop) fit(); draw(); });
     update();
   }
-  function close() { root.hidden = true; }
+  function close(cancelled) { root.hidden = true; if (cancelled && onBack) onBack(); }
   return { open, close, loadFile, _state: S, _detect: detect };
 }
 

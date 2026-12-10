@@ -216,3 +216,10 @@ button.big{min-height:42px;padding:0 28px;font-size:15px}
 
 .sk-side section[hidden]{display:none}
 .sk-side section.done h3::after{content:" ✓";color:var(--ok)}
+
+/* кнопки «Назад» */
+.back{color:var(--acc);font-weight:600}
+.sk-head{display:flex;align-items:center;gap:10px}
+.sk-head .back{min-height:30px;padding:0 10px}
+.st-head{display:flex;align-items:center;gap:14px}
+.st-head .back[hidden]{display:none}
