@@ -159,7 +159,60 @@ tr.lnk.cur td{background:var(--acc2);font-weight:600}
 .sk-act>div{display:flex;gap:8px;justify-content:flex-end}
 .sk-stage{position:relative;overflow:hidden}
 .sk-stage canvas{position:absolute;inset:0;width:100%;height:100%;cursor:crosshair;touch-action:none}
-.sk-empty{position:absolute;inset:0;display:grid;place-items:center;margin:0;color:var(--mut);pointer-events:none}
+.sk-empty{position:absolute;inset:24px;display:grid;place-items:center;margin:0;color:var(--mut);pointer-events:none;text-align:center;border:2px dashed var(--line);border-radius:16px;font-size:15px;line-height:1.7}
 .sk-empty[hidden]{display:none}
 .sk-page[hidden]{display:none}
 @media (max-width:720px){.sk{grid-template-columns:1fr;grid-template-rows:auto 1fr}.sk-side{max-height:45vh}}
+
+/* Режимы: простой прячет «взрослые» элементы */
+.smp{display:none}
+body.simple .smp{display:revert}
+body.simple details.dd.smp{display:block}
+body.simple .adv{display:none!important}
+body.simple .app{grid-template-columns:var(--lw,360px) 0 minmax(0,1fr) 0 var(--rw,300px)}
+body.simple .split{visibility:hidden;pointer-events:none}
+body.simple .tools>:not(.zoom),body.simple .zoom>:not([data-act=zoom-fit]){display:none}
+body.simple .tools{justify-content:flex-end}
+.mode{display:flex;border:1px solid var(--line);border-radius:9px;padding:2px;gap:2px;background:var(--soft)}
+.mode button{border:0;min-height:30px;background:transparent;color:var(--mut)}
+.mode button[aria-pressed=true]{background:#fff;color:var(--ink);box-shadow:0 1px 3px rgba(20,30,50,.15)}
+/* шаги простого режима */
+.step h2{display:flex;align-items:center;gap:8px;font-size:14px}
+.step h2 .hint{margin:0 0 0 auto}
+.num{display:inline-grid;place-items:center;width:22px;height:22px;border-radius:50%;background:var(--acc);color:#fff;font-size:12px}
+.ssec{border:1px solid var(--line);border-radius:var(--r);padding:8px;margin-bottom:8px;background:var(--soft)}
+.ssrow{display:grid;grid-template-columns:auto minmax(0,1fr) 28px;gap:8px;align-items:center}
+.more{margin-top:6px}
+.more>summary{cursor:pointer;font-size:12.5px;color:var(--acc);list-style:none;padding:4px 0}
+.more>summary::-webkit-details-marker{display:none}
+.more>summary::before{content:"▸";display:inline-block;width:14px;transition:transform .15s}
+.more[open]>summary::before{transform:rotate(90deg)}
+.more-in{padding-top:6px}
+.more-in .sec{margin:0;background:#fff}
+.add.wide{width:100%}
+.cgrid{display:grid;grid-template-columns:70px 1fr;align-items:center;gap:4px 8px;margin-bottom:8px}
+.cgrid .cl{font-size:12px;color:var(--mut);font-weight:600}
+.cgrid .hint{grid-column:2;margin:0}
+.swb[aria-pressed=true]{outline:2px solid var(--acc);outline-offset:2px}
+button.link{border:0;background:none;padding:0;min-height:0;color:var(--acc);text-decoration:underline;cursor:pointer}
+.more-hint{margin:12px 0 18px}
+/* стартовый экран */
+.start{position:fixed;inset:0;z-index:45;background:var(--bg);display:grid;place-items:center;padding:20px;overflow:auto}
+.start[hidden]{display:none}
+.start-box{width:min(760px,100%);display:grid;gap:18px}
+.start h1{margin:0;font-size:26px;letter-spacing:-.01em}
+.start h2{margin:0 0 10px;font-size:15px}
+.cards{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.card,.kind{display:grid;gap:6px;text-align:left;align-content:start;padding:18px;min-height:110px;border-radius:14px;background:#fff;border:1px solid var(--line)}
+.card b{font-size:17px}.card span,.kind span{color:var(--mut);font-size:13px}
+.card.on,.kind.on{border-color:var(--acc);box-shadow:0 0 0 2px var(--acc2)}
+.kinds{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}
+.kind{min-height:70px;padding:12px}
+.st-size .dims{max-width:420px;margin-bottom:12px}
+button.big{min-height:42px;padding:0 28px;font-size:15px}
+.st-links{display:flex;gap:8px;flex-wrap:wrap}
+.st-links button{background:transparent}
+@media (max-width:720px){.cards{grid-template-columns:1fr}.kinds{grid-template-columns:1fr 1fr}}
+
+.sk-side section[hidden]{display:none}
+.sk-side section.done h3::after{content:" ✓";color:var(--ok)}

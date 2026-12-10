@@ -26,17 +26,17 @@ export function createSketchUI({ current, onBuild }) {
   root.innerHTML = `
   <aside class="sk-side">
     <h2>Модель из эскиза</h2>
-    <section><h3>1. Чертёж</h3>
+    <section data-step="1"><h3>1. Чертёж</h3>
       <button class="pri" data-a="file">Выбрать картинку или PDF…</button>
       <p class="hint">или вставьте снимок экрана: <b>Ctrl+V</b></p>
       <label class="sk-page" hidden>Страница PDF <select data-k="page"></select></label>
       <input type="file" accept="image/*,.pdf,application/pdf" hidden>
     </section>
-    <section><h3>2. Вид спереди</h3>
+    <section data-step="2"><h3>2. Вид спереди</h3>
       <p class="hint">Обведите мышью рамкой только вид спереди, по наружному контуру изделия. Колесо — масштаб, правая кнопка — сдвиг.</p>
       <button data-a="all">Весь лист</button>
     </section>
-    <section><h3>3. Размеры, мм</h3>
+    <section data-step="3"><h3>3. Размеры, мм</h3>
       <label>Изделие <select data-k="kind">${Object.entries(PRODUCTS).map(([k, p]) => `<option value="${k}">${p.name}</option>`).join('')}</select></label>
       <div class="sk-dims">
         <label>Ширина <input data-k="W" type="number" min="200" max="5000"></label>
@@ -45,15 +45,17 @@ export function createSketchUI({ current, onBuild }) {
       </div>
       <label>Основание <select data-k="base"><option value="auto">Определить по чертежу</option>${Object.entries(BASES).map(([k, v]) => `<option value="${k}">${v}</option>`).join('')}</select></label>
     </section>
-    <section><h3>4. Линии</h3>
-      <button data-a="detect">Найти линии</button>
-      <label>Чувствительность <input data-k="sens" type="range" min="0" max="100" value="50"></label>
+    <section data-step="4"><h3>4. Проверьте линии</h3>
       <ul class="sk-legend">${Object.entries(NAMES).map(([k, v]) => `<li><i style="background:${COLORS[k]}"></i>${v}</li>`).join('')}</ul>
       <p class="hint">Щелчок по линии меняет её тип. Двойной щелчок — добавить полку, с Shift — перегородку.</p>
+      <details class="more"><summary>Тонкая настройка</summary><div class="more-in">
+        <label>Чувствительность <input data-k="sens" type="range" min="0" max="100" value="50"></label>
+        <button data-a="detect">Найти линии заново</button>
+      </div></details>
     </section>
     <div class="sk-act"><p class="sk-stat" role="status"></p><div><button data-a="close">Отмена</button><button class="pri" data-a="build" disabled>Создать модель</button></div></div>
   </aside>
-  <div class="sk-stage"><canvas></canvas><p class="sk-empty">Загрузите чертёж, эскиз или фото</p></div>`;
+  <div class="sk-stage"><canvas></canvas><p class="sk-empty">Перетащите сюда чертёж, эскиз, фото или PDF<br>или нажмите «Выбрать картинку или PDF…» слева</p></div>`;
   document.body.append(root);
 
   const $ = (s) => root.querySelector(s);
@@ -187,6 +189,8 @@ export function createSketchUI({ current, onBuild }) {
   }
   function update() {
     const ready = !!(S.img && S.crop);
+    const reached = !S.img ? 1 : !S.crop ? 2 : !(S.v.length || S.h.length) ? 3 : 4;
+    root.querySelectorAll('[data-step]').forEach((el) => { const n = +el.dataset.step; el.hidden = n > reached; el.classList.toggle('done', n < reached && n < 3); });
     $('[data-a="build"]').disabled = !ready;
     $('[data-a="detect"]').disabled = !ready;
     if (S.v.length || S.h.length) {
@@ -268,7 +272,7 @@ export function createSketchUI({ current, onBuild }) {
     }
     if (drag && (drag.kind === 'new' || drag.kind === 'edge')) {
       if (S.crop && (S.crop.w < 20 || S.crop.h < 20)) S.crop = null;
-      if (S.crop) stat('Проверьте размеры и нажмите «Найти линии».');
+      if (S.crop) detect();
       update();
     }
     drag = null;
@@ -300,7 +304,7 @@ export function createSketchUI({ current, onBuild }) {
     const a = e.target.closest('[data-a]')?.dataset.a;
     if (a === 'file') fileIn.click();
     if (a === 'close') close();
-    if (a === 'all' && S.img) { S.crop = { x: 0, y: 0, w: S.img.width, h: S.img.height }; S.v = []; S.h = []; S.det = null; update(); draw(); }
+    if (a === 'all' && S.img) { S.crop = { x: 0, y: 0, w: S.img.width, h: S.img.height }; S.v = []; S.h = []; S.det = null; detect(); }
     if (a === 'detect') detect();
     if (a === 'build') {
       const d = dims();
@@ -313,6 +317,7 @@ export function createSketchUI({ current, onBuild }) {
   field('page').addEventListener('change', (e) => renderPdfPage(+e.target.value));
   field('sens').addEventListener('change', () => { if (S.det) detect(); });
   field('H').addEventListener('change', () => redetectH());
+  field('base').addEventListener('change', () => update());
   field('kind').addEventListener('change', (e) => {
     const p = PRODUCTS[e.target.value];
     field('W').value = p.W; field('H').value = p.H; field('D').value = p.D;

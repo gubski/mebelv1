@@ -68,7 +68,39 @@ const opt = (obj, cur) => Object.entries(obj).map(([k, v]) => `<option value="${
 const lock = (fixed, act, attrs) => `<button class="lock ${fixed ? 'on' : ''}" data-act="${act}" ${attrs} title="${fixed ? 'Зафиксировано' : 'Тянется'}" aria-pressed="${fixed}">${fixed ? 'фикс' : 'тянется'}</button>`;
 const numIn = (label, k, v, act = 'rule') => `<label>${label}<input type="number" step="any" data-act="${act}" data-k="${k}" value="${v}"></label>`;
 
+function secHtml(s, si) {
+  return `
+    <div class="sec">
+      <div class="shead">
+        <b>Секция ${si + 1}</b>
+        <label class="inl">ширина<input type="number" data-act="sec-w" data-s="${si}" value="${Math.round(s.w)}"></label>
+        ${lock(s.fixed, 'sec-lock', `data-s="${si}"`)}
+        <button class="x" data-act="del-sec" data-s="${si}" ${m.sections.length < 2 ? 'disabled' : ''} aria-label="Удалить секцию ${si + 1}">×</button>
+      </div>
+      <div class="dims two">
+        <label>Шаблон<select data-act="preset" data-s="${si}">${opt({ custom: 'Свой', ...Object.fromEntries(Object.entries(SECTION_PRESETS).map(([k, v]) => [k, v.name])) }, s.preset || 'custom')}</select></label>
+        <label>Створок на дверь<select data-act="leaves" data-s="${si}">${[1, 2, 3].map((k) => `<option ${k === s.leaves ? 'selected' : ''}>${k}</option>`).join('')}</select></label>
+      </div>
+      <div class="comps">
+        ${s.comps.map((c, ci) => ({ c, ci })).reverse().map(({ c, ci }) => `
+        <div class="comp">
+          <span class="cn">${ci + 1}</span>
+          <input type="number" class="ch" data-act="comp-h" data-s="${si}" data-c="${ci}" value="${Math.round(c.h)}" aria-label="Высота отсека ${ci + 1}">
+          ${lock(c.fixed, 'comp-lock', `data-s="${si}" data-c="${ci}"`)}
+          <button class="x" data-act="del-comp" data-s="${si}" data-c="${ci}" ${s.comps.length < 2 ? 'disabled' : ''} aria-label="Удалить отсек">×</button>
+          <div class="fr">
+            <select data-act="fill" data-s="${si}" data-c="${ci}" aria-label="Наполнение">${opt(FILLS, c.fill)}</select>
+            ${c.fill === 'drawers' ? `<input type="number" class="nd" min="1" max="8" data-act="ndr" data-s="${si}" data-c="${ci}" value="${c.drawers}" aria-label="Количество ящиков" title="Ящиков">` : ''}
+            <select data-act="front" data-s="${si}" data-c="${ci}" aria-label="Фасад">${opt(FRONTS, c.front)}</select>
+          </div>
+        </div>`).join('')}
+      </div>
+      <button class="add" data-act="add-comp" data-s="${si}">+ отсек сверху</button>
+    </div>`;
+}
+
 function renderPanel() {
+  if (simple()) return renderPanelSimple();
   const r = m.rules;
   const isCab = m.type === 'cabinet';
   const dims = `
@@ -114,36 +146,128 @@ function renderPanel() {
     <div class="hrow"><h2>Секции</h2>
       <label class="inl addsec">+ секция<select data-act="add-sec" aria-label="Добавить секцию по шаблону"><option value="">шаблон…</option>${opt(Object.fromEntries(Object.entries(SECTION_PRESETS).map(([k, v]) => [k, v.name])))}<option value="copy">Копия последней</option></select></label>
     </div>
-    ${m.sections.map((s, si) => `
-    <div class="sec">
-      <div class="shead">
-        <b>Секция ${si + 1}</b>
-        <label class="inl">ширина<input type="number" data-act="sec-w" data-s="${si}" value="${Math.round(s.w)}"></label>
-        ${lock(s.fixed, 'sec-lock', `data-s="${si}"`)}
-        <button class="x" data-act="del-sec" data-s="${si}" ${m.sections.length < 2 ? 'disabled' : ''} aria-label="Удалить секцию ${si + 1}">×</button>
-      </div>
-      <div class="dims two">
-        <label>Шаблон<select data-act="preset" data-s="${si}">${opt({ custom: 'Свой', ...Object.fromEntries(Object.entries(SECTION_PRESETS).map(([k, v]) => [k, v.name])) }, s.preset || 'custom')}</select></label>
-        <label>Створок на дверь<select data-act="leaves" data-s="${si}">${[1, 2, 3].map((k) => `<option ${k === s.leaves ? 'selected' : ''}>${k}</option>`).join('')}</select></label>
-      </div>
-      <div class="comps">
-        ${s.comps.map((c, ci) => ({ c, ci })).reverse().map(({ c, ci }) => `
-        <div class="comp">
-          <span class="cn">${ci + 1}</span>
-          <input type="number" class="ch" data-act="comp-h" data-s="${si}" data-c="${ci}" value="${Math.round(c.h)}" aria-label="Высота отсека ${ci + 1}">
-          ${lock(c.fixed, 'comp-lock', `data-s="${si}" data-c="${ci}"`)}
-          <button class="x" data-act="del-comp" data-s="${si}" data-c="${ci}" ${s.comps.length < 2 ? 'disabled' : ''} aria-label="Удалить отсек">×</button>
-          <div class="fr">
-            <select data-act="fill" data-s="${si}" data-c="${ci}" aria-label="Наполнение">${opt(FILLS, c.fill)}</select>
-            ${c.fill === 'drawers' ? `<input type="number" class="nd" min="1" max="8" data-act="ndr" data-s="${si}" data-c="${ci}" value="${c.drawers}" aria-label="Количество ящиков" title="Ящиков">` : ''}
-            <select data-act="front" data-s="${si}" data-c="${ci}" aria-label="Фасад">${opt(FRONTS, c.front)}</select>
-          </div>
-        </div>`).join('')}
-      </div>
-      <button class="add" data-act="add-comp" data-s="${si}">+ отсек сверху</button>
-    </div>`).join('')}
+    ${m.sections.map((s, si) => secHtml(s, si)).join('')}
   </section>`;
   $('#panel').innerHTML = dims + construct + mats + secs;
+}
+
+
+// ---------- Простой режим: путь по шагам, лишнее спрятано под «Подробнее» ----------
+const simple = () => ui.mode !== 'full';
+const openSet = new Set(ui.open || []);
+const more = (id, title, body) => `<details class="more" data-open="${id}" ${openSet.has(id) ? 'open' : ''}><summary>${title}</summary><div class="more-in">${body}</div></details>`;
+const swatches = (k, cur) => `<div class="pal">${Object.entries(DECORS).map(([dk, d]) => `<button class="swb ${cur === dk ? 'on' : ''}" data-act="decor-b" data-k="${k}" data-c="${dk}" title="${esc(d.name)}" aria-label="${esc(d.name)}" aria-pressed="${cur === dk}" style="background:${d.color}"></button>`).join('')}</div><span class="hint">${esc(DECORS[cur]?.name || '')}</span>`;
+const presetNames = () => Object.fromEntries(Object.entries(SECTION_PRESETS).map(([k, v]) => [k, v.name]));
+
+function renderPanelSimple() {
+  const r = m.rules, isCab = m.type === 'cabinet';
+  const step = (n, title, body) => `<section class="blk step"><h2><span class="num">${n}</span>${title}</h2>${body}</section>`;
+  const dims = step(1, `Размеры, мм <span class="hint">${esc(PRODUCTS[m.kind]?.name || '')}</span>`, `
+    <div class="dims">
+      <label>Ширина<input type="number" data-act="dim" data-k="W" value="${Math.round(m.W)}"></label>
+      <label>Высота<input type="number" data-act="dim" data-k="H" value="${Math.round(m.H)}"></label>
+      <label>Глубина<input type="number" data-act="dim" data-k="D" value="${Math.round(m.D)}"></label>
+    </div>`);
+  const fill = isCab ? step(2, 'Что внутри', `
+    ${m.sections.map((sec, si) => `
+    <div class="ssec">
+      <div class="ssrow">
+        <b>Секция ${si + 1}</b>
+        <select data-act="preset" data-s="${si}" aria-label="Наполнение секции ${si + 1}">${opt({ ...(sec.preset === 'custom' || !sec.preset ? { custom: 'Своё' } : {}), ...presetNames() }, sec.preset || 'custom')}</select>
+        <button class="x" data-act="del-sec" data-s="${si}" ${m.sections.length < 2 ? 'disabled' : ''} aria-label="Убрать секцию ${si + 1}" title="Убрать секцию">×</button>
+      </div>
+      ${more(`sec-${si}`, 'Подробнее: ширина, двери, полки', secHtml(sec, si))}
+    </div>`).join('')}
+    <button class="add wide" data-act="add-sec-b">+ Добавить секцию</button>`)
+    : step(2, 'Стол', `<div class="dims two">${numIn('Толщина столешницы', 'topT', r.topT)}${numIn('Высота царги (0 — нет)', 'modesty', r.modesty)}</div>`);
+  const color = step(3, 'Цвет', `
+    <div class="cgrid"><span class="cl">${isCab ? 'Корпус' : 'Опоры'}</span>${swatches('body', m.decor.body)}</div>
+    <div class="cgrid"><span class="cl">${isCab ? 'Фасады' : 'Столешница'}</span>${swatches('front', m.decor.front)}</div>`);
+  const constr = isCab ? `<section class="blk">${more('constr', 'Конструкция: основание, верх, задняя стенка', `
+    <div class="dims two">
+      <label>Основание<select data-act="rule-s" data-k="base">${opt(BASES, r.base)}</select></label>
+      ${r.base === 'plinth' ? numIn('Высота цоколя', 'plinth', r.plinth) : r.base === 'legs' ? numIn('Высота опор', 'legH', r.legH) : '<span></span>'}
+      <label>Верх<select data-act="rule-s" data-k="top">${opt(TOPS, r.top)}</select></label>
+      ${r.top === 'countertop' ? numIn('Толщина столешницы', 'topT', r.topT) : '<span></span>'}
+    </div>
+    <label class="tog"><input type="checkbox" data-act="back" ${r.back ? 'checked' : ''}> Задняя стенка ХДФ</label>`)}</section>` : '';
+  $('#panel').innerHTML = dims + fill + color + constr
+    + `<p class="hint pad more-hint">Покраска отдельных деталей, правила, фиксация размеров, вкладка «Детали» — в <button class="link" data-act="mode-full">полном режиме</button>.</p>`;
+}
+document.addEventListener('toggle', (e) => {
+  const id = e.target.dataset?.open;
+  if (!id) return;
+  e.target.open ? openSet.add(id) : openSet.delete(id);
+  ui.open = [...openSet]; saveUi();
+}, true);
+
+// ---------- Стартовый экран ----------
+function openStart() {
+  const st = $('#start');
+  const hasSaved = (() => { try { return !!localStorage.getItem(KEY); } catch (e) { return false; } })();
+  st.innerHTML = `<div class="start-box" role="dialog" aria-modal="true" aria-label="Начало работы">
+    <h1>Что будем делать?</h1>
+    <div class="cards">
+      <button class="card" data-st="sketch"><b>По эскизу или чертежу</b><span>Фото, скан, PDF или снимок экрана. Программа сама найдёт перегородки, двери и ящики.</span></button>
+      <button class="card" data-st="pick"><b>Выбрать изделие</b><span>Шкаф, комод, тумба, стеллаж, стол — потом поменяете всё что нужно.</span></button>
+    </div>
+    <div class="st-kinds" hidden>
+      <h2>Какое изделие?</h2>
+      <div class="kinds">${Object.entries(PRODUCTS).map(([k, p]) => `<button class="kind" data-st-kind="${k}"><b>${esc(p.name)}</b><span>${p.W} × ${p.H} × ${p.D}</span></button>`).join('')}</div>
+    </div>
+    <form class="st-size" hidden>
+      <h2>Размеры, мм</h2>
+      <div class="dims">
+        <label>Ширина<input name="W" type="number" min="200" max="5000"></label>
+        <label>Высота<input name="H" type="number" min="200" max="3000"></label>
+        <label>Глубина<input name="D" type="number" min="150" max="1200"></label>
+      </div>
+      <button class="pri big">Создать</button>
+    </form>
+    <div class="st-links">
+      ${hasSaved ? `<button data-st="continue">Продолжить: ${esc(m.name)}</button>` : ''}
+      <button data-st="example">Пример: шкаф 30605977</button>
+      <button data-st="open">Открыть файл проекта…</button>
+    </div>
+  </div>`;
+  st.hidden = false;
+  let kind = null;
+  st.onclick = (e) => {
+    const b = e.target.closest('[data-st],[data-st-kind]');
+    if (e.target === st) return closeStart();
+    if (!b) return;
+    if (b.dataset.stKind) {
+      kind = b.dataset.stKind;
+      st.querySelectorAll('.kind').forEach((x) => x.classList.toggle('on', x === b));
+      const P = PRODUCTS[kind], f = st.querySelector('.st-size');
+      f.W.value = P.W; f.H.value = P.H; f.D.value = P.D;
+      f.hidden = false; f.W.focus();
+      return;
+    }
+    const a = b.dataset.st;
+    if (a === 'pick') { st.querySelector('.st-kinds').hidden = false; st.querySelectorAll('.card').forEach((x) => x.classList.toggle('on', x === b)); }
+    if (a === 'sketch') { closeStart(); sketch.open(); }
+    if (a === 'continue') closeStart();
+    if (a === 'example') { closeStart(); commit(() => { m = exampleWardrobe(); }); view.reframe(m); }
+    if (a === 'open') { closeStart(); $('#file').click(); }
+  };
+  st.querySelector('.st-size').onsubmit = (e) => {
+    e.preventDefault();
+    const f = e.target, v = (k) => +f[k].value || PRODUCTS[kind][k];
+    closeStart();
+    commit(() => { m = newProduct(kind, { W: v('W'), H: v('H'), D: v('D') }); });
+    view.reframe(m);
+  };
+}
+function closeStart() { $('#start').hidden = true; $('#start').innerHTML = ''; }
+
+// ---------- Режим: простой / полный ----------
+function setMode(mode) {
+  ui.mode = mode; saveUi();
+  document.body.classList.toggle('simple', mode !== 'full');
+  document.querySelectorAll('[data-mode]').forEach((b) => b.setAttribute('aria-pressed', b.dataset.mode === mode));
+  if (mode !== 'full') { if (tab !== 'asm') setTab('asm'); paint.on = false; }
+  render();
 }
 
 // ---------- Правая панель: спецификация ----------
@@ -165,7 +289,7 @@ function renderSpecs() {
     </dl>
   </section>
   ${warns.length ? `<section class="blk warn"><h3>Проверка</h3><ul>${warns.map((w) => `<li>${esc(w)}</li>`).join('')}</ul></section>` : '<section class="blk ok">Ограничения соблюдены</section>'}
-  ${picked ? `<section class="blk pick"><h3>Выбрано: ${esc(picked.name)}</h3><p>${n1(picked.L)} × ${n1(picked.Wd)} × ${picked.T} мм · ${MAT_NAMES[picked.mat]} · ${esc(picked.decorName)}<br>Кромка: ${picked.edges.map((e) => (e ? mm(e) : '–')).join(' / ')}</p><button data-act="show-part" data-k="${esc(picked.key)}">Открыть во вкладке «Детали»</button></section>` : '<p class="hint pad">Нажмите на деталь в 3D, чтобы увидеть её размеры.</p>'}
+  ${picked ? `<section class="blk pick"><h3>Выбрано: ${esc(picked.name)}</h3><p>${n1(picked.L)} × ${n1(picked.Wd)} × ${picked.T} мм · ${MAT_NAMES[picked.mat]} · ${esc(picked.decorName)}<br>Кромка: ${picked.edges.map((e) => (e ? mm(e) : '–')).join(' / ')}</p>${simple() ? '' : `<button data-act="show-part" data-k="${esc(picked.key)}">Открыть во вкладке «Детали»</button>`}</section>` : '<p class="hint pad">Нажмите на деталь в 3D, чтобы увидеть её размеры.</p>'}
   <details class="blk"><summary>Материалы</summary>
     <dl class="kv">${Object.entries(s.area).map(([k, v]) => `<dt>${MAT_NAMES[k]}</dt><dd>${n1(v)} м²</dd>`).join('')}</dl>
   </details>
@@ -174,7 +298,7 @@ function renderSpecs() {
   </details>
   <details class="blk"><summary>Детали (${cl.length} позиций)</summary>
     <div class="tw"><table><thead><tr><th>Деталь</th><th>Д</th><th>Ш</th><th>Т</th><th>Шт</th></tr></thead>
-    <tbody>${cl.map((r, i) => `<tr class="lnk" data-act="row-part" data-i="${i}"><td>${esc(r.name)}</td><td>${n1(r.L)}</td><td>${n1(r.Wd)}</td><td>${r.T}</td><td>${r.qty}</td></tr>`).join('')}</tbody></table></div>
+    <tbody>${cl.map((r, i) => `<tr ${simple() ? '' : `class="lnk" data-act="row-part" data-i="${i}"`}><td>${esc(r.name)}</td><td>${n1(r.L)}</td><td>${n1(r.Wd)}</td><td>${r.T}</td><td>${r.qty}</td></tr>`).join('')}</tbody></table></div>
   </details>`;
 }
 
@@ -313,6 +437,14 @@ document.addEventListener('click', (e) => {
   if (a === 'zoom-in') view.setZoom(view.zoom() * 1.25);
   if (a === 'zoom-out') view.setZoom(view.zoom() / 1.25);
   if (a === 'zoom-fit') view.reframe(m);
+  if (a === 'decor-b') commit((m) => { m.decor[el.dataset.k] = el.dataset.c; });
+  if (a === 'mode-full') setMode('full');
+  if (a === 'add-sec-b') commit((m) => {
+    const s = JSON.parse(JSON.stringify(m.sections.at(-1)));
+    s.id = newId('s'); s.comps.forEach((c) => { c.id = newId('c'); }); s.fixed = false;
+    if (!m.linked) m.W += s.w + m.rules.t;
+    m.sections.push(s);
+  });
 });
 
 $('#paintbtn').onclick = () => { paint.on = !paint.on; if (paint.on) { picked = null; view.select(null); renderSpecs(); } renderPaintBar(); };
@@ -421,6 +553,7 @@ $('#menu').addEventListener('click', (e) => {
   if (w === 'example') { commit(() => { m = exampleWardrobe(); }); view.reframe(m); }
   if (w === 'open') $('#file').click();
   if (w === 'sketch') sketch.open();
+  if (w === 'start') openStart();
   if (w === 'cut') openCutList();
   if (w === 'spec') { setTab('asm'); $('#specs').scrollTop = 0; document.querySelectorAll('#specs details').forEach((d) => { d.open = true; }); }
   if (['csv', 'obj', 'dxf', 'json', 'png'].includes(w)) exportAs(w);
@@ -444,6 +577,7 @@ $('#undo').onclick = () => step(undo, redo);
 $('#redo').onclick = () => step(redo, undo);
 document.addEventListener('keydown', (e) => {
   if (e.key === 'Escape' && !modal.hidden) closeModal();
+  if (e.key === 'Escape' && !$('#start').hidden) closeStart();
   if (!(e.ctrlKey || e.metaKey) || ['INPUT', 'SELECT'].includes(document.activeElement?.tagName)) return;
   if (e.key.toLowerCase() === 'z') { e.preventDefault(); e.shiftKey ? step(redo, undo) : step(undo, redo); }
   if (e.key.toLowerCase() === 'y') { e.preventDefault(); step(redo, undo); }
@@ -478,3 +612,8 @@ m = load();
 recompute();
 render();
 setTab('asm');
+
+// Режим и стартовый экран
+document.querySelectorAll('[data-mode]').forEach((b) => { b.onclick = () => setMode(b.dataset.mode); });
+setMode(simple() ? 'simple' : 'full');
+if (simple()) openStart();

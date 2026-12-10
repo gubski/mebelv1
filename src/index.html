@@ -11,15 +11,16 @@
 <header class="top">
   <input id="name" class="pname" aria-label="Название проекта">
   <nav id="menu" aria-label="Меню работ">
-    <details class="dd"><summary>Файл</summary><div class="ddm">
+    <button class="smp" data-w="start">Новое…</button>
+    <details class="dd adv"><summary>Файл</summary><div class="ddm">
       <button data-w="new">Новый проект (вопросы)…</button>
       <button data-w="example">Пример: шкаф 30605977</button>
       <button data-w="open">Открыть проект…</button>
       <button data-w="json">Сохранить проект</button>
     </div></details>
-    <button data-w="spec">Спецификация</button>
-    <button data-w="cut">Карта раскроя</button>
-    <details class="dd"><summary>Экспорт</summary><div class="ddm">
+    <button class="adv" data-w="spec">Спецификация</button>
+    <button class="adv" data-w="cut">Карта раскроя</button>
+    <details class="dd adv"><summary>Экспорт</summary><div class="ddm">
       <button data-w="csv">Раскрой для Excel (CSV)</button>
       <button data-w="dxf">Детали в DXF</button>
       <button data-w="obj">3D-модель OBJ</button>
@@ -27,7 +28,15 @@
       <button disabled title="После изучения форматов Базиса">Базис-Мебельщик (позже)</button>
     </div></details>
     <button data-w="sketch" title="Чертёж, эскиз, фото или PDF → модель">Из эскиза…</button>
+    <details class="dd smp"><summary>Готово</summary><div class="ddm">
+      <button data-w="cut">Карта раскроя</button>
+      <button data-w="csv">Раскрой для Excel (CSV)</button>
+      <button data-w="png">Снимок PNG</button>
+      <button data-w="json">Сохранить проект</button>
+      <button data-w="open">Открыть проект…</button>
+    </div></details>
   </nav>
+  <div class="mode" role="group" aria-label="Режим"><button data-mode="simple" aria-pressed="true">Простой</button><button data-mode="full" aria-pressed="false">Полный</button></div>
   <div class="hist"><button id="undo" aria-label="Отменить">↶</button><button id="redo" aria-label="Повторить">↷</button></div>
   <input type="file" id="file" accept=".json,application/json" hidden>
 </header>
@@ -35,7 +44,7 @@
   <aside id="panel" class="side" aria-label="Параметры"></aside>
   <div class="split" data-side="l" role="separator" aria-orientation="vertical" title="Потяните, чтобы изменить ширину. Двойной щелчок — сброс."></div>
   <section class="stage">
-    <div class="tabs" role="tablist">
+    <div class="tabs adv" role="tablist">
       <button role="tab" data-tab="asm" aria-selected="true">Сборка</button>
       <button role="tab" data-tab="parts" aria-selected="false">Детали</button>
     </div>
@@ -65,6 +74,7 @@
   <aside id="specs" class="side right" aria-label="Спецификация"></aside>
 </main>
 <div id="modal" class="modal" hidden></div>
+<div id="start" class="start" hidden></div>
 <!--SCRIPT-->
 </body>
 </html>
