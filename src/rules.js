@@ -2,7 +2,7 @@
 // Оси: x — слева направо, y — снизу вверх, z — от задней стенки (0) к фасаду (D).
 // У каждой детали есть постоянный ключ (key): по нему хранится покраска, он не меняется при правках размеров.
 
-import { DECORS, TEXTURES, HANDLES, splitFinish } from './model.js';
+import { DECORS, TEXTURES, HANDLES, ACCESSORIES, INNER_SLOT, splitFinish } from './model.js';
 import { baseH, topH } from './layout.js';
 
 const RUNNERS = [250, 300, 350, 400, 450, 500, 550, 600];
@@ -119,6 +119,7 @@ function buildCabinet(m) {
         hw('Штангодержатель', 2);
         extras.push({ type: 'rail', x0: x0 + 2, x1: x1 - 2, y: y1 - 60, z: D / 2 });
       }
+      if (cm.fill !== 'drawers') interior(m, c, { s, si, ci, cm, k, x0, x1, y0, y1 });
       return { cm, ci, y0, y1 };
     });
 
@@ -147,7 +148,9 @@ function buildCabinet(m) {
           const lx = fx0 + r.gap / 2 + q * (wLeaf + r.gap);
           // петли: у одной створки — слева, у пары — снаружи, у третьей — справа
           const hinge = leaves === 1 ? 'l' : q === 0 ? 'l' : q === leaves - 1 ? 'r' : 'l';
-          part({ key: `${k}-door${i}-${q}`, name: 'Дверь', group: 'Фасады', mat: 'front', L: hDoor, Wd: wLeaf, T: r.tFront, edges: [ev, ev, ev, ev], box: [lx, yA + r.gap / 2, D, wLeaf, hDoor, r.tFront], sec: si, hinge, hinges: hingesFor(hDoor) });
+          const mirror = ranges.slice(i, j + 1).some((x) => x.cm.acc?.includes('mirror'));
+          part({ key: `${k}-door${i}-${q}`, name: 'Дверь', group: 'Фасады', mat: 'front', L: hDoor, Wd: wLeaf, T: r.tFront, edges: [ev, ev, ev, ev], box: [lx, yA + r.gap / 2, D, wLeaf, hDoor, r.tFront], sec: si, hinge, hinges: hingesFor(hDoor), ...(mirror ? { mirror: true } : {}) });
+          if (mirror) hw(ACCESSORIES.mirror.hw, 1);
           hw('Петля накладная', hingesFor(hDoor));
           handleHw(m, hw);
           if (wLeaf > 600) warnings.push(`Секция ${si + 1}: створка шириной ${Math.round(wLeaf)} мм шире 600 мм.`);
@@ -184,7 +187,75 @@ function buildCabinet(m) {
     }
     x = x1 + t;
   });
+  if (Object.keys(c.hardware).some((h) => h.startsWith('Светодиодная'))) hw('Блок питания LED', 1);
   return finish(m, c);
+}
+
+// Наполнение отсека от дизайнера: внутренние ящики (снизу), съёмные полки на полкодержателях, аксессуары.
+// Всё необязательно: у старых проектов этих полей нет, и шкаф строится как раньше.
+function interior(m, c, { s, si, ci, cm, k, x0, x1, y0, y1 }) {
+  const r = m.rules, t = r.t, D = m.D, ev = r.edgeVisible, eh = r.edgeHidden;
+  const { part, hw, warnings, extras } = c;
+  const kc = `${k}-c${ci}`;
+  let yUsed = y0;
+
+  // 1. Внутренние ящики за дверью: свой фасад из корпусного декора, проставки, чтобы не задеть петли.
+  const nIn = Math.max(0, Math.min(cm.inner | 0, Math.floor((cm.h - 20) / INNER_SLOT)));
+  if ((cm.inner | 0) > nIn) warnings.push(`Секция ${si + 1}: в отсек ${ci + 1} помещается только ${nIn} внутр. ящ.`);
+  if (nIn > 0) {
+    const sp = cm.front === 'door' ? 16 : 0; // проставка под направляющие
+    const fz = D - 25 - t; // лицо ящика за дверью
+    const RUN = [...RUNNERS].reverse().find((v) => v <= fz - 10) || RUNNERS[0];
+    const bw = s.w - 2 * (r.runnerGap + sp), hb = 110;
+    for (let q = 0; q < nIn; q++) {
+      const kd = `${kc}-i${q}`, fy = y0 + 5 + q * INNER_SLOT, by = fy + 15, bx = x0 + r.runnerGap + sp, bz = fz - RUN;
+      part({ key: `${kd}-front`, name: 'Фасад внутр. ящика', group: 'Ящики', mat: 'body', L: s.w - 2 * sp - 4, Wd: 150, T: t, edges: [ev, ev, ev, ev], box: [x0 + sp + 2, fy, fz, s.w - 2 * sp - 4, 150, t], sec: si });
+      part({ key: `${kd}-side-l`, name: 'Бок ящика', group: 'Ящики', mat: 'box', L: RUN, Wd: hb, T: r.tBox, edges: [eh, 0, 0, 0], box: [bx, by, bz, r.tBox, hb, RUN], sec: si, spacer: sp });
+      part({ key: `${kd}-side-r`, name: 'Бок ящика', group: 'Ящики', mat: 'box', L: RUN, Wd: hb, T: r.tBox, edges: [eh, 0, 0, 0], box: [bx + bw - r.tBox, by, bz, r.tBox, hb, RUN], sec: si, spacer: sp });
+      part({ key: `${kd}-bk`, name: 'Задняя стенка ящика', group: 'Ящики', mat: 'box', L: bw - 2 * r.tBox, Wd: hb, T: r.tBox, edges: [eh, 0, 0, 0], box: [bx + r.tBox, by, bz, bw - 2 * r.tBox, hb, r.tBox], sec: si });
+      part({ key: `${kd}-bot`, name: 'Дно ящика', group: 'Ящики', mat: 'back', L: bw, Wd: RUN, T: r.tBack, edges: [0, 0, 0, 0], box: [bx, by - r.tBack, bz, bw, r.tBack, RUN], sec: si });
+      hw(`Направляющие ${RUN} мм (пара)`, 1);
+      if (sp) hw('Проставка под направляющие', 2);
+      hw('Конфирмат', 4);
+    }
+    yUsed = y0 + nIn * INNER_SLOT + 10;
+  }
+
+  // 2. Аксессуары, которые стоят внизу отсека (корзина, обувь) — над внутренними ящиками.
+  const acc = new Set(cm.acc || []);
+  const inset = 10, deep = Math.max(200, D - 80);
+  for (const a of ['basket', 'shoes']) {
+    if (!acc.has(a)) continue;
+    const h = a === 'basket' ? 150 : 110;
+    if (yUsed + h > y1) { warnings.push(`Секция ${si + 1}: ${ACCESSORIES[a].name.toLowerCase()} не помещается в отсек ${ci + 1}.`); continue; }
+    extras.push({ type: a, box: [x0 + inset, yUsed + 10, 40, s.w - 2 * inset, h, deep], slide: deep * 0.6, sec: si, comp: ci });
+    hw(ACCESSORIES[a].hw, 1);
+    yUsed += h + 30;
+  }
+  if (acc.has('trousers')) {
+    extras.push({ type: 'trousers', box: [x0 + 20, y1 - 120, 40, s.w - 40, 80, deep - 20], slide: deep * 0.6, sec: si, comp: ci });
+    hw(ACCESSORIES.trousers.hw, 1);
+  }
+  if (acc.has('lift')) {
+    extras.push({ type: 'lift', x0: x0 + 2, x1: x1 - 2, y: y1 - 600, z: D / 2, sec: si, comp: ci });
+    hw(ACCESSORIES.lift.hw, 1);
+  }
+  if (acc.has('led')) {
+    extras.push({ type: 'led', x0: x0 + 10, x1: x1 - 10, y: y1, z: D - 60, sec: si, comp: ci });
+    hw(ACCESSORIES.led.hw, Math.round(s.w - 20));
+  }
+
+  // 3. Съёмные полки: по сетке 32 мм от низа свободной части, на четырёх полкодержателях.
+  const nAdj = Math.max(0, cm.adj | 0);
+  if (nAdj > 0) {
+    const free = y1 - yUsed, step = free / (nAdj + 1);
+    if (step < 120 + t) warnings.push(`Секция ${si + 1}: съёмные полки в отсеке ${ci + 1} стоят чаще 120 мм.`);
+    for (let j = 1; j <= nAdj; j++) {
+      const yy = yUsed + Math.round((step * j - t / 2) / 32) * 32;
+      part({ key: `${kc}-adj${j - 1}`, name: 'Полка съёмная', group: 'Корпус', mat: 'body', L: s.w - 2, Wd: D - r.shelfSetback - 10, T: t, edges: [ev, 0, 0, 0], box: [x0 + 1, yy, 0, s.w - 2, t, D - r.shelfSetback - 10], sec: si, adjustable: true });
+      hw('Полкодержатель', 4);
+    }
+  }
 }
 
 // ---------- Стол: столешница, две опоры-панели, царга ----------

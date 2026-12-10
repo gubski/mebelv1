@@ -13,7 +13,7 @@ export function drillMap(m, built) {
   const parts = built.parts, holes = new Map(parts.map((p) => [p.key, []]));
   const add = (p, h) => holes.get(p.key).push(h);
   const vert = parts.filter((p) => (p.group === 'Корпус') && thinAxis(p.box) === 'x');
-  const horiz = parts.filter((p) => p.group === 'Корпус' && thinAxis(p.box) === 'y' && p.key !== 'countertop');
+  const horiz = parts.filter((p) => p.group === 'Корпус' && thinAxis(p.box) === 'y' && p.key !== 'countertop' && !p.adjustable);
   const t = m.rules.t;
 
   // 1. Конфирматы: горизонтальная деталь упирается торцом в вертикальную.
@@ -53,13 +53,24 @@ export function drillMap(m, built) {
   for (const bs of parts.filter((p) => p.name === 'Бок ящика')) {
     const [bx, by, bz, bw, , bd] = bs.box;
     const left = bs.key.endsWith('side-l');
-    const faceX = left ? bx - m.rules.runnerGap : bx + bw + m.rules.runnerGap;
+    const gap = m.rules.runnerGap + (bs.spacer || 0);
+    const faceX = left ? bx - gap : bx + bw + gap;
     const vp = vert.find((v) => Math.abs((left ? v.box[0] + v.box[3] : v.box[0]) - faceX) < 3 && v.box[1] <= by && v.box[1] + v.box[4] >= by);
     if (!vp) continue;
     const front = bz + bd;
     for (const off of [37, 37 + 224, 37 + 448]) if (off < bd - 20) add(vp, { x: by + 10 - vp.box[1], y: front - off - vp.box[2], d: 5, depth: 12, face: 'A', side: left ? 'правая сторона' : 'левая сторона', note: 'направляющая' });
   }
   for (const fp of parts.filter((p) => p.name === 'Фасад ящика')) handleHoles(m, fp, add, 'drawer');
+
+  // 4. Съёмные полки: полкодержатели Ø5×10 в боковинах/перегородках по обе стороны полки.
+  for (const sp of parts.filter((p) => p.adjustable)) {
+    const [sx, sy, sz, sw, , sd] = sp.box;
+    for (const [edge, left] of [[sx, true], [sx + sw, false]]) {
+      const vp = vert.find((v) => Math.abs((left ? v.box[0] + v.box[3] : v.box[0]) - edge) < 4 && v.box[1] <= sy && v.box[1] + v.box[4] >= sy);
+      if (!vp) continue;
+      for (const z of [sz + 50, sz + sd - 50]) add(vp, { x: sy - 6 - vp.box[1], y: z - vp.box[2], d: 5, depth: 10, face: 'A', side: left ? 'правая сторона' : 'левая сторона', note: 'полкодержатель' });
+    }
+  }
 
   return holes;
 }

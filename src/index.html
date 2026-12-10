@@ -48,6 +48,7 @@
     <div class="tabs" role="tablist">
       <button role="tab" data-tab="asm" aria-selected="true">Сборка</button>
       <button role="tab" data-tab="parts" aria-selected="false" class="adv">Детали</button>
+      <button role="tab" data-tab="design" aria-selected="false">Дизайнер</button>
       <button role="tab" data-tab="ws" aria-selected="false">Мастерская</button>
     </div>
     <div id="asm" class="pane">
@@ -55,6 +56,7 @@
         <label class="inl">Фасады
           <select data-act="fronts-view"><option value="solid">Сплошные</option><option value="ghost">Прозрачные</option><option value="hidden">Скрыть</option></select>
         </label>
+        <button id="doorsbtn" aria-pressed="false" title="Открыть двери и выдвинуть ящики">Открыть двери</button>
         <button id="paintbtn" aria-pressed="false">Покраска</button>
         <div class="zoom" aria-label="Масштаб">
           <button data-act="zoom-out" aria-label="Отдалить">−</button>
@@ -67,6 +69,7 @@
       <div id="paintbar" class="paintbar" hidden></div>
       <div id="view" class="view"></div>
     </div>
+    <div id="design" class="pane dz" hidden></div>
     <div id="ws" class="pane ws" hidden></div>
     <div id="parts" class="pane parts" hidden>
       <div id="plist" class="plist"></div>

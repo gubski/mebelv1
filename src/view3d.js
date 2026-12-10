@@ -5,7 +5,7 @@ import { handlePlace } from './drill.js';
 
 const S = 0.001; // мм → метры
 
-export function createView(host, { onPick }) {
+export function createView(host, { onPick, onHolo = () => {} }) {
   const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
   renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
   renderer.shadowMap.enabled = true;
@@ -52,10 +52,36 @@ export function createView(host, { onPick }) {
     return new THREE.MeshStandardMaterial({ color: p.color, map: p.texture ? texFor(p) : null, roughness: surf.roughness, metalness: surf.metalness, transparent: ghost, opacity: ghost ? 0.18 : 1, depthWrite: !ghost });
   };
 
+  // Каждая деталь лежит в своём «держателе»: outer — для голограммы (разлёт), mover — дверь/ящик (открывание).
+  let units = [], curM = null;
+  const P = (x, y, z) => new THREE.Vector3((x - curM.W / 2) * S, y * S, (z - curM.D / 2) * S);
+  function unitFor(p, m) {
+    const outer = new THREE.Group(), mover = new THREE.Group(), inner = new THREE.Group();
+    outer.add(mover); mover.add(inner); group.add(outer);
+    const [x, y, z, w, h, d] = p.box;
+    const u = { p, outer, mover, inner, kind: 'fixed', center: P(x + w / 2, y + h / 2, z + d / 2) };
+    if (p.name === 'Дверь' && p.hinge) {
+      const ax = p.hinge === 'r' ? x + w : x;
+      const pivot = P(ax, 0, z + d);
+      mover.position.copy(pivot); inner.position.copy(pivot).negate();
+      u.kind = 'door'; u.sign = p.hinge === 'r' ? 1 : -1;
+    }
+    const dk = /^(s\d+-c\d+-([di])\d+)-/.exec(p.key || '');
+    if (dk) {
+      const side = built0.parts.find((q) => q.key === `${dk[1]}-side-l`);
+      u.kind = 'drawer'; u.slide = (side ? side.box[5] : 400) * (dk[2] === 'i' ? 0.55 : 0.7) * S;
+      u.inner2 = dk[2] === 'i';
+    }
+    units.push(u);
+    return u;
+  }
+  let built0 = null;
+
   function update(m, built) {
     group.clear();
-    meshes = [];
+    meshes = []; units = []; curM = m; built0 = built;
     const style = m.style?.front || 'flat';
+    let target = group;
     const addBox = (p, [x, y, z, w, h, d], mat, edges = true) => {
       const geo = new THREE.BoxGeometry(w * S, h * S, d * S);
       const mesh = new THREE.Mesh(geo, mat);
@@ -63,35 +89,165 @@ export function createView(host, { onPick }) {
       mesh.castShadow = mesh.receiveShadow = true;
       mesh.userData.part = p;
       if (edges) mesh.add(new THREE.LineSegments(new THREE.EdgesGeometry(geo), edgeMat));
-      group.add(mesh);
+      target.add(mesh);
       meshes.push(mesh);
     };
     for (const p of built.parts) {
       if (p.mat === 'front' && fronts === 'hidden') continue;
+      target = unitFor(p, m).inner;
       const isFrontPanel = p.name === 'Дверь' || p.name === 'Фасад ящика';
       if (!isFrontPanel || style === 'flat') addBox(p, p.box, matFor(p));
       else frontStyled(p, style, addBox);
-      if (isFrontPanel && fronts !== 'hidden') addHandle(m, p);
+      if (p.mirror) addBox(p, [p.box[0] + 40, p.box[1] + 60, p.box[2] + p.box[5], p.box[3] - 80, p.box[4] - 120, 2], mirrorMat, false);
+      if (isFrontPanel && fronts !== 'hidden') addHandle(m, p, target);
     }
-    const metal = new THREE.MeshStandardMaterial({ color: '#b8bcc2', metalness: 0.8, roughness: 0.3 });
-    for (const e of built.extras) {
-      if (e.type === 'rail') {
-        const len = (e.x1 - e.x0) * S;
-        const rail = new THREE.Mesh(new THREE.CylinderGeometry(0.0125, 0.0125, len, 20), metal);
-        rail.rotation.z = Math.PI / 2;
-        rail.position.set(((e.x0 + e.x1) / 2 - m.W / 2) * S, e.y * S, (e.z - m.D / 2) * S);
-        group.add(rail);
-      }
-      if (e.type === 'leg') {
-        const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.024, e.h * S, 20), metal);
-        leg.position.set((e.x - m.W / 2) * S, (e.h / 2) * S, (e.z - m.D / 2) * S);
-        leg.castShadow = true;
-        group.add(leg);
-      }
-    }
+    target = group;
+    for (const e of built.extras) addExtra(m, e);
     const size = `${m.W}|${m.H}|${m.D}`;
     if (!framed || size !== lastSize) { frame(m); framed = true; lastSize = size; }
     if (selected) select(selected);
+    if (holo.on) holoApply(true);
+    applyMotion(true);
+  }
+
+  // Наполнение: штанга, опоры и аксессуары дизайнера.
+  const metal = new THREE.MeshStandardMaterial({ color: '#b8bcc2', metalness: 0.8, roughness: 0.3 });
+  const ledMat = new THREE.MeshStandardMaterial({ color: '#fff6dd', emissive: '#ffe9b0', emissiveIntensity: 1.4 });
+  const mirrorMat = new THREE.MeshStandardMaterial({ color: '#c9d6de', metalness: 0.35, roughness: 0.08, emissive: '#3a4a55', emissiveIntensity: 0.25 });
+  const rod = (a, b, r = 4) => {
+    const len = a.distanceTo(b);
+    const c = new THREE.Mesh(new THREE.CylinderGeometry(r * S, r * S, len, 8), metal);
+    c.position.copy(a).add(b).multiplyScalar(0.5);
+    c.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), b.clone().sub(a).normalize());
+    c.castShadow = true;
+    return c;
+  };
+  function addExtra(m, e) {
+    const g = new THREE.Group();
+    const u = { p: { key: `extra-${units.length}` }, outer: new THREE.Group(), mover: new THREE.Group(), inner: g, kind: e.slide ? 'drawer' : 'fixed', slide: (e.slide || 0) * S, inner2: true };
+    u.outer.add(u.mover); u.mover.add(g); group.add(u.outer);
+    if (e.type === 'rail') {
+      g.add(rod(P(e.x0, e.y, e.z), P(e.x1, e.y, e.z), 12.5));
+    }
+    if (e.type === 'leg') {
+      const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.024, e.h * S, 20), metal);
+      leg.position.set((e.x - m.W / 2) * S, (e.h / 2) * S, (e.z - m.D / 2) * S);
+      leg.castShadow = true;
+      g.add(leg);
+    }
+    if (e.type === 'lift') {
+      // пантограф: штанга на рычагах, крепится к боковинам
+      g.add(rod(P(e.x0, e.y, e.z), P(e.x1, e.y, e.z), 12.5));
+      for (const xx of [e.x0, e.x1]) { g.add(rod(P(xx, e.y, e.z), P(xx, e.y + 260, e.z - 120), 6)); g.add(rod(P(xx, e.y + 260, e.z - 120), P(xx, e.y + 520, e.z - 40), 6)); }
+    }
+    if (e.type === 'basket' || e.type === 'shoes' || e.type === 'trousers') {
+      const [x, y, z, w, h, d] = e.box;
+      const c = [[x, z], [x + w, z], [x + w, z + d], [x, z + d]];
+      for (let i = 0; i < 4; i++) {
+        const [ax, az] = c[i], [bx, bz] = c[(i + 1) % 4];
+        g.add(rod(P(ax, y, az), P(bx, y, bz), 3));
+        if (e.type === 'basket') g.add(rod(P(ax, y + h, az), P(bx, y + h, bz), 3));
+        if (e.type === 'basket') g.add(rod(P(ax, y, az), P(ax, y + h, az), 3));
+      }
+      if (e.type === 'basket') for (let k = 1; k < 8; k++) g.add(rod(P(x + (w * k) / 8, y, z), P(x + (w * k) / 8, y, z + d), 2));
+      if (e.type === 'shoes') for (let k = 0; k < 2; k++) { const zz = z + d * (0.25 + 0.5 * k); g.add(rod(P(x, y + 40 + 60 * (1 - k), zz), P(x + w, y + 40 + 60 * (1 - k), zz), 5)); }
+      if (e.type === 'trousers') for (let k = 1; k < 9; k++) g.add(rod(P(x, y + h, z + (d * k) / 9), P(x + w, y + h, z + (d * k) / 9), 4));
+      if (e.type === 'trousers') for (const xx of [x, x + w]) g.add(rod(P(xx, y, z), P(xx, y + h, z), 4));
+    }
+    if (e.type === 'led') {
+      const geo = new THREE.BoxGeometry((e.x1 - e.x0) * S, 8 * S, 16 * S);
+      const led = new THREE.Mesh(geo, ledMat);
+      led.position.copy(P((e.x0 + e.x1) / 2, e.y - 4, e.z));
+      g.add(led);
+      const light = new THREE.PointLight('#ffe7b0', 0.35, 1.2);
+      light.position.copy(P((e.x0 + e.x1) / 2, e.y - 80, e.z));
+      g.add(light);
+    }
+    u.center = new THREE.Box3().setFromObject(g).getCenter(new THREE.Vector3());
+    units.push(u);
+  }
+
+  // ---------- Открывание дверей и ящиков ----------
+  let openT = 0, openTarget = 0;
+  const ease = (t) => t * t * (3 - 2 * t);
+  function applyMotion(force, dt = 1 / 60) {
+    if (!force && Math.abs(openTarget - openT) < 1e-3) return;
+    if (!force) openT = openTarget > openT ? Math.min(1, openT + dt / 1.1) : Math.max(0, openT - dt / 1.1);
+    const k = ease(openT);
+    for (const u of units) {
+      if (u.kind === 'door') u.mover.rotation.y = u.sign * 1.75 * k;
+      if (u.kind === 'drawer') u.mover.position.z = u.slide * (u.inner2 ? ease(Math.max(0, openT * 1.6 - 0.6)) : k);
+    }
+  }
+
+  // ---------- Голограмма: 5 щелчков в одну точку — детали разлетаются и парят ----------
+  const holo = { on: false, t: 0, start: 0 };
+  const holoMat = new THREE.MeshBasicMaterial({ color: '#5fd4ff', transparent: true, opacity: 0.16, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide });
+  const holoEdge = new THREE.LineBasicMaterial({ color: '#8fe6ff', transparent: true, opacity: 0.95, blending: THREE.AdditiveBlending });
+  const holoGrid = new THREE.Group();
+  {
+    const grid = new THREE.PolarGridHelper(2.2, 16, 8, 96, '#2a7fa8', '#1b4d66');
+    grid.material.transparent = true; grid.material.opacity = 0.6;
+    holoGrid.add(grid);
+    holoGrid.visible = false;
+    scene.add(holoGrid);
+  }
+  const bgDay = new THREE.Color('#eef0f3'), bgHolo = new THREE.Color('#07131d');
+  function holoApply(on) {
+    for (const mesh of meshes) {
+      if (on) { if (!mesh.userData.mat0) mesh.userData.mat0 = mesh.userData.base || mesh.material; mesh.material = holoMat; }
+      else if (mesh.userData.mat0) { mesh.material = mesh.userData.mat0; mesh.userData.mat0 = null; mesh.userData.base = null; }
+      mesh.castShadow = !on;
+      for (const c of mesh.children) if (c.isLineSegments) c.material = on ? holoEdge : edgeMat;
+    }
+    group.traverse((o) => { if (o.isMesh && !meshes.includes(o)) { if (on) { o.userData.mat0 ||= o.material; o.material = holoMat; } else if (o.userData.mat0) { o.material = o.userData.mat0; o.userData.mat0 = null; } } if (o.isLight) o.visible = !on; });
+    floor.visible = !on;
+    holoGrid.visible = on;
+    if (on && selected) selected = null;
+  }
+  function setHolo(on) {
+    if (holo.on === on) return;
+    holo.on = on;
+    holoApply(on);
+    hint.hidden = !on;
+    onHolo(on);
+  }
+  const hint = document.createElement('div');
+  hint.className = 'holo-hint';
+  hint.hidden = true;
+  hint.innerHTML = '<span>Режим голограммы</span><button type="button">Собрать обратно</button>';
+  hint.querySelector('button').onclick = () => setHolo(false);
+  host.appendChild(hint);
+  addEventListener('keydown', (e) => { if (e.key === 'Escape' && holo.on) setHolo(false); });
+  const clicks = [];
+  function countClick(x, y) {
+    const now = performance.now();
+    clicks.push({ x, y, t: now });
+    while (clicks.length && now - clicks[0].t > 2000) clicks.shift();
+    const near = clicks.filter((c) => Math.hypot(c.x - x, c.y - y) < 30);
+    if (near.length >= 5) { clicks.length = 0; setHolo(!holo.on); return true; }
+    return false;
+  }
+  let lastTime = 0;
+  function animateHolo(time) {
+    const dt = Math.min(0.1, (time - lastTime) / 1000 || 0);
+    lastTime = time;
+    const goal = holo.on ? 1 : 0;
+    if (holo.t === goal && !holo.on) return;
+    holo.t = goal > holo.t ? Math.min(1, holo.t + dt / 1.4) : Math.max(0, holo.t - dt / 0.9);
+    const k = ease(holo.t), s = time / 1000;
+    const c = new THREE.Vector3(0, curM ? curM.H * S * 0.5 : 1, 0);
+    units.forEach((u, i) => {
+      const off = u.center.clone().sub(c).multiplyScalar(0.75 * k);
+      const ph = i * 1.37;
+      off.y += k * (0.08 + Math.sin(s * 1.3 + ph) * 0.025);
+      u.outer.position.copy(off);
+      u.outer.rotation.set(Math.sin(s * 0.7 + ph) * 0.06 * k, Math.sin(s * 0.5 + ph * 1.3) * 0.1 * k, 0);
+    });
+    holoGrid.rotation.y = s * 0.15;
+    holoGrid.position.y = 0.002;
+    scene.background.copy(bgDay).lerp(bgHolo, k);
+    if (holo.t === 0) { scene.background.copy(bgDay); units.forEach((u) => { u.outer.position.set(0, 0, 0); u.outer.rotation.set(0, 0, 0); }); }
   }
 
   // Фасад с рамкой, стеклом или фрезеровкой: рамка из четырёх брусков и филёнка/стекло внутри.
@@ -116,7 +272,7 @@ export function createView(host, { onPick }) {
     addBox(p, inner, style === 'glass' && p.name === 'Дверь' ? glassMat : mat, style !== 'glass');
   }
   const handleMat = new THREE.MeshStandardMaterial({ color: '#2a2b2e', metalness: 0.7, roughness: 0.35 });
-  function addHandle(m, p) {
+  function addHandle(m, p, target = group) {
     const hp = handlePlace(m, p);
     if (!hp) return;
     handleMat.color.set(m.style.handleColor || '#2a2b2e');
@@ -142,7 +298,7 @@ export function createView(host, { onPick }) {
       }
     }
     g.traverse((o) => { o.castShadow = true; });
-    group.add(g);
+    target.add(g);
   }
 
   let baseDist = 1, onZoom = () => {};
@@ -165,6 +321,7 @@ export function createView(host, { onPick }) {
 
   // id — одна деталь или список (подсветка всех деталей, к которым относится ошибка)
   function select(id) {
+    if (holo.on) return;
     selected = id;
     const ids = new Set(Array.isArray(id) ? id : [id]);
     for (const mesh of meshes) {
@@ -179,6 +336,7 @@ export function createView(host, { onPick }) {
   renderer.domElement.addEventListener('pointerdown', (e) => { down = [e.clientX, e.clientY]; });
   renderer.domElement.addEventListener('pointerup', (e) => {
     if (!down || Math.hypot(e.clientX - down[0], e.clientY - down[1]) > 4) return;
+    if (countClick(e.clientX, e.clientY) || holo.on) return;
     const rect = renderer.domElement.getBoundingClientRect();
     ptr.set(((e.clientX - rect.left) / rect.width) * 2 - 1, -((e.clientY - rect.top) / rect.height) * 2 + 1);
     ray.setFromCamera(ptr, camera);
@@ -199,7 +357,8 @@ export function createView(host, { onPick }) {
   const ro = new ResizeObserver(resize);
   ro.observe(host);
   resize();
-  renderer.setAnimationLoop(() => { controls.update(); renderer.render(scene, camera); });
+  let loopT = 0;
+  renderer.setAnimationLoop((time) => { const dt = Math.min(0.1, (time - loopT) / 1000 || 0); loopT = time; applyMotion(false, dt); animateHolo(time); controls.update(); renderer.render(scene, camera); });
 
   return {
     update,
@@ -209,5 +368,8 @@ export function createView(host, { onPick }) {
     setZoom, zoom,
     onZoom(fn) { onZoom = fn; },
     snapshot: () => renderer.domElement.toDataURL('image/png'),
+    setOpen(v) { openTarget = v ? 1 : 0; },
+    isOpen: () => openTarget === 1,
+    setHolo, isHolo: () => holo.on,
   };
 }

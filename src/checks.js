@@ -2,7 +2,7 @@
 // Каждая находка: id, уровень, текст, «почему», детали для подсветки и готовые исправления.
 // Чистые функции: исправление получает модель и меняет её на месте.
 
-import { PRODUCTS, newId } from './model.js';
+import { PRODUCTS, ACCESSORIES, INNER_SLOT, newId } from './model.js';
 import { baseH, topH } from './layout.js';
 
 // Обычные размеры изделий, мм: [мин, макс]. Вне их — предупреждение, а не запрет.
@@ -142,8 +142,35 @@ function checkCabinet(m, add, keysOf, partList) {
         if (c.h < 800) add({ id: `rail-low-${si}-${ci}`, text: `${C}: штанга в отсеке ${R(c.h)} мм — одежда не повиснет.`, why: 'Для рубашек нужно от 900 мм, для платьев — от 1400 мм.', keys: ck,
           fixes: [{ label: 'Сделать полкой', apply: (m) => { m.sections[si].comps[ci].fill = 'none'; m.sections[si].preset = 'custom'; } }] });
       }
+      if (c.fill !== 'drawers') checkInterior(m, s, si, c, ci, C, ck, add);
     });
   });
+}
+
+// Наполнение от дизайнера: внутренние ящики, съёмные полки, аксессуары.
+function checkInterior(m, s, si, c, ci, C, ck, add) {
+  const acc = c.acc || [];
+  const drop = (a) => (m) => { const x = m.sections[si].comps[ci]; x.acc = (x.acc || []).filter((y) => y !== a); };
+  const fitIn = Math.max(0, Math.floor((c.h - 20) / INNER_SLOT));
+  if ((c.inner | 0) > fitIn) add({ id: `inner-fit-${si}-${ci}`, level: 'error', text: `${C}: ${c.inner} внутр. ящ. не помещаются в ${R(c.h)} мм.`, why: `Каждому внутреннему ящику нужно ${INNER_SLOT} мм высоты.`, keys: ck,
+    fixes: [{ label: fitIn ? `Оставить ${fitIn}` : 'Убрать внутренние ящики', apply: (m) => { m.sections[si].comps[ci].inner = fitIn; } }, { label: `Отсек ${(c.inner | 0) * INNER_SLOT + 20} мм`, apply: (m) => { const x = m.sections[si].comps[ci]; x.h = (x.inner | 0) * INNER_SLOT + 20; x.fixed = true; } }] });
+  if ((c.inner | 0) > 0 && m.D < 350) add({ id: `inner-deep-${si}-${ci}`, level: 'error', text: `${C}: внутренние ящики при глубине ${R(m.D)} мм.`, why: 'За дверью остаётся меньше 300 мм — короче направляющих не бывает.', keys: ck, fixes: [{ label: 'Убрать внутренние ящики', apply: (m) => { m.sections[si].comps[ci].inner = 0; } }] });
+  if ((c.inner | 0) > 0 && c.front !== 'door') add({ id: `inner-open-${si}-${ci}`, text: `${C}: внутренние ящики без двери.`, why: 'Внутренние ящики обычно прячут за дверью; в открытом отсеке лучше обычные ящики.', keys: ck });
+  const nAdj = c.adj | 0;
+  if (nAdj > 0) {
+    const gap = (c.h - (c.inner | 0) * INNER_SLOT) / (nAdj + 1) - m.rules.t;
+    if (gap < 120) { const ok = Math.max(0, Math.floor((c.h - (c.inner | 0) * INNER_SLOT) / (120 + m.rules.t)) - 1); add({ id: `adj-dense-${si}-${ci}`, text: `${C}: съёмные полки через ${R(gap)} мм.`, why: 'Между полками меньше 120 мм почти ничего не ставится.', keys: ck, fixes: [{ label: ok ? `Оставить ${ok}` : 'Убрать съёмные полки', apply: (m) => { m.sections[si].comps[ci].adj = ok; } }] }); }
+  }
+  for (const a of acc) {
+    const A = ACCESSORIES[a];
+    if (!A) continue;
+    if (A.minH && c.h < A.minH) add({ id: `acc-low-${a}-${si}-${ci}`, level: 'error', text: `${C}: «${A.name}» нужен отсек от ${A.minH} мм, а здесь ${R(c.h)} мм.`, keys: ck, fixes: [{ label: `Убрать «${A.name}»`, apply: drop(a) }, { label: `Отсек ${A.minH} мм`, apply: (m) => { const x = m.sections[si].comps[ci]; x.h = A.minH; x.fixed = true; } }] });
+    if (a === 'mirror' && c.front !== 'door') add({ id: `acc-mirror-${si}-${ci}`, level: 'error', text: `${C}: зеркало, а двери нет.`, why: 'Зеркало клеится на дверь.', keys: ck, fixes: [{ label: 'Поставить дверь', apply: (m) => { m.sections[si].comps[ci].front = 'door'; } }, { label: 'Убрать зеркало', apply: drop(a) }] });
+    if (a === 'lift' && (s.w < 450 || s.w > 1200)) add({ id: `acc-lift-w-${si}-${ci}`, text: `${C}: пантограф в секции ${R(s.w)} мм.`, why: 'Пантографы выпускают для ширины 450–1200 мм.', keys: ck, fixes: [{ label: 'Убрать пантограф', apply: drop(a) }] });
+    if (a === 'lift' && c.fill === 'rail') add({ id: `acc-lift-rail-${si}-${ci}`, text: `${C}: и штанга, и пантограф в одном отсеке.`, why: 'Пантограф уже держит штангу — обычная мешает ему опускаться.', keys: ck, fixes: [{ label: 'Убрать обычную штангу', apply: (m) => { m.sections[si].comps[ci].fill = 'none'; m.sections[si].preset = 'custom'; } }] });
+    if ((a === 'trousers' || a === 'basket' || a === 'shoes') && m.D < 400) add({ id: `acc-deep-${a}-${si}-${ci}`, level: 'error', text: `${C}: «${A.name}» при глубине ${R(m.D)} мм.`, why: 'Выдвижным аксессуарам нужна глубина от 400 мм.', keys: ck, fixes: [{ label: `Убрать «${A.name}»`, apply: drop(a) }] });
+    if (a === 'trousers' && s.w < 400) add({ id: `acc-tr-w-${si}-${ci}`, text: `${C}: брючница в секции ${R(s.w)} мм.`, why: 'Брючницы делают от 400 мм шириной.', keys: ck, fixes: [{ label: 'Убрать брючницу', apply: drop(a) }] });
+  }
 }
 
 function checkTable(m, add) {

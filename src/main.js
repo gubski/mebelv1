@@ -8,6 +8,7 @@ import { createSketchUI } from './sketchui.js';
 import { check } from './checks.js';
 import { swatchUrl } from './textures.js';
 import { createWorkshop } from './workshop.js';
+import { createDesigner } from './designer.js';
 import './style.css';
 
 const $ = (s) => document.querySelector(s);
@@ -56,8 +57,13 @@ function step(from, to) {
   render();
 }
 
-const view = createView($('#view'), { onPick: (p) => onPick(p) });
+const view = createView($('#view'), { onPick: (p) => onPick(p), onHolo: (on) => { if (on) { picked = null; renderSpecs(); } } });
 const pview = createPartView($('#pview'));
+const dz = createDesigner($('#design'), {
+  get: () => ({ m, built }),
+  commit: (fn) => commit(fn),
+  show3d: (prefix) => { setTab('asm'); const keys = built.parts.filter((p) => p.key.startsWith(prefix)).map((p) => p.id); const s = prefix.split('-')[0]; view.select(keys.length ? keys : built.parts.filter((p) => p.key.startsWith(`${s}-`)).map((p) => p.id)); },
+});
 const ws = createWorkshop($('#ws'), { get: () => ({ m, built }), commit: (fn) => commit(fn), goto3d: () => setTab('asm') });
 
 function onPick(p) {
@@ -480,6 +486,7 @@ function render() {
   view.update(m, built);
   if (tab === 'parts') renderParts();
   if (tab === 'ws') ws.render();
+  if (tab === 'design') dz.render();
   $('#name').value = m.name;
   $('#undo').disabled = !undo.length;
   $('#redo').disabled = !redo.length;
@@ -491,9 +498,11 @@ function setTab(t) {
   $('#asm').hidden = t !== 'asm';
   $('#parts').hidden = t !== 'parts';
   $('#ws').hidden = t !== 'ws';
+  $('#design').hidden = t !== 'design';
   pview.setActive(t === 'parts');
   if (t === 'parts') renderParts();
   if (t === 'ws') ws.render();
+  if (t === 'design') dz.render();
 }
 
 // ---------- События ----------
@@ -584,6 +593,7 @@ document.addEventListener('click', (e) => {
   });
 });
 
+$('#doorsbtn').onclick = (e) => { const on = !view.isOpen(); view.setOpen(on); e.currentTarget.setAttribute('aria-pressed', on); e.currentTarget.textContent = on ? 'Закрыть двери' : 'Открыть двери'; };
 $('#paintbtn').onclick = () => { paint.on = !paint.on; if (paint.on) { picked = null; view.select(null); renderSpecs(); } renderPaintBar(); };
 document.querySelectorAll('[data-tab]').forEach((b) => { b.onclick = () => setTab(b.dataset.tab); });
 $('#zoomr').addEventListener('input', (e) => view.setZoom(2 ** +e.target.value));
