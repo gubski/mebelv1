@@ -475,3 +475,38 @@ h3.cl .hint{margin:0}
 .fz-p.bad{stroke:#d33;stroke-width:2.5}
 .fz-probs{border-top:0;padding-top:0}
 .fz-probs .iss{margin-bottom:6px}
+/* Дизайнер: перетаскивание штанги, съёмных полок, отсеков */
+.dz-hit{fill:transparent;stroke:transparent;stroke-width:44}
+.dz-rgrip,.dz-agrip{cursor:ns-resize}
+.dz-rgrip:hover .dz-rail{stroke:var(--acc)}
+.dz-agrip:hover .dz-adj{stroke:var(--acc);stroke-dasharray:none}
+.dz-comp{cursor:grab}
+.dz-dragging,.dz-dragging .dz-comp{cursor:grabbing}
+.dz-comp.dz-moving{fill:rgba(31,95,191,.18);stroke:var(--acc);stroke-width:4;stroke-dasharray:14 8}
+.dz-comp.dz-target{fill:rgba(31,140,80,.16);stroke:#1f8c50;stroke-width:6}
+/* Дизайнер своего изделия (и из Базиса) */
+.df-p{stroke:#4a505a;stroke-width:1.5;vector-effect:non-scaling-stroke}
+.df-p:hover{stroke:var(--acc);stroke-width:2.5}
+.df-p.on{stroke:var(--acc);stroke-width:3.5;filter:drop-shadow(0 0 3px rgba(31,95,191,.5))}
+.df-p.m-back{stroke:#9aa1ab}
+.df-front.df-line{stroke:#2c6bd0;stroke-width:1.5;stroke-dasharray:8 5;pointer-events:stroke}
+.df-front.df-line.on{stroke-width:3.5;stroke-dasharray:none}
+.df-t{fill:#1c2430;text-anchor:middle;dominant-baseline:middle;pointer-events:none;paint-order:stroke;stroke:rgba(255,255,255,.85);stroke-width:3px;stroke-linejoin:round;font-weight:600}
+.df-ts{font-weight:400;fill:#3c4653}
+.df-dragging .df-labels{display:none}
+.df-dragging{cursor:grabbing}
+.df-edges,.df-list{width:100%;border-collapse:collapse;font-size:12.5px}
+.df-edges td,.df-list td,.df-list th{padding:4px 6px;border-bottom:1px solid var(--line,#e3e6eb);text-align:left;vertical-align:top}
+.df-list th{font-weight:600;color:#5b6270;font-size:11.5px}
+.df-list tbody tr{cursor:pointer}
+.df-list tbody tr:hover{background:rgba(31,95,191,.07)}
+.df-list td:nth-child(3),.df-list td:nth-child(4){white-space:nowrap}
+.df-mat{display:flex;justify-content:space-between;gap:10px;padding:4px 0;border-bottom:1px solid var(--line,#e3e6eb);font-size:13px}
+.df-mat b{font-weight:500}
+.df-mat span{white-space:nowrap;color:#5b6270}
+.df-edges{table-layout:fixed}
+.df-edges td:first-child{width:32px}
+.df-edges td:nth-child(2){width:44px}
+.df-edges td:nth-child(3){overflow-wrap:anywhere}
+.df-mat b{flex:1;min-width:0}
+.df-mat span{flex-shrink:0}

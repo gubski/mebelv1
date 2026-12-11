@@ -196,7 +196,7 @@ export function createScratch(host, { get, commit, getSel, setSel, getIssues = (
     const d = st.drag;
     if (!d) return;
     st.drag = null;
-    if (d.moved && d.boxes) commit((m) => { m.free.forEach((x) => { if (d.boxes.has(x.id)) x.box = d.boxes.get(x.id).map(R); }); });
+    if (d.moved && d.boxes) commit((m) => { m.free.forEach((x) => { if (d.boxes.has(x.id)) { x.box = d.boxes.get(x.id).map(R); delete x.src; } }); });
     else { if (d.kind === 'move' && !d.add && d.ids.length > 1) setSel([d.id]); render(); }
   };
   host.addEventListener('pointerup', end);
@@ -208,7 +208,7 @@ export function createScratch(host, { get, commit, getSel, setSel, getIssues = (
   function inspector(m) {
     const ids = getSel(), ps = m.free.filter((p) => ids.includes(p.id));
     const t = m.rules;
-    const edgeOpt = (v) => [[0, 'нет'], [t.edgeHidden, `${t.edgeHidden}`], [t.edgeVisible, `${t.edgeVisible}`]].map(([x, l]) => `<option value="${x}" ${+v === +x ? 'selected' : ''}>${l}</option>`).join('');
+    const edgeOpt = (v) => [[0, 'нет'], ...[...new Set([t.edgeHidden, t.edgeVisible, +v || 0].filter(Boolean))].sort((a, b) => a - b).map((x) => [x, String(x).replace('.', ',')])].map(([x, l]) => `<option value="${x}" ${+v === +x ? 'selected' : ''}>${l}</option>`).join('');
     const rep = `<div class="dz-blk"><h3>Копии</h3>
       <div class="dims"><label>Сколько<input type="number" min="1" max="50" data-fr="n" value="${st.rep.n}"></label>
       <label>Куда<select data-fr="dir">${Object.entries(DIRS).map(([k, l]) => `<option value="${k}" ${k === st.rep.dir ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
@@ -234,7 +234,7 @@ export function createScratch(host, { get, commit, getSel, setSel, getIssues = (
     const p = ps[0], ai = AXI[p.ax];
     const mine = getIssues().map((x, i) => [x, i]).filter(([x]) => x.keys.includes(p.id));
     const probs = mine.length ? `<div class="dz-blk fz-probs">${mine.map(([x, i]) => `<div class="iss ${x.level}"><span class="lv">${x.level === 'error' ? 'Ошибка' : 'Замечание'}</span> ${esc(x.text)}<div class="fx">${x.fixes.map((f, fi) => `<button class="${fi ? '' : 'pri'}" data-act="iss-fix" data-i="${i}" data-f="${fi}">${esc(f.label)}</button>`).join('')}</div></div>`).join('')}</div>` : '';
-    return probs + `<div class="dz-head"><h2><input class="fz-name" data-fn="name" value="${esc(p.name)}" aria-label="Название детали"></h2><p class="hint">${R(freeDims(p).L)} × ${R(freeDims(p).Wd)} × ${R(freeDims(p).T)} мм · ${FREE_MATS[p.mat]}</p></div>
+    return probs + `<div class="dz-head"><h2><input class="fz-name" data-fn="name" value="${esc(p.name)}" aria-label="Название детали"></h2><p class="hint">${p.art ? `Позиция № ${esc(p.art)} · ` : ''}${R(freeDims(p).L)} × ${R(freeDims(p).Wd)} × ${R(freeDims(p).T)} мм · ${esc(p.matName || FREE_MATS[p.mat])}</p></div>
       <div class="dz-blk"><h3>Что это</h3>
         <div class="seg"><button data-fa="role" data-v="panel" aria-pressed="${p.role !== 'door'}">Панель</button><button data-fa="role" data-v="door" aria-pressed="${p.role === 'door'}">Дверь на петлях</button></div>
         ${p.role === 'door' ? `<div class="seg" style="margin-top:6px"><button data-fa="hinge" data-v="l" aria-pressed="${p.hinge !== 'r'}">Петли слева</button><button data-fa="hinge" data-v="r" aria-pressed="${p.hinge === 'r'}">Петли справа</button></div>` : ''}

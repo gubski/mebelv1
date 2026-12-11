@@ -118,7 +118,7 @@ function buildCabinet(m) {
       if (cm.fill === 'rail') {
         hw('Штанга Ø25, мм', Math.round(s.w - 4));
         hw('Штангодержатель', 2);
-        extras.push({ type: 'rail', x0: x0 + 2, x1: x1 - 2, y: y1 - 60, z: D / 2 });
+        extras.push({ type: 'rail', x0: x0 + 2, x1: x1 - 2, y: y1 - Math.max(30, Math.min(cm.h - 30, cm.railY ?? 60)), z: D / 2, sec: si, comp: ci });
       }
       if (cm.fill !== 'drawers') interior(m, c, { s, si, ci, cm, k, x0, x1, y0, y1 });
       return { cm, ci, y0, y1 };
@@ -308,7 +308,9 @@ function interior(m, c, { s, si, ci, cm, k, x0, x1, y0, y1 }) {
     const free = y1 - yUsed, step = free / (nAdj + 1);
     if (step < 120 + t) warnings.push(`Секция ${si + 1}: съёмные полки в отсеке ${ci + 1} стоят чаще 120 мм.`);
     for (let j = 1; j <= nAdj; j++) {
-      const yy = yUsed + Math.round((step * j - t / 2) / 32) * 32;
+      // своё место полки (перетащили в «Дизайнере») — от низа отсека, иначе поровну по сетке 32 мм
+      const own = cm.adjY?.[j - 1];
+      const yy = own != null ? Math.max(yUsed, Math.min(y1 - t, y0 + own)) : yUsed + Math.round((step * j - t / 2) / 32) * 32;
       part({ key: `${kc}-adj${j - 1}`, name: 'Полка съёмная', group: 'Корпус', mat: 'body', L: s.w - 2, Wd: D - r.shelfSetback - 10, T: t, edges: [ev, 0, 0, 0], box: [x0 + 1, yy, 0, s.w - 2, t, D - r.shelfSetback - 10], sec: si, adjustable: true });
       hw('Полкодержатель', 4);
     }

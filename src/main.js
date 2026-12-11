@@ -73,6 +73,7 @@ const pview = createPartView($('#pview'));
 const dz = createDesigner($('#design'), {
   get: () => ({ m, built }),
   commit: (fn) => commit(fn),
+  gotoFree: (id) => { if (id) setSel([id]); setTab('free'); },
   show3d: (prefix) => { setTab('asm'); const keys = built.parts.filter((p) => p.key.startsWith(prefix)).map((p) => p.id); const s = prefix.split('-')[0]; view.select(keys.length ? keys : built.parts.filter((p) => p.key.startsWith(`${s}-`)).map((p) => p.id)); },
 });
 const fz = createScratch($('#free'), { get: () => ({ m, built }), commit: (fn) => commit(fn), getSel: () => sel, setSel: (k) => setSel(k), getIssues: () => issues });
