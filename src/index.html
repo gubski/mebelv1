@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Мебель 3D</title>
-<meta name="claude:search" content="Редактор мебели «Мебель 3D»: шкафы, комоды, тумбы, стеллажи, пеналы, навесные шкафы и столы строятся по правилам и сразу показываются в 3D. Можно менять размеры, шаблоны секций, двери и ящики, красить детали, смотреть каждую деталь отдельно, масштабировать вид, получать спецификацию и карту раскроя, выгружать CSV, OBJ и DXF. Похоже на конфигуратор мебели или упрощённый Базис-Мебельщик.">
+<meta name="claude:search" content="Редактор мебели «Мебель 3D»: шкафы, шкафы-купе, прихожие, комоды, тумбы, кухонные и навесные шкафы, мебель для ванной, стеллажи и столы строятся по правилам; во вкладке «С нуля» изделие собирается из отдельных панелей и сразу показываются в 3D. Можно менять размеры, шаблоны секций, двери и ящики, красить детали, смотреть каждую деталь отдельно, масштабировать вид, получать спецификацию и карту раскроя, выгружать CSV, OBJ и DXF. Похоже на конфигуратор мебели или упрощённый Базис-Мебельщик.">
 <!--STYLE-->
 </head>
 <body>
@@ -50,6 +50,7 @@
       <button role="tab" data-tab="parts" aria-selected="false" class="adv">Детали</button>
       <button role="tab" data-tab="design" aria-selected="false">Дизайнер</button>
       <button role="tab" data-tab="ws" aria-selected="false">Мастерская</button>
+      <button role="tab" data-tab="free" aria-selected="false" title="Собрать изделие из отдельных панелей">С нуля</button>
     </div>
     <div id="asm" class="pane">
       <div class="tools">
@@ -75,6 +76,7 @@
     </div>
     <div id="design" class="pane dz" hidden></div>
     <div id="ws" class="pane ws" hidden></div>
+    <div id="free" class="pane dz fz" hidden></div>
     <div id="parts" class="pane parts" hidden>
       <div id="plist" class="plist"></div>
       <div class="pmain"><div id="pview" class="pview"></div><div id="pinfo" class="pinfo"></div></div>

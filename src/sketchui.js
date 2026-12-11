@@ -1,7 +1,7 @@
 // Окно «Из эскиза»: загрузка картинки или PDF, рамка вокруг вида спереди, размеры, поиск линий, правка, создание модели.
 // Всё работает в браузере, без интернета.
 
-import { PRODUCTS, BASES } from './model.js';
+import { PRODUCTS, BASES, productOptions } from './model.js';
 import { binarize, frameStroke, detectVerticals, detectHorizontals, toModel } from './sketch.js';
 
 const MAX_SRC = 2400, MAX_DET = 1200;
@@ -37,7 +37,7 @@ export function createSketchUI({ current, onBuild }) {
       <button data-a="all">Весь лист</button>
     </section>
     <section data-step="3"><h3>3. Размеры, мм</h3>
-      <label>Изделие <select data-k="kind">${Object.entries(PRODUCTS).map(([k, p]) => `<option value="${k}">${p.name}</option>`).join('')}</select></label>
+      <label>Изделие <select data-k="kind">${productOptions('wardrobe', 'cabinet')}</select></label>
       <div class="sk-dims">
         <label>Ширина <input data-k="W" type="number" min="200" max="5000"></label>
         <label>Высота <input data-k="H" type="number" min="200" max="3000"></label>
@@ -347,7 +347,7 @@ export function createSketchUI({ current, onBuild }) {
   function open(opts = {}) {
     onBack = opts.onBack || null;
     const m = current();
-    field('kind').value = m.kind in PRODUCTS ? m.kind : 'wardrobe';
+    field('kind').value = PRODUCTS[m.kind]?.type === 'cabinet' ? m.kind : 'wardrobe';
     field('W').value = m.W; field('H').value = m.H; field('D').value = m.D;
     root.hidden = false;
     requestAnimationFrame(() => { if (S.img && !S.crop) fit(); draw(); });

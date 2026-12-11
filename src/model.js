@@ -88,6 +88,12 @@ export const SECTION_PRESETS = {
   open: { name: 'Открытый стеллаж', make: () => [C(350, 'none', false, { front: 'open' }), C(350, 'none', false, { front: 'open' }), C(350, 'none', false, { front: 'open' }), C(350, 'none', false, { front: 'open' })] },
   shoes: { name: 'Обувная', make: (f) => [C(180, 'none', false, { front: f }), C(180, 'none', false, { front: f }), C(180, 'none', false, { front: f }), C(180, 'none', false, { front: f }), C(180, 'none', false, { front: f }), C(400, 'none', false, { front: f })] },
   oneDoor: { name: 'Пустая за дверью', make: (f) => [C(1000, 'none', false, { front: f })] },
+  bookDoors: { name: 'Полки + дверь внизу', make: (f) => [C(750, 'none', false, { front: f }), C(330, 'none', false, { front: 'open' }), C(330, 'none', false, { front: 'open' }), C(330, 'none', false, { front: 'open' })] },
+  hallRail: { name: 'Вешалка открытая', make: () => [C(1300, 'rail', false, { front: 'open' }), C(300, 'none', true, { front: 'open' })] },
+  openOne: { name: 'Одна открытая ниша', make: () => [C(300, 'none', false, { front: 'open' })] },
+  twoDrawers: { name: 'Два ящика', make: () => [C(400, 'drawers', false, { front: 'drawer', drawers: 2 })] },
+  threeDrawers: { name: 'Три ящика', make: () => [C(600, 'drawers', false, { front: 'drawer', drawers: 3 })] },
+  pantry: { name: 'Пенал: полки и две двери', make: (f) => [C(700, 'none', false, { front: f }), C(350, 'none', false, { front: f, split: true }), C(350, 'none', false, { front: f }), C(350, 'none', false, { front: f })] },
   shelfDoorTop: { name: 'Открытая полка + дверь', make: (f) => [C(300, 'none', true, { front: 'open' }), C(600, 'none', false, { front: f })] },
 };
 
@@ -109,17 +115,64 @@ export const DEFAULT_RULES = {
 };
 
 // Виды изделий. Корпусные виды отличаются только начальными параметрами.
+// cat — группа в выпадающем списке; lim — обычные габариты {W,H,D: [от, до]} для проверки;
+// tweak(m) — донастройка после создания (механизм дверей, зеркало и т. п.).
+export const CATEGORIES = ['Шкафы', 'Прихожая', 'Спальня', 'Гостиная', 'Кухня', 'Ванная', 'Офис и детская', 'Столы', 'Своё'];
+const door0 = (mech) => (m) => { m.sections.forEach((s, si) => { m.doorCfg[`s${si}-door0-0`] = { mech }; }); };
 export const PRODUCTS = {
-  wardrobe: { name: 'Шкаф распашной', type: 'cabinet', W: 1800, H: 2400, D: 600, rules: {}, sections: [['drawersRail', 2], ['drawersRail', 2]] },
-  chest: { name: 'Комод', type: 'cabinet', W: 1000, H: 900, D: 450, rules: { base: 'legs', legH: 100 }, sections: [['drawers', 1], ['drawers', 1]] },
-  kitchenBase: { name: 'Тумба кухонная', type: 'cabinet', W: 600, H: 850, D: 560, rules: { base: 'legs', legH: 100, top: 'countertop', topOverFront: 40 }, sections: [['shelfDoorTop', 1]] },
-  wall: { name: 'Шкаф навесной', type: 'cabinet', W: 800, H: 720, D: 320, rules: { base: 'none' }, sections: [['shelves', 2]] },
-  shelving: { name: 'Стеллаж', type: 'cabinet', W: 1200, H: 2000, D: 350, rules: { base: 'plinth', plinth: 60 }, sections: [['open', 1], ['open', 1], ['open', 1]] },
-  pencil: { name: 'Пенал', type: 'cabinet', W: 450, H: 2100, D: 400, rules: {}, sections: [['shelves', 1]] },
-  tv: { name: 'ТВ-тумба', type: 'cabinet', W: 1600, H: 500, D: 400, rules: { base: 'legs', legH: 60 }, sections: [['drawers', 1], ['open', 1], ['drawers', 1]] },
-  desk: { name: 'Стол письменный', type: 'table', W: 1200, H: 750, D: 600 },
+  wardrobe: { cat: 'Шкафы', name: 'Шкаф распашной', type: 'cabinet', W: 1800, H: 2400, D: 600, rules: {}, sections: [['drawersRail', 2], ['drawersRail', 2]], lim: { W: [400, 3600], H: [1200, 2800], D: [350, 750] } },
+  coupe: { cat: 'Шкафы', name: 'Шкаф-купе', type: 'cabinet', W: 2000, H: 2400, D: 600, rules: { doors: 'slide' }, sections: [['rail', 2], ['shelves', 2], ['rail', 2]], lim: { W: [1000, 4000], H: [1800, 2800], D: [450, 750] } },
+  pencil: { cat: 'Шкафы', name: 'Пенал', type: 'cabinet', W: 450, H: 2100, D: 400, rules: {}, sections: [['shelves', 1]], lim: { W: [250, 600], H: [1200, 2600], D: [300, 650] } },
+  bookcase: { cat: 'Шкафы', name: 'Шкаф книжный', type: 'cabinet', W: 900, H: 2000, D: 320, rules: { plinth: 60 }, sections: [['bookDoors', 1], ['bookDoors', 1]], lim: { W: [400, 2400], H: [1000, 2600], D: [250, 450] } },
+  showcase: { cat: 'Шкафы', name: 'Витрина', type: 'cabinet', W: 800, H: 1900, D: 400, rules: { plinth: 60 }, sections: [['shelves', 2]], style: { front: 'glass' }, lim: { W: [400, 1600], H: [1000, 2400], D: [300, 550] } },
+  antresol: { cat: 'Шкафы', name: 'Антресоль', type: 'cabinet', W: 1800, H: 500, D: 600, rules: { base: 'none' }, sections: [['oneDoor', 2], ['oneDoor', 2]], lim: { W: [400, 3600], H: [250, 800], D: [300, 750] } },
+  hallway: { cat: 'Прихожая', name: 'Прихожая', type: 'cabinet', W: 1200, H: 2100, D: 450, rules: { plinth: 60 }, sections: [['hallRail', 1], ['shoes', 1]], lim: { W: [600, 2400], H: [1500, 2600], D: [300, 600] } },
+  shoeCab: { cat: 'Прихожая', name: 'Обувница', type: 'cabinet', W: 800, H: 1000, D: 320, rules: { base: 'legs', legH: 80 }, sections: [['shoes', 2]], lim: { W: [400, 1600], H: [400, 1400], D: [200, 450] } },
+  bench: { cat: 'Прихожая', name: 'Банкетка с полкой', type: 'cabinet', W: 900, H: 450, D: 350, rules: { base: 'legs', legH: 80, top: 'countertop', topT: 26, topOverFront: 10 }, sections: [['open', 1], ['open', 1]], lim: { W: [400, 1600], H: [350, 550], D: [280, 500] } },
+  chest: { cat: 'Спальня', name: 'Комод', type: 'cabinet', W: 1000, H: 900, D: 450, rules: { base: 'legs', legH: 100 }, sections: [['drawers', 1], ['drawers', 1]], lim: { W: [400, 2000], H: [500, 1300], D: [300, 600] } },
+  bedside: { cat: 'Спальня', name: 'Тумба прикроватная', type: 'cabinet', W: 450, H: 500, D: 400, rules: { base: 'legs', legH: 100 }, sections: [['twoDrawers', 1]], lim: { W: [300, 700], H: [350, 750], D: [300, 500] } },
+  kidsWardrobe: { cat: 'Спальня', name: 'Шкаф детский', type: 'cabinet', W: 1000, H: 1800, D: 500, rules: {}, sections: [['rail', 1], ['shelves', 1]], lim: { W: [500, 2000], H: [1200, 2200], D: [350, 600] } },
+  tv: { cat: 'Гостиная', name: 'ТВ-тумба', type: 'cabinet', W: 1600, H: 500, D: 400, rules: { base: 'legs', legH: 60 }, sections: [['drawers', 1], ['open', 1], ['drawers', 1]], lim: { W: [600, 3000], H: [250, 800], D: [300, 600] } },
+  shelving: { cat: 'Гостиная', name: 'Стеллаж', type: 'cabinet', W: 1200, H: 2000, D: 350, rules: { base: 'plinth', plinth: 60 }, sections: [['open', 1], ['open', 1], ['open', 1]], lim: { W: [300, 3000], H: [300, 2800], D: [200, 600] } },
+  wallShelf: { cat: 'Гостиная', name: 'Полка навесная', type: 'cabinet', W: 900, H: 300, D: 250, rules: { base: 'none', back: 0 }, sections: [['openOne', 1], ['openOne', 1]], lim: { W: [300, 2000], H: [150, 600], D: [150, 350] } },
+  kitchenBase: { cat: 'Кухня', name: 'Тумба кухонная', type: 'cabinet', W: 600, H: 850, D: 560, rules: { base: 'legs', legH: 100, top: 'countertop', topOverFront: 40 }, sections: [['shelfDoorTop', 1]], lim: { W: [150, 1200], H: [700, 950], D: [300, 700] } },
+  kitchenDrawers: { cat: 'Кухня', name: 'Тумба кухонная с ящиками', type: 'cabinet', W: 600, H: 850, D: 560, rules: { base: 'legs', legH: 100, top: 'countertop', topOverFront: 40 }, sections: [['threeDrawers', 1]], lim: { W: [300, 1200], H: [700, 950], D: [450, 700] } },
+  sinkBase: { cat: 'Кухня', name: 'Тумба под мойку', type: 'cabinet', W: 800, H: 850, D: 560, rules: { base: 'legs', legH: 100, top: 'countertop', topOverFront: 40, back: 0 }, sections: [['oneDoor', 2]], lim: { W: [450, 1200], H: [700, 950], D: [450, 700] } },
+  wall: { cat: 'Кухня', name: 'Шкаф навесной', type: 'cabinet', W: 800, H: 720, D: 320, rules: { base: 'none' }, sections: [['shelves', 2]], lim: { W: [150, 1200], H: [250, 1000], D: [200, 450] } },
+  wallLift: { cat: 'Кухня', name: 'Навесной с подъёмной дверью', type: 'cabinet', W: 800, H: 360, D: 320, rules: { base: 'none' }, sections: [['oneDoor', 1]], tweak: door0('lift'), lim: { W: [300, 1200], H: [250, 600], D: [250, 450] } },
+  kitchenPencil: { cat: 'Кухня', name: 'Пенал кухонный', type: 'cabinet', W: 600, H: 2100, D: 560, rules: { base: 'legs', legH: 100 }, sections: [['pantry', 1]], lim: { W: [300, 800], H: [1600, 2500], D: [450, 700] } },
+  bathSink: { cat: 'Ванная', name: 'Тумба под раковину', type: 'cabinet', W: 600, H: 800, D: 450, rules: { base: 'legs', legH: 100, back: 0 }, sections: [['oneDoor', 2]], lim: { W: [400, 1200], H: [600, 950], D: [350, 600] } },
+  bathMirror: { cat: 'Ванная', name: 'Шкаф зеркальный навесной', type: 'cabinet', W: 600, H: 700, D: 160, rules: { base: 'none' }, sections: [['shelves', 2]], tweak: (m) => { m.sections.forEach((s) => s.comps.forEach((c) => { c.acc = ['mirror']; })); }, lim: { W: [300, 1200], H: [400, 900], D: [100, 250] } },
+  bathPencil: { cat: 'Ванная', name: 'Пенал для ванной', type: 'cabinet', W: 350, H: 1700, D: 300, rules: { base: 'legs', legH: 100 }, sections: [['shelves', 1]], lim: { W: [250, 600], H: [1000, 2200], D: [200, 450] } },
+  officeCab: { cat: 'Офис и детская', name: 'Шкаф для документов', type: 'cabinet', W: 800, H: 2000, D: 400, rules: { plinth: 60 }, sections: [['bookDoors', 2]], lim: { W: [400, 1600], H: [1000, 2400], D: [300, 600] } },
+  pedestal: { cat: 'Офис и детская', name: 'Тумба офисная', type: 'cabinet', W: 400, H: 600, D: 500, rules: { base: 'legs', legH: 60 }, sections: [['threeDrawers', 1]], lim: { W: [300, 600], H: [450, 750], D: [400, 650] } },
+  desk: { cat: 'Столы', name: 'Стол письменный', type: 'table', W: 1200, H: 750, D: 600, lim: { W: [600, 2400], H: [600, 800], D: [400, 900] } },
+  dining: { cat: 'Столы', name: 'Стол обеденный', type: 'table', W: 1200, H: 750, D: 800, rules: { modesty: 100, modestyInset: 300, legInset: 80 }, lim: { W: [700, 2600], H: [700, 800], D: [600, 1200] } },
+  coffee: { cat: 'Столы', name: 'Столик журнальный', type: 'table', W: 1000, H: 450, D: 600, rules: { modesty: 0, legInset: 40 }, hRange: [350, 600], lim: { W: [400, 1600], H: [350, 600], D: [350, 900] } },
+  console: { cat: 'Столы', name: 'Стол-консоль', type: 'table', W: 1000, H: 800, D: 350, rules: { modesty: 150, modestyInset: 0, legInset: 20 }, hRange: [700, 900], lim: { W: [600, 2000], H: [700, 950], D: [250, 450] } },
+  free: { cat: 'Своё', name: 'Своё изделие (с нуля)', type: 'free', W: 800, H: 800, D: 400 },
 };
+// Список для выпадающего меню: <optgroup> по группам.
+export const productOptions = (cur, type) => CATEGORIES.map((c) => [c, Object.entries(PRODUCTS).filter(([, p]) => p.cat === c && (!type || p.type === type))]).filter(([, l]) => l.length).map(([c, l]) => `<optgroup label="${c}">${l.map(([k, p]) => `<option value="${k}" ${k === cur ? 'selected' : ''}>${p.name}</option>`).join('')}</optgroup>`).join('');
 
+// «С нуля»: изделие из отдельных панелей. Деталь: { id, name, mat, ax — ось толщины x|y|z, box [x,y,z,w,h,d], edges [Д1,Д2,Ш1,Ш2], role 'panel'|'door', hinge 'l'|'r' }.
+export const DEFAULT_FREE = { t: 18, edgeVisible: 2, edgeHidden: 0.4, sheetL: 2800, sheetW: 2070 };
+export const FREE_MATS = { body: 'Корпус (ЛДСП)', front: 'Фасад', back: 'Задняя стенка (ХДФ)', box: 'ЛДСП ящиков' };
+export function freePart(o) {
+  return { id: newId('f'), name: 'Панель', mat: 'body', ax: 'x', box: [0, 0, 0, 18, 600, 400], edges: [2, 0, 0, 0], role: 'panel', ...o };
+}
+// Простая коробка: два бока, дно, крыша, задняя стенка — с неё удобно начинать.
+export function freeBox(W, H, D, t = 18) {
+  const P = (name, ax, box, edges) => freePart({ name, ax, box, edges });
+  const b = 4; // ХДФ прибита сзади, корпус стоит перед ней
+  return [
+    freePart({ name: 'Задняя стенка', mat: 'back', ax: 'z', box: [0, 0, 0, W, H, b], edges: [0, 0, 0, 0] }),
+    P('Бок левый', 'x', [0, 0, b, t, H, D - b], [2, 0, 2, 0]),
+    P('Бок правый', 'x', [W - t, 0, b, t, H, D - b], [2, 0, 2, 0]),
+    P('Дно', 'y', [t, 0, b, W - 2 * t, t, D - b], [2, 0, 0, 0]),
+    P('Крыша', 'y', [t, H - t, b, W - 2 * t, t, D - b], [2, 0, 0, 0]),
+  ];
+}
 export const DEFAULT_TABLE = { topT: 26, legInset: 50, modesty: 300, modestyInset: 100, t: 18, edgeVisible: 2, edgeHidden: 0.4, sheetL: 2800, sheetW: 2070 };
 
 export function newProduct(kind, over = {}) {
@@ -130,12 +183,16 @@ export function newProduct(kind, over = {}) {
     linked: true, paint: {}, doorCfg: {}, style: { ...STYLE_DEFAULT },
     decor: { body: over.body || 'white', front: over.front || 'white' },
   };
-  if (P.type === 'table') return { ...base, rules: { ...DEFAULT_TABLE }, sections: [] };
+  if (P.style) base.style = { ...base.style, ...P.style };
+  if (P.type === 'table') return { ...base, rules: { ...DEFAULT_TABLE, ...(P.rules || {}) }, sections: [] };
+  if (P.type === 'free') return { ...base, rules: { ...DEFAULT_FREE, ...(over.t ? { t: +over.t } : {}) }, sections: [], free: over.empty ? [] : freeBox(base.W, base.H, base.D, +over.t || DEFAULT_FREE.t), hwFree: [] };
   const rules = { ...DEFAULT_RULES, ...P.rules };
   if (over.t) rules.t = +over.t;
   const n = +over.sections || P.sections.length;
   const tpl = over.preset ? Array.from({ length: n }, () => [over.preset, P.sections[0][1]]) : Array.from({ length: n }, (_, i) => P.sections[i % P.sections.length]);
-  return { ...base, rules, sections: tpl.map(([key, leaves]) => presetSection(key, over.doors === false ? 'open' : 'door', +over.leaves || leaves)) };
+  const m = { ...base, rules, sections: tpl.map(([key, leaves]) => presetSection(key, over.doors === false ? 'open' : 'door', +over.leaves || leaves)) };
+  if (P.tweak && over.doors !== false) P.tweak(m);
+  return m;
 }
 
 // Пример из чертежа 30605977.000_СБ: шкаф 1800 × 2694 × 570, две секции,
@@ -166,10 +223,38 @@ export function migrate(m) {
   m.kind ||= m.type === 'table' ? 'desk' : 'wardrobe';
   m.paint ||= {};
   m.decor ||= { body: 'white', front: 'white' };
-  m.rules = { ...(m.type === 'table' ? DEFAULT_TABLE : DEFAULT_RULES), ...(m.rules || {}) };
+  m.rules = { ...(m.type === 'table' ? DEFAULT_TABLE : m.type === 'free' ? DEFAULT_FREE : DEFAULT_RULES), ...(m.rules || {}) };
+  if (m.type === 'free') { m.free ||= []; m.hwFree ||= []; }
   m.sections ||= [];
   m.style = { ...STYLE_DEFAULT, ...(m.style || {}) };
   m.doorCfg ||= {};
   m.version = 2;
   return m;
+}
+
+// «С нуля»: сдвигаем детали так, чтобы изделие начиналось в нуле, и берём габариты по деталям.
+export function normalizeFree(m) {
+  const fs = m.free || [];
+  if (!fs.length) return;
+  const lo = [0, 1, 2].map((i) => Math.min(...fs.map((p) => p.box[i])));
+  const dx = -lo[0], dy = lo[1] < 0 ? -lo[1] : 0, dz = -lo[2];
+  if (dx || dy || dz) fs.forEach((p) => { p.box[0] += dx; p.box[1] += dy; p.box[2] += dz; });
+  m.W = Math.max(...fs.map((p) => p.box[0] + p.box[3]));
+  m.H = Math.max(...fs.map((p) => p.box[1] + p.box[4]));
+  m.D = Math.max(...fs.map((p) => p.box[2] + p.box[5]));
+}
+
+// Разобрать готовое изделие в отдельные детали (правила больше не действуют, зато можно двигать что угодно).
+export function toFree(m, built) {
+  const parts = built.parts;
+  const auto = new Set(['Петля накладная', 'Конфирмат', ...Object.values(HANDLES).map((h) => h.hw)]);
+  const hwFree = Object.entries(built.hardware).filter(([k]) => !auto.has(k)).map(([name, n]) => ({ name, n }));
+  const thin = (p) => { const [, , , w, h, d] = p.box; const ds = [w, h, d].map((v) => Math.abs(v - p.T)); return 'xyz'[ds.indexOf(Math.min(...ds))]; };
+  const paint = {};
+  const free = parts.map((p) => {
+    const fp = freePart({ name: p.name, mat: p.mat, ax: thin(p), box: [...p.box], edges: [...p.edges], role: p.name === 'Дверь' && p.hinge ? 'door' : 'panel', hinge: p.hinge });
+    if (m.paint?.[p.key]) paint[fp.id] = m.paint[p.key];
+    return fp;
+  });
+  return { ...m, version: 2, kind: 'free', type: 'free', rules: { ...DEFAULT_FREE, t: m.rules.t || 18 }, sections: [], doorCfg: {}, paint, free, hwFree };
 }

@@ -4,19 +4,10 @@
 
 import { PRODUCTS, ACCESSORIES, INNER_SLOT, newId } from './model.js';
 import { baseH, topH } from './layout.js';
-import { slideCount } from './rules.js';
+import { slideCount, contact, overlap } from './rules.js';
 
 // Обычные размеры изделий, мм: [мин, макс]. Вне их — предупреждение, а не запрет.
-export const LIMITS = {
-  wardrobe: { W: [400, 3600], H: [1200, 2800], D: [350, 750] },
-  chest: { W: [400, 2000], H: [500, 1300], D: [300, 600] },
-  kitchenBase: { W: [150, 1200], H: [700, 950], D: [300, 700] },
-  wall: { W: [150, 1200], H: [250, 1000], D: [200, 450] },
-  shelving: { W: [300, 3000], H: [300, 2800], D: [200, 600] },
-  pencil: { W: [250, 600], H: [1200, 2600], D: [300, 650] },
-  tv: { W: [600, 3000], H: [250, 800], D: [300, 600] },
-  desk: { W: [600, 2400], H: [600, 800], D: [400, 900] },
-};
+export const LIMITS = Object.fromEntries(Object.entries(PRODUCTS).filter(([, p]) => p.lim).map(([k, p]) => [k, p.lim]));
 const DIM = { W: 'Ширина', H: 'Высота', D: 'Глубина' };
 const R = Math.round;
 
@@ -29,7 +20,7 @@ export function check(m, built, layoutWarnings = []) {
   const name = (PRODUCTS[m.kind]?.name || 'изделие').toLowerCase();
 
   // 1. Габариты: совсем нереальные — ошибка, необычные для этого изделия — предупреждение.
-  for (const k of ['W', 'H', 'D']) {
+  for (const k of m.type === 'free' ? [] : ['W', 'H', 'D']) {
     const v = m[k];
     if (v < 100) {
       add({ id: `dim-${k}`, level: 'error', text: `${DIM[k]} ${R(v)} мм — так мало мебель не бывает.`, why: 'Меньше 100 мм не поместится даже корпус из двух стенок.', fixes: lim ? [{ label: `${DIM[k]} ${lim[k][0]} мм`, apply: (m) => { m[k] = lim[k][0]; } }] : [] });
@@ -41,6 +32,7 @@ export function check(m, built, layoutWarnings = []) {
 
   if (m.type === 'cabinet') checkCabinet(m, add, keysOf, parts);
   else if (m.type === 'table') checkTable(m, add);
+  else if (m.type === 'free') checkFree(m, add);
 
   // 2. Сообщения правил построения, которые здесь не разобраны подробно (лист, стол).
   for (const w of built?.warnings || []) {
@@ -116,7 +108,9 @@ function checkCabinet(m, add, keysOf, partList) {
     if (hasDoor) {
       const leaf = (s.w + t - r.gap * s.leaves) / s.leaves;
       const doors = keysOf((p) => inSec(p) && p.name === 'Дверь');
-      if (leaf > 600) {
+      // подъёмные и откидные двери бывают широкими — у них петли по длинной стороне
+      const sideways = !doors.length || partList.filter((p) => doors.includes(p.key)).some((p) => !['lift', 'flap'].includes(p.mech));
+      if (leaf > 600 && sideways) {
         add({ id: `leaf-wide-${si}`, level: leaf > 900 ? 'error' : 'warn', text: `${S}: створка двери ${R(leaf)} мм шириной.`, why: leaf > 900 ? 'Такая дверь тяжёлая, её не удержат петли, и она заденет всё вокруг при открывании.' : 'Обычно створку делают не шире 600 мм.', keys: doors,
           fixes: s.leaves < 3 ? [{ label: `${s.leaves + 1} створки`, apply: (m) => { m.sections[si].leaves += 1; } }] : [{ label: 'Разделить секцию на две', apply: (m) => splitSection(m, si) }] });
       }
@@ -224,6 +218,46 @@ function checkTable(m, add) {
   const r = m.rules;
   if (r.modesty > m.H - r.topT - 100) add({ id: 'modesty', level: 'error', text: `Царга ${R(r.modesty)} мм почти во всю высоту стола.`, why: 'Под столом не останется места для ног.', fixes: [{ label: 'Царга 300 мм', apply: (m) => { m.rules.modesty = 300; } }] });
   if (m.W > 1200 && r.modesty > 0) add({ id: 'table-long', text: `Стол ${R(m.W)} мм длиной на двух опорах.`, why: 'Длиннее 1200 мм нужна средняя опора, иначе столешница прогнётся.' });
+}
+
+// «С нуля»: детали не должны заходить друг в друга, висеть в воздухе или быть нулевыми.
+function checkFree(m, add) {
+  const fs = m.free || [];
+  const nm = (p) => `«${p.name || 'Панель'}»`;
+  const idx = (m, id) => m.free.findIndex((x) => x.id === id);
+  if (!fs.length) add({ id: 'free-empty', text: 'В изделии пока нет ни одной детали.', why: 'Добавьте панели во вкладке «С нуля».' });
+  fs.forEach((p) => {
+    if (p.box.slice(3).some((v) => !(v >= 1))) add({ id: `free-zero-${p.id}`, level: 'error', text: `${nm(p)}: один из размеров меньше 1 мм.`, keys: [p.id], fixes: [{ label: 'Удалить деталь', apply: (m) => { m.free.splice(idx(m, p.id), 1); } }] });
+  });
+  for (let i = 0; i < fs.length; i++) for (let j = i + 1; j < fs.length; j++) {
+    const a = fs[i], b = fs[j], o = overlap(a.box, b.box);
+    if (!o) continue;
+    // выталкиваем вторую деталь по оси наименьшего захода
+    const ax = o.indexOf(Math.min(...o));
+    const dir = b.box[ax] + b.box[ax + 3] / 2 >= a.box[ax] + a.box[ax + 3] / 2 ? 1 : -1;
+    const AXN = ['вправо', 'вверх', 'вперёд'], AXM = ['влево', 'вниз', 'назад'];
+    // режем ту деталь, что длинная по оси захода (полка поперёк перегородки), — как в мастерской
+    const AXK = { x: 0, y: 1, z: 2 };
+    const [cut, by] = AXK[b.ax] !== ax ? [b, a] : [a, b];
+    const fixes = [];
+    if (AXK[cut.ax] !== ax) {
+      const c0 = cut.box[ax], c1 = c0 + cut.box[ax + 3], b0 = by.box[ax], b1 = b0 + by.box[ax + 3];
+      if (c0 < b0 - 1 && c1 > b1 + 1) fixes.push({ label: `Разрезать ${nm(cut)} на две по ${nm(by)}`, apply: (m) => { const x = m.free[idx(m, cut.id)]; const y = JSON.parse(JSON.stringify(x)); y.id = newId('f'); x.box[ax + 3] = b0 - c0; y.box[ax] = b1; y.box[ax + 3] = c1 - b1; if (m.paint[x.id]) m.paint[y.id] = m.paint[x.id]; m.free.push(y); } });
+      else if (c1 - b1 >= 1 || b0 - c0 >= 1) fixes.push({ label: `Укоротить ${nm(cut)} до ${nm(by)}`, apply: (m) => { const x = m.free[idx(m, cut.id)]; if ((c0 + c1) / 2 >= (b0 + b1) / 2) { x.box[ax] = b1; x.box[ax + 3] = c1 - b1; } else x.box[ax + 3] = b0 - c0; } });
+    }
+    add({ id: `free-ovl-${a.id}-${b.id}`, level: 'error', text: `${nm(a)} и ${nm(b)} заходят друг в друга на ${R(Math.min(...o))} мм.`, why: 'Две детали не могут занимать одно место: одну надо разрезать, укоротить или сдвинуть.', keys: [a.id, b.id],
+      fixes: [...fixes, { label: `Сдвинуть ${nm(b)} ${dir > 0 ? AXN[ax] : AXM[ax]} на ${R(o[ax])} мм`, apply: (m) => { const x = m.free[idx(m, b.id)]; x.box[ax] += dir * o[ax]; } }] });
+  }
+  // висит: ни на полу, ни в касании с другой деталью (кроме навесных — их видно по всем деталям выше пола)
+  const minY = Math.min(...fs.map((p) => p.box[1]));
+  fs.forEach((p) => {
+    if (fs.length < 2 || Math.abs(p.box[1] - minY) < 0.6 || /купе/i.test(p.name)) return;
+    if (fs.some((q) => q !== p && contact(p.box, q.box))) return;
+    const below = fs.filter((q) => q !== p && q.box[1] + q.box[4] <= p.box[1] + 0.6 && [0, 2].every((i) => Math.min(p.box[i] + p.box[i + 3], q.box[i] + q.box[i + 3]) - Math.max(p.box[i], q.box[i]) > 0.6));
+    const to = below.length ? Math.max(...below.map((q) => q.box[1] + q.box[4])) : minY;
+    add({ id: `free-float-${p.id}`, text: `${nm(p)} ни к чему не прикреплена — висит в воздухе.`, why: 'Каждая деталь должна касаться хотя бы одной другой, иначе её нечем закрепить.', keys: [p.id],
+      fixes: [{ label: `Опустить на ${R(p.box[1] - to)} мм`, apply: (m) => { m.free[idx(m, p.id)].box[1] = to; } }] });
+  });
 }
 
 // Делит секцию пополам: вторая половина — копия первой.

@@ -441,3 +441,37 @@ h3.cl .hint{margin:0}
 .dz-sys button[aria-pressed=true]{border-color:var(--acc);background:var(--acc2);color:var(--acc);font-weight:600}
 .dz-insp .lbl{display:block;font-size:12px;color:var(--mut);margin:8px 0 4px}
 .dz-head small{font-size:12px;color:var(--acc);font-weight:600}
+
+/* Выбор изделия и вкладка «С нуля» */
+.kindsel{display:block;margin:0 0 10px}
+.kindsel select,.st-kind{width:100%}
+.st-kind{min-height:40px;font-size:15px;margin:4px 0 8px}
+.fz-dims{margin:4px 0 8px}
+.fz-bar .fz-add{display:flex;gap:4px;flex-wrap:wrap}
+.fz-bar .fz-add button{min-height:30px;padding:0 10px;font-size:13px}
+.fz-tip{flex:1 1 200px}
+.fz-tip.live{color:var(--acc);font-weight:600}
+.fz-bg{fill:#f7f5f0;stroke:#d9d4ca;stroke-width:1;vector-effect:non-scaling-stroke}
+.fz-vt{fill:#4a505a;font-weight:600;text-anchor:start!important}
+.fz-p{stroke:#5b6270;stroke-width:1.2;vector-effect:non-scaling-stroke;cursor:move;fill-opacity:.92}
+.fz-p.m-back{fill-opacity:.55}
+.fz-p.door{stroke-dasharray:6 4}
+.fz-p:hover{stroke:var(--acc)}
+.fz-p.on{stroke:var(--acc);stroke-width:3;fill-opacity:1}
+.fz-h{fill:#fff;stroke:var(--acc);stroke-width:2;vector-effect:non-scaling-stroke;cursor:grab}
+.fz-h:hover{fill:var(--acc)}
+.fz-name{width:100%;font:inherit;font-weight:600;font-size:16px;border:1px solid transparent;border-radius:6px;padding:2px 4px;background:transparent}
+.fz-name:hover,.fz-name:focus{border-color:var(--line);background:#fff}
+.fz-list{display:flex;flex-direction:column;gap:4px;max-height:280px;overflow:auto}
+.fz-list button{display:flex;justify-content:space-between;gap:8px;text-align:left;min-height:30px;font-size:13px}
+.fz-list button span{color:var(--mut,#6b7280);font-variant-numeric:tabular-nums}
+.fz-hw{display:grid;grid-template-columns:1fr 64px 28px;gap:4px;margin-bottom:4px}
+.dims.four{grid-template-columns:repeat(4,1fr)}
+.fz-intro{max-width:980px;margin:0 auto;padding:28px}
+.fz-cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:12px;margin-top:16px}
+.fz-card{display:flex;flex-direction:column;gap:8px;padding:16px;border:1px solid var(--line);border-radius:10px;background:#fff}
+.fz-card span{color:var(--mut,#6b7280);font-size:13px}
+.fz-card button{margin-top:auto}
+.fz-p.bad{stroke:#d33;stroke-width:2.5}
+.fz-probs{border-top:0;padding-top:0}
+.fz-probs .iss{margin-bottom:6px}

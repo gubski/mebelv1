@@ -1,4 +1,4 @@
-import { exampleWardrobe, newProduct, migrate, compartment, newId, presetSection, TEXTURES, splitFinish, joinFinish, DOOR_SYSTEMS, DOOR_MECH, HANDLE_DIRS, DECORS, FILLS, FRONTS, BASES, TOPS, PRODUCTS, SECTION_PRESETS, DEFAULT_RULES, DEFAULT_TABLE } from './model.js';
+import { exampleWardrobe, newProduct, migrate, compartment, newId, presetSection, TEXTURES, splitFinish, joinFinish, DOOR_SYSTEMS, DOOR_MECH, HANDLE_DIRS, DECORS, FILLS, FRONTS, BASES, TOPS, PRODUCTS, SECTION_PRESETS, DEFAULT_RULES, DEFAULT_TABLE, DEFAULT_FREE, productOptions, normalizeFree } from './model.js';
 import { solve, setSectionWidth, setCompHeight } from './layout.js';
 import { build, cutList, sameParts, decorInfo, slideCount } from './rules.js';
 import { createView } from './view3d.js';
@@ -9,6 +9,7 @@ import { check } from './checks.js';
 import { swatchUrl } from './textures.js';
 import { createWorkshop } from './workshop.js';
 import { createDesigner } from './designer.js';
+import { createScratch } from './scratch.js';
 import './style.css';
 
 const $ = (s) => document.querySelector(s);
@@ -30,6 +31,7 @@ function load() {
 }
 
 function recompute() {
+  if (m.type === 'free') normalizeFree(m);
   layoutWarnings = solve(m);
   built = build(m);
   try { localStorage.setItem(KEY, JSON.stringify(m)); } catch (e) { /* нет хранилища */ }
@@ -46,7 +48,7 @@ function commit(fn) {
   render();
   // новая ошибка после правки — сразу говорим об этом
   const fresh = issues.filter((x) => x.level === 'error' && !knownErr?.has(x.id));
-  if (fresh.length && modal.hidden) showToast(fresh[0]); else if (!issues.some((x) => x.level === 'error')) hideToast();
+  if (fresh.length && modal.hidden && tab !== 'free') showToast(fresh[0]); // в «С нуля» детали часто временно пересекаются — только подсветка else if (!issues.some((x) => x.level === 'error')) hideToast();
   knownErr = new Set(issues.filter((x) => x.level === 'error').map((x) => x.id));
 }
 function step(from, to) {
@@ -72,6 +74,8 @@ const dz = createDesigner($('#design'), {
   commit: (fn) => commit(fn),
   show3d: (prefix) => { setTab('asm'); const keys = built.parts.filter((p) => p.key.startsWith(prefix)).map((p) => p.id); const s = prefix.split('-')[0]; view.select(keys.length ? keys : built.parts.filter((p) => p.key.startsWith(`${s}-`)).map((p) => p.id)); },
 });
+const fz = createScratch($('#free'), { get: () => ({ m, built }), commit: (fn) => commit(fn), getSel: () => sel, setSel: (k) => setSel(k), getIssues: () => issues });
+fz.setReplace((nm) => { m = nm; setTimeout(() => view.reframe(m)); });
 const ws = createWorkshop($('#ws'), { get: () => ({ m, built }), commit: (fn) => commit(fn), goto3d: () => setTab('asm') });
 
 function onPick(p, o = {}) {
@@ -127,19 +131,20 @@ function secHtml(s, si) {
 function renderPanel() {
   if (simple()) return renderPanelSimple();
   const r = m.rules;
-  const isCab = m.type === 'cabinet';
+  const isCab = m.type === 'cabinet', isFree = m.type === 'free';
   const dims = `
   <section class="blk">
     <div class="hrow"><h2>${esc(PRODUCTS[m.kind]?.name || 'Изделие')}</h2><span class="hint">габариты, мм</span></div>
-    <div class="dims">
+    <label class="kindsel">Изделие<select data-act="kind" aria-label="Изделие">${productOptions(m.kind)}</select></label>
+    ${isFree ? freeDimsHtml() : `<div class="dims">
       <label>Ширина<input type="number" data-act="dim" data-k="W" value="${Math.round(m.W)}"></label>
       <label>Высота<input type="number" data-act="dim" data-k="H" value="${Math.round(m.H)}"></label>
       <label>Глубина<input type="number" data-act="dim" data-k="D" value="${Math.round(m.D)}"></label>
-    </div>
-    ${isCab ? `<label class="tog"><input type="checkbox" data-act="linked" ${m.linked ? 'checked' : ''}> Связанные изменения <span class="hint">правка одного размера подгоняет соседние, габарит не меняется</span></label>
+    </div>`}
+    ${isFree ? '' : isCab ? `<label class="tog"><input type="checkbox" data-act="linked" ${m.linked ? 'checked' : ''}> Связанные изменения <span class="hint">правка одного размера подгоняет соседние, габарит не меняется</span></label>
     <div class="row2"><button data-act="open-stretch">Растяжение и фиксация…</button><button data-act="open-rules">Правила…</button></div>` : '<div class="row2" style="margin-top:12px"><button data-act="open-rules">Правила…</button></div>'}
   </section>`;
-  const construct = isCab ? `
+  const construct = isFree ? '' : isCab ? `
   <section class="blk">
     <h2>Конструкция</h2>
     <div class="dims two">
@@ -163,11 +168,11 @@ function renderPanel() {
   <section class="blk">
     <h2>Материалы</h2>
     <div class="dims two">
-      <label>${isCab ? 'Корпус' : 'Опоры и царга'}<select data-act="decor" data-k="body">${opt(DECORS[m.decor.body] ? DECORS : { ...DECORS, [m.decor.body]: decorName(m.decor.body) }, m.decor.body)}</select></label>
-      <label>${isCab ? 'Фасады' : 'Столешница'}<select data-act="decor" data-k="front">${opt(DECORS[m.decor.front] ? DECORS : { ...DECORS, [m.decor.front]: decorName(m.decor.front) }, m.decor.front)}</select></label>
+      <label>${isCab || isFree ? 'Корпус' : 'Опоры и царга'}<select data-act="decor" data-k="body">${opt(DECORS[m.decor.body] ? DECORS : { ...DECORS, [m.decor.body]: decorName(m.decor.body) }, m.decor.body)}</select></label>
+      <label>${isCab || isFree ? 'Фасады' : 'Столешница'}<select data-act="decor" data-k="front">${opt(DECORS[m.decor.front] ? DECORS : { ...DECORS, [m.decor.front]: decorName(m.decor.front) }, m.decor.front)}</select></label>
     </div>
-    ${more('fin-body', `${isCab ? 'Корпус' : 'Опоры'}: любой цвет RGB и текстура`, finishPicker('body'))}
-    ${more('fin-front', `${isCab ? 'Фасады' : 'Столешница'}: любой цвет RGB и текстура`, finishPicker('front'))}
+    ${more('fin-body', `${isCab || isFree ? 'Корпус' : 'Опоры'}: любой цвет RGB и текстура`, finishPicker('body'))}
+    ${more('fin-front', `${isCab || isFree ? 'Фасады' : 'Столешница'}: любой цвет RGB и текстура`, finishPicker('front'))}
     <p class="hint">${Object.keys(m.paint).length ? `Покрашено отдельно: ${Object.keys(m.paint).length} дет. ` : ''}Покраска деталей — кнопка «Покраска» над 3D.</p>
   </section>`;
   const secs = !isCab ? '' : `
@@ -189,16 +194,21 @@ const decorName = (v) => decorInfo(v)?.name || '';
 const swatches = (k, cur) => `<div class="pal">${Object.entries(DECORS).map(([dk, d]) => `<button class="swb ${cur === dk ? 'on' : ''}" data-act="decor-b" data-k="${k}" data-c="${dk}" title="${esc(d.name)}" aria-label="${esc(d.name)}" aria-pressed="${cur === dk}" style="background:${d.color}"></button>`).join('')}</div><span class="hint">${esc(DECORS[cur]?.name || '')}</span>`;
 const presetNames = () => Object.fromEntries(Object.entries(SECTION_PRESETS).map(([k, v]) => [k, v.name]));
 
+// у изделия «с нуля» габариты считаются по деталям — здесь только показываем
+const freeDimsHtml = () => `<p class="fz-dims"><b>${Math.round(m.W)} × ${Math.round(m.H)} × ${Math.round(m.D)}</b> мм · деталей: ${m.free.length}</p><button data-act="goto-free">Детали — во вкладке «С нуля»</button>`;
+
 function renderPanelSimple() {
   const r = m.rules, isCab = m.type === 'cabinet';
   const step = (n, title, body) => `<section class="blk step"><h2><span class="num">${n}</span>${title}</h2>${body}</section>`;
-  const dims = step(1, `Размеры, мм <span class="hint">${esc(PRODUCTS[m.kind]?.name || '')}</span>`, `
-    <div class="dims">
+  const isFree = m.type === 'free';
+  const dims = step(1, `Изделие и размеры, мм`, `
+    <label class="kindsel">Изделие<select data-act="kind" aria-label="Изделие">${productOptions(m.kind)}</select></label>
+    ${isFree ? freeDimsHtml() : `<div class="dims">
       <label>Ширина<input type="number" data-act="dim" data-k="W" value="${Math.round(m.W)}"></label>
       <label>Высота<input type="number" data-act="dim" data-k="H" value="${Math.round(m.H)}"></label>
       <label>Глубина<input type="number" data-act="dim" data-k="D" value="${Math.round(m.D)}"></label>
-    </div>`);
-  const fill = isCab ? step(2, 'Что внутри', `
+    </div>`}`);
+  const fill = isFree ? step(2, 'Детали', `<p class="hint">Своё изделие собирается из панелей во вкладке «С нуля».</p><button class="pri wide" data-act="goto-free">Открыть «С нуля»</button>`) : isCab ? step(2, 'Что внутри', `
     ${m.sections.map((sec, si) => `
     <div class="ssec">
       <div class="ssrow">
@@ -211,8 +221,8 @@ function renderPanelSimple() {
     <button class="add wide" data-act="add-sec-b">+ Добавить секцию</button>`)
     : step(2, 'Стол', `<div class="dims two">${numIn('Толщина столешницы', 'topT', r.topT)}${numIn('Высота царги (0 — нет)', 'modesty', r.modesty)}</div>`);
   const color = step(3, 'Цвет', `
-    <h3 class="cl">${isCab ? 'Корпус' : 'Опоры'} <span class="hint">${esc(decorName(m.decor.body))}</span></h3>${finishPicker('body')}
-    <h3 class="cl">${isCab ? 'Фасады' : 'Столешница'} <span class="hint">${esc(decorName(m.decor.front))}</span></h3>${finishPicker('front')}
+    <h3 class="cl">${isCab || isFree ? 'Корпус' : 'Опоры'} <span class="hint">${esc(decorName(m.decor.body))}</span></h3>${finishPicker('body')}
+    <h3 class="cl">${isCab || isFree ? 'Фасады' : 'Столешница'} <span class="hint">${esc(decorName(m.decor.front))}</span></h3>${finishPicker('front')}
     <p class="hint">Отдельные детали — кнопка «Покраска» над 3D.</p>`);
   const constr = isCab ? `<section class="blk">${more('constr', 'Конструкция: основание, верх, задняя стенка', `
     <div class="dims two">
@@ -241,11 +251,12 @@ function openStart() {
     <div class="st-head"><button class="back" data-st="back" hidden>← Назад</button><h1>Что будем делать?</h1></div>
     <div class="cards">
       <button class="card" data-st="sketch"><b>По эскизу или чертежу</b><span>Фото, скан, PDF или снимок экрана. Программа сама найдёт перегородки, двери и ящики.</span></button>
-      <button class="card" data-st="pick"><b>Выбрать изделие</b><span>Шкаф, комод, тумба, стеллаж, стол — потом поменяете всё что нужно.</span></button>
+      <button class="card" data-st="pick"><b>Выбрать изделие</b><span>Шкафы, прихожие, кухня, ванная, столы — ${Object.keys(PRODUCTS).length - 1} видов. Потом поменяете всё что нужно.</span></button>
+      <button class="card" data-st="free"><b>Собрать с нуля</b><span>Из отдельных панелей, как конструктор: для мебели, которой нет в списке.</span></button>
     </div>
     <div class="st-kinds" hidden>
       <h2>Какое изделие?</h2>
-      <div class="kinds">${Object.entries(PRODUCTS).map(([k, p]) => `<button class="kind" data-st-kind="${k}"><b>${esc(p.name)}</b><span>${p.W} × ${p.H} × ${p.D}</span></button>`).join('')}</div>
+      <select class="st-kind" aria-label="Изделие"><option value="">выберите из списка…</option>${productOptions('')}</select>
     </div>
     <form class="st-size" hidden>
       <h2>Размеры, мм</h2>
@@ -264,6 +275,14 @@ function openStart() {
   </div>`;
   st.hidden = false;
   let kind = null;
+  st.querySelector('.st-kind').onchange = (e) => {
+    kind = e.target.value;
+    const f = st.querySelector('.st-size');
+    if (!kind) { f.hidden = true; return; }
+    const P = PRODUCTS[kind];
+    f.W.value = P.W; f.H.value = P.H; f.D.value = P.D;
+    f.hidden = false; f.W.focus();
+  };
   st.onclick = (e) => {
     const b = e.target.closest('[data-st],[data-st-kind]');
     if (e.target === st) return closeStart();
@@ -280,11 +299,12 @@ function openStart() {
     if (a === 'pick') { st.querySelector('.st-kinds').hidden = false; st.querySelector('[data-st="back"]').hidden = false; st.querySelectorAll('.card').forEach((x) => x.classList.toggle('on', x === b)); }
     if (a === 'back') {
       const f = st.querySelector('.st-size');
-      if (!f.hidden) { f.hidden = true; kind = null; st.querySelectorAll('.kind').forEach((x) => x.classList.remove('on')); }
+      if (!f.hidden) { f.hidden = true; kind = null; st.querySelector('.st-kind').value = ''; }
       else { st.querySelector('.st-kinds').hidden = true; b.hidden = true; st.querySelectorAll('.card').forEach((x) => x.classList.remove('on')); }
     }
     if (a === 'sketch') { closeStart(); sketch.open({ onBack: () => { if (simple()) openStart(); } }); }
     if (a === 'continue') closeStart();
+    if (a === 'free') { closeStart(); setTab('free'); }
     if (a === 'example') { closeStart(); commit(() => { m = exampleWardrobe(); }); view.reframe(m); }
     if (a === 'open') { closeStart(); $('#file').click(); }
   };
@@ -294,6 +314,7 @@ function openStart() {
     closeStart();
     commit(() => { m = newProduct(kind, { W: v('W'), H: v('H'), D: v('D') }); });
     view.reframe(m);
+    if (kind === 'free') setTab('free');
   };
 }
 function closeStart() { $('#start').hidden = true; $('#start').innerHTML = ''; }
@@ -333,6 +354,12 @@ function showToast(x) {
   toast.hidden = false;
 }
 function hideToast() { toast.hidden = true; }
+let noteT = 0;
+function showNote(t) {
+  toast.innerHTML = `${esc(t)}<div class="fx"><button class="x" data-act="toast-close" aria-label="Закрыть">×</button></div>`;
+  toast.hidden = false;
+  clearTimeout(noteT); noteT = setTimeout(hideToast, 5000);
+}
 let stepAt = 0;
 function openSteps(i = 0) {
   hideToast();
@@ -421,6 +448,7 @@ function selHtml() {
 const segBtns = (act, f, obj, cur) => `<div class="seg">${Object.entries(obj).map(([k, v]) => `<button data-act="${act}" data-f="${f}" data-v="${k}" aria-pressed="${k === cur}">${esc(v)}</button>`).join('')}</div>`;
 const same = (arr) => (arr.length && arr.every((x) => x === arr[0]) ? arr[0] : null);
 function doorHtml(ps) {
+  if (m.type !== 'cabinet') return '';
   const doors = ps.filter((p) => p.name === 'Дверь' && p.fold !== 2), fronts = ps.filter((p) => p.name === 'Фасад ящика'), slides = ps.filter((p) => p.name === 'Дверь-купе');
   let h = '';
   if (doors.length) {
@@ -552,6 +580,7 @@ function render() {
   if (tab === 'parts') renderParts();
   if (tab === 'ws') ws.render();
   if (tab === 'design') dz.render();
+  if (tab === 'free') fz.render();
   $('#name').value = m.name;
   $('#undo').disabled = !undo.length;
   $('#redo').disabled = !redo.length;
@@ -564,10 +593,12 @@ function setTab(t) {
   $('#parts').hidden = t !== 'parts';
   $('#ws').hidden = t !== 'ws';
   $('#design').hidden = t !== 'design';
+  $('#free').hidden = t !== 'free';
   pview.setActive(t === 'parts');
   if (t === 'parts') renderParts();
   if (t === 'ws') ws.render();
   if (t === 'design') dz.render();
+  if (t === 'free') fz.render();
 }
 
 // ---------- События ----------
@@ -580,6 +611,14 @@ document.addEventListener('change', (e) => {
   if (!a) return;
   const v = num(el);
   if (a === 'dim' && v) commit((m) => { m[el.dataset.k] = v; });
+  // другое изделие из списка: новое с обычными размерами, прежнее вернёт ↶
+  if (a === 'kind') {
+    const k = el.value, keep = { body: m.decor.body, front: m.decor.front };
+    commit(() => { m = newProduct(k, keep); });
+    sel = []; view.reframe(m);
+    if (k === 'free') setTab('free'); else if (tab === 'free') setTab('asm');
+    showNote(`Новое изделие: «${PRODUCTS[k].name}». Прежнее можно вернуть кнопкой ↶.`);
+  }
   if (a === 'linked') commit((m) => { m.linked = el.checked; });
   if (a === 'back') commit((m) => { m.rules.back = el.checked ? 1 : 0; });
   if (a === 'decor') commit((m) => { m.decor[el.dataset.k] = el.value; });
@@ -633,6 +672,7 @@ document.addEventListener('click', (e) => {
   const el = e.target.closest('[data-act]');
   if (!el || el.tagName === 'INPUT' || el.tagName === 'SELECT') return;
   const a = el.dataset.act, si = +el.dataset.s, ci = +el.dataset.c;
+  if (a === 'goto-free') setTab('free');
   if (a === 'sec-lock') commit((m) => { m.sections[si].fixed = !m.sections[si].fixed; });
   if (a === 'comp-lock') commit((m) => { const c = m.sections[si].comps[ci]; c.fixed = !c.fixed; });
   if (a === 'del-comp') commit((m) => { m.sections[si].comps.splice(ci, 1); m.sections[si].preset = 'custom'; });
@@ -739,7 +779,7 @@ const RULE_LABELS = {
   legInset: 'Отступ опор от края', modesty: 'Высота царги', modestyInset: 'Отступ царги от заднего края',
 };
 function openRules() {
-  const defs = m.type === 'table' ? DEFAULT_TABLE : DEFAULT_RULES;
+  const defs = m.type === 'table' ? DEFAULT_TABLE : m.type === 'free' ? DEFAULT_FREE : DEFAULT_RULES;
   const keys = Object.keys(defs).filter((k) => typeof defs[k] === 'number' && RULE_LABELS[k]);
   openModal('Правила построения', `<div class="rules">${keys.map((k) => numIn(`${RULE_LABELS[k]}, мм`, k, m.rules[k])).join('')}</div>
     <div class="row2"><button data-act="rules-reset">Сбросить</button><button data-act="close" class="pri">Готово</button></div>`);
@@ -751,7 +791,7 @@ function openWizard(kind = 'wardrobe') {
   const isCab = P.type === 'cabinet';
   const f = (k, label, v, t = 'number') => `<label>${label}<input type="${t}" name="${k}" value="${esc(v)}"></label>`;
   openModal('Новый проект: вопросы', `<form id="wiz" class="rules">
-    <label class="full">Что делаем?<select name="kind" id="wkind">${opt(Object.fromEntries(Object.entries(PRODUCTS).map(([k, v]) => [k, v.name])), kind)}</select></label>
+    <label class="full">Что делаем?<select name="kind" id="wkind">${productOptions(kind)}</select></label>
     ${f('name', 'Название', P.name, 'text')}
     ${f('W', 'Ширина, мм', P.W)}${f('H', 'Высота, мм', P.H)}${f('D', 'Глубина, мм', P.D)}
     ${isCab ? `${f('sections', 'Секций', P.sections.length)}
@@ -759,8 +799,8 @@ function openWizard(kind = 'wardrobe') {
     ${f('leaves', 'Створок на секцию', P.sections[0][1])}
     <label>Двери<select name="doors"><option value="1">Да</option><option value="">Без дверей</option></select></label>
     ${f('t', 'Толщина ЛДСП, мм', 18)}` : ''}
-    <label>${isCab ? 'Корпус' : 'Опоры'}<select name="body">${opt(DECORS, 'white')}</select></label>
-    <label>${isCab ? 'Фасады' : 'Столешница'}<select name="front">${opt(DECORS, 'white')}</select></label>
+    <label>${isCab || P.type === 'free' ? 'Корпус' : 'Опоры'}<select name="body">${opt(DECORS, 'white')}</select></label>
+    <label>${isCab || P.type === 'free' ? 'Фасады' : 'Столешница'}<select name="front">${opt(DECORS, 'white')}</select></label>
     <div class="row2 full"><button type="button" data-act="close">Отмена</button><button class="pri">Создать</button></div>
   </form>`);
   $('#wkind').onchange = (e) => openWizard(e.target.value);

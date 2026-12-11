@@ -2,7 +2,7 @@
 // Оси: x — слева направо, y — снизу вверх, z — от задней стенки (0) к фасаду (D).
 // У каждой детали есть постоянный ключ (key): по нему хранится покраска, он не меняется при правках размеров.
 
-import { DECORS, TEXTURES, HANDLES, ACCESSORIES, INNER_SLOT, DOOR_MECH, splitFinish } from './model.js';
+import { DECORS, TEXTURES, HANDLES, ACCESSORIES, INNER_SLOT, DOOR_MECH, PRODUCTS, splitFinish } from './model.js';
 import { baseH, topH } from './layout.js';
 
 const RUNNERS = [250, 300, 350, 400, 450, 500, 550, 600];
@@ -54,7 +54,7 @@ function finish(m, c) {
 }
 
 export function build(m) {
-  return m.type === 'table' ? buildTable(m) : buildCabinet(m);
+  return m.type === 'table' ? buildTable(m) : m.type === 'free' ? buildFree(m) : buildCabinet(m);
 }
 
 // ---------- Корпусная мебель: шкафы, комоды, тумбы, стеллажи, пеналы ----------
@@ -335,8 +335,65 @@ function buildTable(m) {
   hw('Эксцентриковая стяжка', 4);
   hw('Подпятник', 4);
   if (ml > 1200) warnings.push(`Царга ${Math.round(ml)} мм: при длине больше 1200 мм нужна вторая опора.`);
-  if (H < 600 || H > 800) warnings.push(`Высота стола ${Math.round(H)} мм вне обычных 600–800 мм.`);
+  const [h0, h1] = PRODUCTS[m.kind]?.hRange || [600, 800];
+  if (H < h0 || H > h1) warnings.push(`Высота стола ${Math.round(H)} мм вне обычных ${h0}–${h1} мм.`);
   if (r.legInset < 0 || legD < 200) warnings.push('Опоры слишком узкие для этой глубины.');
+  return finish(m, c);
+}
+
+// ---------- «С нуля»: изделие из отдельных панелей ----------
+const AX = { x: 3, y: 4, z: 5 };
+export const freeDims = (fp) => {
+  const [, , , w, h, d] = fp.box;
+  const two = fp.ax === 'x' ? [h, d] : fp.ax === 'y' ? [w, d] : [w, h];
+  return { T: fp.box[AX[fp.ax]], L: Math.max(...two), Wd: Math.min(...two) };
+};
+// Касание двух деталей: зазор 0 по одной оси и перекрытие по двум другим. Возвращает длину стыка или 0.
+export function contact(a, b, eps = 0.6) {
+  let touch = -1; const ov = [];
+  for (let i = 0; i < 3; i++) {
+    const a0 = a[i], a1 = a[i] + a[i + 3], b0 = b[i], b1 = b[i] + b[i + 3];
+    const o = Math.min(a1, b1) - Math.max(a0, b0);
+    if (o > eps) ov.push(o);
+    else if (Math.abs(o) <= eps && touch < 0) touch = i;
+    else return 0;
+  }
+  return touch >= 0 && ov.length === 2 ? Math.max(...ov) : 0;
+}
+// Наложение (детали заходят друг в друга): глубина по каждой оси или null.
+export function overlap(a, b, eps = 0.6) {
+  const o = [0, 1, 2].map((i) => Math.min(a[i] + a[i + 3], b[i] + b[i + 3]) - Math.max(a[i], b[i]));
+  return o.every((v) => v > eps) ? o : null;
+}
+function buildFree(m) {
+  const c = collector(m);
+  const { part, hw } = c;
+  const fs = m.free || [];
+  for (const fp of fs) {
+    const { T, L, Wd } = freeDims(fp);
+    const door = fp.role === 'door';
+    const o = { key: fp.id, name: door ? 'Дверь' : fp.name || 'Панель', label: fp.name, group: door ? 'Фасады' : fp.mat === 'body' ? 'Корпус' : fp.mat === 'front' ? 'Фасады' : fp.mat === 'back' ? 'Задняя стенка' : 'Ящики', mat: fp.mat, L, Wd, T, edges: [...(fp.edges || [0, 0, 0, 0])], box: [...fp.box] };
+    if (door) {
+      const n = hingesFor(fp.box[4]);
+      Object.assign(o, { hinge: fp.hinge || 'l', mech: 'hinge', hinges: n, handleDir: 'v', sec: -1 });
+      hw('Петля накладная', n);
+      handleHw(m, hw);
+    }
+    part(o);
+  }
+  // крепёж: стыки корпусных деталей — конфирматы, задняя стенка — гвозди/саморезы
+  let conf = 0, nails = 0;
+  for (let i = 0; i < fs.length; i++) for (let j = i + 1; j < fs.length; j++) {
+    const a = fs[i], b = fs[j];
+    if (a.role === 'door' || b.role === 'door') continue;
+    const len = contact(a.box, b.box);
+    if (!len) continue;
+    if (a.mat === 'back' || b.mat === 'back') nails += Math.max(2, Math.ceil(len / 150));
+    else conf += len > 600 ? 3 : 2;
+  }
+  if (conf) hw('Конфирмат (по стыкам)', conf);
+  if (nails) hw('Саморез для задней стенки', nails);
+  for (const h of m.hwFree || []) if (h.name && h.n > 0) hw(h.name, +h.n);
   return finish(m, c);
 }
 
