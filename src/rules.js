@@ -67,6 +67,7 @@ function buildCabinet(m) {
   const Hc = m.H - topH(m); // верх корпуса
   const n = m.sections.length;
   const ev = r.edgeVisible, eh = r.edgeHidden;
+  const doorGroups = [];
 
   part({ key: 'side-l', name: 'Бок левый', group: 'Корпус', mat: 'body', L: Hc, Wd: D, T: t, edges: [ev, 0, 0, 0], box: [0, 0, 0, t, Hc, D] });
   part({ key: 'side-r', name: 'Бок правый', group: 'Корпус', mat: 'body', L: Hc, Wd: D, T: t, edges: [ev, 0, 0, 0], box: [W - t, 0, 0, t, Hc, D] });
@@ -141,28 +142,9 @@ function buildCabinet(m) {
         let j = i;
         while (j + 1 < ranges.length && ranges[j + 1].cm.front === 'door' && !ranges[j + 1].cm.split) j++;
         if (r.doors === 'slide') { i = j; continue; } // у купе свои двери на всю ширину
+        // двери создаются после всех секций: дверь может перекрыть и соседнюю секцию (joinNext)
         const [yA, yB] = cover(i, j);
-        const leaves = Math.max(1, s.leaves | 0);
-        const wLeaf = (fx1 - fx0 - r.gap * leaves) / leaves;
-        const hDoor = yB - yA - r.gap;
-        for (let q = 0; q < leaves; q++) {
-          const lx = fx0 + r.gap / 2 + q * (wLeaf + r.gap);
-          // петли: у одной створки — слева, у пары — снаружи, у третьей — справа; у каждой двери можно поменять
-          const key = `${k}-door${i}-${q}`, cfg = m.doorCfg?.[key] || {};
-          const hinge = cfg.hinge || (leaves === 1 ? 'l' : q === 0 ? 'l' : q === leaves - 1 ? 'r' : 'l');
-          const mech = DOOR_MECH[cfg.mech] ? cfg.mech : 'hinge';
-          const mirror = ranges.slice(i, j + 1).some((x) => x.cm.acc?.includes('mirror'));
-          const hinges = mech === 'hinge' ? hingesFor(hDoor) : Math.max(2, hingesFor(wLeaf));
-          part({ key, name: 'Дверь', group: 'Фасады', mat: 'front', L: hDoor, Wd: wLeaf, T: r.tFront, edges: [ev, ev, ev, ev], box: [lx, yA + r.gap / 2, D, wLeaf, hDoor, r.tFront], sec: si, comps: [i, j], hinge, mech, handleDir: cfg.handle || 'auto', hinges, ...(mirror ? { mirror: true } : {}) });
-          if (mirror) hw(ACCESSORIES.mirror.hw, 1);
-          hw('Петля накладная', hinges);
-          if (mech === 'lift') hw('Подъёмный механизм (пара)', 1);
-          if (mech === 'flap') hw('Механизм откидной двери (пара)', 1);
-          handleHw(m, hw);
-          if (wLeaf > 600) warnings.push(`Секция ${si + 1}: створка шириной ${Math.round(wLeaf)} мм шире 600 мм.`);
-          if (wLeaf < 250) warnings.push(`Секция ${si + 1}: створка шириной ${Math.round(wLeaf)} мм уже 250 мм.`);
-        }
-        if (hDoor > 2400) warnings.push(`Секция ${si + 1}: дверь высотой ${Math.round(hDoor)} мм выше 2400 мм.`);
+        doorGroups.push({ si, k, i, j, yA, yB, fx0, fx1, secs: [si], mirror: ranges.slice(i, j + 1).some((x) => x.cm.acc?.includes('mirror')) });
         i = j;
       } else if (cm.front === 'drawer' && cm.fill === 'drawers' && cm.drawers > 0) {
         const [yA, yB] = cover(i, i);
@@ -193,9 +175,60 @@ function buildCabinet(m) {
     }
     x = x1 + t;
   });
+  hingedDoors(m, c, doorGroups);
   if (r.doors === 'slide') slidingDoors(m, c, P, Hc);
   if (Object.keys(c.hardware).some((h) => h.startsWith('Светодиодная'))) hw('Блок питания LED', 1);
   return finish(m, c);
+}
+
+// Распашные двери. Группа двери, у секции которой стоит joinNext, сливается с группой соседней
+// секции справа, если они совпадают по высоте: получается одна дверь на две (и больше) секции.
+function hingedDoors(m, c, groups) {
+  const r = m.rules, D = m.D, ev = r.edgeVisible, { part, hw, warnings } = c;
+  const used = new Set();
+  for (const g of groups) {
+    if (used.has(g)) continue;
+    let cur = g;
+    while (m.sections[cur.si].joinNext) {
+      const nx = groups.find((h) => h.si === cur.si + 1 && !used.has(h) && Math.abs(h.yA - g.yA) < 2 && Math.abs(h.yB - g.yB) < 2);
+      if (!nx) break;
+      used.add(nx); g.fx1 = nx.fx1; g.secs.push(nx.si); g.mirror ||= nx.mirror; cur = nx;
+    }
+    const { si, k, i, j, yA, yB, fx0, fx1 } = g;
+    const leaves = Math.max(1, m.sections[si].leaves | 0);
+    const wLeaf = (fx1 - fx0 - r.gap * leaves) / leaves;
+    const hDoor = yB - yA - r.gap;
+    for (let q = 0; q < leaves; q++) {
+      const lx = fx0 + r.gap / 2 + q * (wLeaf + r.gap);
+      // петли: у одной створки — слева, у пары — снаружи, у третьей — справа; у каждой двери можно поменять
+      const key = `${k}-door${i}-${q}`, cfg = m.doorCfg?.[key] || {};
+      const hinge = cfg.hinge || (leaves === 1 ? 'l' : q === 0 ? 'l' : q === leaves - 1 ? 'r' : 'l');
+      const mech = DOOR_MECH[cfg.mech] ? cfg.mech : 'hinge';
+      const side = mech === 'hinge' || mech === 'fold';
+      const hinges = side ? hingesFor(hDoor) : Math.max(2, hingesFor(wLeaf));
+      const common = { group: 'Фасады', mat: 'front', L: hDoor, T: r.tFront, edges: [ev, ev, ev, ev], sec: si, secs: g.secs, comps: [i, j], hinge, mech, handleDir: cfg.handle || 'auto', hinges };
+      const y = yA + r.gap / 2;
+      if (mech === 'fold') {
+        // гармошка: две половины на петлях между собой; первая — у петель на корпусе, вторая — с ручкой
+        const wp = (wLeaf - r.gap) / 2;
+        const x1 = hinge === 'l' ? lx : lx + wLeaf - wp, x2 = hinge === 'l' ? lx + wp + r.gap : lx;
+        const pivotX = hinge === 'l' ? lx : lx + wLeaf, jointX = hinge === 'l' ? lx + wp + r.gap / 2 : lx + wLeaf - wp - r.gap / 2;
+        part({ key, name: 'Дверь', ...common, Wd: wp, box: [x1, y, D, wp, hDoor, r.tFront], fold: 1, pivotX, ...(g.mirror ? { mirror: true } : {}) });
+        part({ key: `${key}b`, name: 'Дверь', ...common, Wd: wp, box: [x2, y, D, wp, hDoor, r.tFront], fold: 2, foldOf: key, pivotX, jointX });
+        hw('Петля для складной двери', hinges);
+        hw('Направляющая складной двери', 1);
+      } else {
+        part({ key, name: 'Дверь', ...common, Wd: wLeaf, box: [lx, y, D, wLeaf, hDoor, r.tFront], ...(g.mirror ? { mirror: true } : {}) });
+      }
+      if (g.mirror) hw(ACCESSORIES.mirror.hw, 1);
+      hw('Петля накладная', hinges);
+      if (mech === 'lift') hw('Подъёмный механизм (пара)', 1);
+      if (mech === 'flap') hw('Механизм откидной двери (пара)', 1);
+      handleHw(m, hw);
+      if (wLeaf > 600 && g.secs.length === 1 && mech !== 'fold') warnings.push(`Секция ${si + 1}: створка шириной ${Math.round(wLeaf)} мм шире 600 мм.`);
+    }
+    if (hDoor > 2400) warnings.push(`Секция ${si + 1}: дверь высотой ${Math.round(hDoor)} мм выше 2400 мм.`);
+  }
 }
 
 // Купе: полотна на всю высоту корпуса на двух направляющих перед корпусом, с нахлёстом.

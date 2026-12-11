@@ -49,7 +49,7 @@ export function drillMap(m, built) {
     for (const yy of ys) add(dp, { x: yy, y: dp.hinge === 'r' ? dw - 22.5 : 22.5, d: 35, depth: 12, face: 'B', side: 'внутренняя сторона', note: 'чашка петли' });
     const vp = vert.filter((v) => v.box[1] <= dy + 1 && v.box[1] + v.box[4] >= dy + dh - 1)
       .sort((a, b) => Math.abs(a.box[0] + a.box[3] / 2 - edgeX) - Math.abs(b.box[0] + b.box[3] / 2 - edgeX))[0];
-    if (vp) {
+    if (vp && dp.fold !== 2) { // у второй половины гармошки петли к первой половине, не к корпусу
       const side = vp.box[0] + vp.box[3] / 2 < edgeX ? 'правая сторона' : 'левая сторона';
       for (const yy of ys) for (const o of [-16, 16]) add(vp, { x: dy + yy + o - vp.box[1], y: vp.Wd - 37, d: 5, depth: 12, face: 'A', side, note: 'планка петли' });
     }
@@ -95,8 +95,9 @@ function handleX(m, p) {
 function handleGeom(m, p) {
   const h = HANDLES[m.style?.handle] || HANDLES.any;
   if (p.name === 'Дверь') {
+    if (p.fold === 1) return null; // у гармошки ручка на второй половине
     const mech = p.mech || 'hinge';
-    const vertical = p.handleDir === 'v' ? true : p.handleDir === 'h' ? false : mech === 'hinge';
+    const vertical = p.handleDir === 'v' ? true : p.handleDir === 'h' ? false : mech === 'hinge' || mech === 'fold';
     if (mech === 'lift') return { x: 60, y: p.Wd / 2, vertical, h };
     if (mech === 'flap') return { x: p.L - 60, y: p.Wd / 2, vertical, h };
     const half = vertical ? 0 : Math.min((h.len || 0) / 2, p.Wd / 3);

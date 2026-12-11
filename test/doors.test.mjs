@@ -79,3 +79,36 @@ test('купе: двери на всю ширину с нахлёстом, ящ�
   assert.ok(!check(m, b).some((x) => x.id === 'slide-drawers'));
   assert.ok(b.parts.some((p) => p.name === 'Фасад внутр. ящика'));
 });
+
+test('гармошка: две половины, петли между ними, ручка только на второй', () => {
+  const m = exampleWardrobe();
+  const key = doorsOf(built(m))[0].key;
+  m.doorCfg = { [key]: { mech: 'fold' } };
+  const b = built(m);
+  const a = b.parts.find((p) => p.key === key), c = b.parts.find((p) => p.key === `${key}b`);
+  assert.ok(a && c && a.fold === 1 && c.fold === 2 && c.foldOf === key);
+  assert.ok(Math.abs(a.Wd + c.Wd + m.rules.gap - 2 * a.Wd - m.rules.gap) < 1);
+  assert.ok(b.hardware['Петля для складной двери'] >= 2);
+  const holes = drillMap(m, b);
+  assert.ok(!holes.get(key).some((h) => /ручка|скоба|кноб/i.test(h.note)));
+});
+
+test('одна дверь на две секции: створки во всю ширину, несовпадение по высоте — замечание', () => {
+  const m = exampleWardrobe();
+  m.sections[0].joinNext = true;
+  m.sections[0].leaves = 3;
+  let b = built(m);
+  const joint = doorsOf(b).filter((p) => p.secs?.length === 2);
+  assert.ok(joint.length >= 3);
+  const span = joint.filter((p) => p.comps[0] === joint[0].comps[0]);
+  const x0 = Math.min(...span.map((p) => p.box[0])), x1 = Math.max(...span.map((p) => p.box[0] + p.box[3]));
+  assert.ok(x1 - x0 > m.W - 10, 'общая дверь перекрывает обе секции');
+  assert.ok(!check(m, b).some((x) => x.id === 'join-0'));
+  // разные полки — объединить нельзя
+  m.sections[1].comps.forEach((c) => { c.split = true; });
+  b = built(m);
+  const iss = check(m, b).find((x) => x.id === 'join-0');
+  assert.ok(iss);
+  iss.fixes[0].apply(m);
+  assert.equal(m.sections[0].joinNext, false);
+});

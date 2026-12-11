@@ -176,13 +176,16 @@ export function createDesigner(host, { get, commit, show3d }) {
   function doorBlock(m, built, s, c) {
     if (c.front !== 'door') return '';
     if (m.rules.doors === 'slide') return '<div class="dz-blk"><h3>Дверь</h3><p class="hint">Двери купе — на всё изделие. Настройки — щелчок по двери в 3D или переключатель «Распашные» вверху.</p></div>';
-    const doors = built.parts.filter((p) => p.name === 'Дверь' && p.sec === st.si && p.comps[0] <= st.ci && st.ci <= p.comps[1]);
+    const doors = built.parts.filter((p) => p.name === 'Дверь' && p.fold !== 2 && p.sec === st.si && p.comps[0] <= st.ci && st.ci <= p.comps[1]);
+    const joinedIn = built.parts.find((p) => p.name === 'Дверь' && p.secs?.includes(st.si) && p.sec !== st.si && p.comps[0] <= st.ci && st.ci <= p.comps[1]);
+    if (joinedIn) return `<div class="dz-blk"><h3>Дверь</h3><p class="hint">Этот отсек закрывает общая дверь секций ${joinedIn.secs.map((x) => x + 1).join('–')}. Настройки — у секции ${joinedIn.sec + 1}.</p></div>`;
     if (!doors.length) return '';
     const [i, j] = doors[0].comps;
     const below = st.ci > 0 && s.comps[st.ci - 1].front === 'door';
     const sg = (act, obj, cur, extra = '') => `<div class="seg">${Object.entries(obj).map(([k, v]) => `<button data-dza="${act}" data-v="${k}" ${extra} aria-pressed="${k === cur}">${esc(v)}</button>`).join('')}</div>`;
     return `<div class="dz-blk"><h3>Дверь (отсеки ${i + 1}${j > i ? `–${j + 1}` : ''})</h3>
       ${below ? `<label class="tog"><input type="checkbox" data-dzi="split" ${c.split ? 'checked' : ''}> Своя дверь у этого отсека <span class="hint">иначе одна дверь с нижним</span></label>` : ''}
+      ${st.si < m.sections.length - 1 ? `<label class="tog"><input type="checkbox" data-dzi="joinNext" ${s.joinNext ? 'checked' : ''}> Одна дверь с секцией справа <span class="hint">если двери совпадают по высоте</span></label>` : ''}
       <span class="lbl">Створок</span>${sg('leaves', { 1: 'Одна', 2: 'Две', 3: 'Три' }, String(s.leaves))}
       ${doors.map((d, q) => `<span class="lbl">Створка ${q + 1}: петли</span>${sg('hinge', { l: 'Слева', r: 'Справа' }, d.hinge, `data-k="${d.key}"`)}`).join('')}
       <span class="lbl">Открывание</span>${sg('mech', DOOR_MECH, doors[0].mech || 'hinge')}
@@ -198,7 +201,7 @@ export function createDesigner(host, { get, commit, show3d }) {
       if (c) { s.preset = 'custom'; fn(m, s, c); }
     }
   });
-  const doorKeys = () => get().built.parts.filter((p) => p.name === 'Дверь' && p.sec === st.si && p.comps[0] <= st.ci && st.ci <= p.comps[1]).map((p) => p.key);
+  const doorKeys = () => get().built.parts.filter((p) => p.name === 'Дверь' && p.fold !== 2 && p.sec === st.si && p.comps[0] <= st.ci && st.ci <= p.comps[1]).map((p) => p.key);
 
   host.addEventListener('click', (e) => {
     const cmp = e.target.closest('[data-dzs]');
@@ -239,6 +242,7 @@ export function createDesigner(host, { get, commit, show3d }) {
     const v = parseFloat(el.value);
     if (k === 'fixed') editAll((m, s, c) => { c.fixed = el.checked; });
     else if (k === 'split') edit((m, s, c) => { c.split = el.checked; });
+    else if (k === 'joinNext') edit((m, s) => { s.joinNext = el.checked; });
     else if (Number.isFinite(v) && v > 0) commit((m) => { m.sections[st.si].preset = 'custom'; return k === 'h' ? setCompHeight(m, st.si, st.ci, v) : setSectionWidth(m, st.si, v); });
   });
 

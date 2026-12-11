@@ -421,7 +421,7 @@ function selHtml() {
 const segBtns = (act, f, obj, cur) => `<div class="seg">${Object.entries(obj).map(([k, v]) => `<button data-act="${act}" data-f="${f}" data-v="${k}" aria-pressed="${k === cur}">${esc(v)}</button>`).join('')}</div>`;
 const same = (arr) => (arr.length && arr.every((x) => x === arr[0]) ? arr[0] : null);
 function doorHtml(ps) {
-  const doors = ps.filter((p) => p.name === 'Дверь'), fronts = ps.filter((p) => p.name === 'Фасад ящика'), slides = ps.filter((p) => p.name === 'Дверь-купе');
+  const doors = ps.filter((p) => p.name === 'Дверь' && p.fold !== 2), fronts = ps.filter((p) => p.name === 'Фасад ящика'), slides = ps.filter((p) => p.name === 'Дверь-купе');
   let h = '';
   if (doors.length) {
     const many = doors.length > 1 ? ` (${doors.length})` : '';
@@ -434,6 +434,9 @@ function doorHtml(ps) {
       <label class="lbl">Как открывается</label>${segBtns('door-cfg', 'mech', DOOR_MECH, same(doors.map((d) => d.mech || 'hinge')))}
       <label class="lbl">Ручка</label>${segBtns('door-cfg', 'handle', HANDLE_DIRS, same(doors.map((d) => d.handleDir || 'auto')))}
       <label class="lbl">Створок в секции${secs.length > 1 ? 'ях' : ''}</label>${segBtns('sel-leaves', 'leaves', { 1: 'Одна большая', 2: 'Две (двойная)', 3: 'Три' }, String(same(secs.map((si) => m.sections[si].leaves))))}
+      <label class="lbl">Одна дверь на несколько секций</label>
+      <div class="row2"><button data-act="door-join" ${doors.some((d) => Math.max(...(d.secs || [d.sec])) < m.sections.length - 1) ? '' : 'disabled'}>Объединить с секцией справа</button>
+        <button data-act="door-unjoin" ${doors.some((d) => (d.secs || []).length > 1) ? '' : 'disabled'}>Отдельные двери по секциям</button></div>
       <label class="lbl">Двери друг над другом</label>
       <div class="row2"><button data-act="door-split" ${canSplit ? '' : 'disabled'} title="Отдельная дверь на каждый отсек">Разделить по полкам</button>
         <button data-act="door-merge-up" ${canUp ? '' : 'disabled'}>Объединить с верхней</button>
@@ -648,11 +651,12 @@ document.addEventListener('click', (e) => {
   if (a === 'decor-b') commit((m) => { m.decor[el.dataset.k] = el.dataset.c; });
   if (a === 'mode-full') setMode('full');
   // выделение и двери
-  const sd = () => selParts().filter((p) => p.name === 'Дверь');
+  // у гармошки настройки хранятся у первой половины
+  const sd = () => [...new Map(selParts().filter((p) => p.name === 'Дверь').map((p) => { const k = p.foldOf || p.key; return [k, built.parts.find((x) => x.key === k)]; })).values()];
   if (a === 'sel-clear') setSel([]);
   if (a === 'sel-paint') { const keys = [...sel]; commit((m) => { keys.forEach((k) => { m.paint[k] = el.dataset.c; }); }); }
   if (a === 'door-cfg') {
-    const ps = selParts().filter((p) => p.name === 'Дверь' || (el.dataset.f === 'handle' && p.name === 'Фасад ящика'));
+    const ps = [...sd(), ...selParts().filter((p) => el.dataset.f === 'handle' && p.name === 'Фасад ящика')];
     const f = { hinge: 'hinge', mech: 'mech', handle: 'handle' }[el.dataset.f], v = el.dataset.v;
     commit((m) => { m.doorCfg ||= {}; ps.forEach((p) => { const c = { ...(m.doorCfg[p.key] || {}) }; if (v === 'auto' || (f === 'mech' && v === 'hinge')) delete c[f]; else c[f] = v; m.doorCfg[p.key] = c; }); });
   }
@@ -668,6 +672,8 @@ document.addEventListener('click', (e) => {
     }));
   }
   if (a === 'door-open') view.toggleDoors(sd().map((d) => d.key));
+  if (a === 'door-join') { const ds = sd(); commit((m) => ds.forEach((d) => { const last = Math.max(...(d.secs || [d.sec])); if (last < m.sections.length - 1) m.sections[last].joinNext = true; })); }
+  if (a === 'door-unjoin') { const ds = sd(); commit((m) => ds.forEach((d) => (d.secs || [d.sec]).forEach((si) => { m.sections[si].joinNext = false; }))); }
   if (a === 'to-slide') commit((m) => { m.rules.doors = 'slide'; });
   if (a === 'to-hinged') commit((m) => { m.rules.doors = 'hinged'; });
   if (a === 'slide-n') commit((m) => { m.rules.slideN = +el.dataset.v; });

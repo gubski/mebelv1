@@ -64,6 +64,20 @@ export function createView(host, { onPick, onHolo = () => {}, onMove = () => {} 
     if (p.name === 'Дверь' && p.hinge) {
       // распашная — вокруг боковой кромки, подъёмная — вокруг верхней, откидная — вокруг нижней
       const mech = p.mech || 'hinge';
+      if (mech === 'fold') {
+        // гармошка: обе половины поворачиваются у петель корпуса, вторая ещё и в стыке — получается «V»
+        const pv = P(p.pivotX, 0, z + d);
+        mover.position.copy(pv);
+        u.kind = 'door'; u.rot = 'y'; u.amt = (p.hinge === 'r' ? 1 : -1) * 1.4; u.okey = p.foldOf || p.key;
+        if (p.fold === 2) {
+          const joint = new THREE.Group(), jp = P(p.jointX, 0, z + d);
+          mover.remove(inner); mover.add(joint); joint.add(inner);
+          joint.position.copy(jp).sub(pv); inner.position.copy(jp).negate();
+          u.joint = joint;
+        } else inner.position.copy(pv).negate();
+        units.push(u);
+        return u;
+      }
       const pivot = mech === 'lift' ? P(x, y + h, z + d) : mech === 'flap' ? P(x, y, z + d) : P(p.hinge === 'r' ? x + w : x, 0, z + d);
       mover.position.copy(pivot); inner.position.copy(pivot).negate();
       u.kind = 'door'; u.okey = p.key;
@@ -189,7 +203,7 @@ export function createView(host, { onPick, onHolo = () => {}, onMove = () => {} 
   // какие двери закрывают точку (купе — по ширине, распашные — в своей секции по высоте)
   const doorsAt = (sec, y, x) => units.filter((d) => d.kind === 'door' && (d.rot === 'slide'
     ? x >= d.p.box[0] && x <= d.p.box[0] + d.p.box[3]
-    : d.p.sec === sec && y >= d.p.box[1] - 1 && y <= d.p.box[1] + d.p.box[4] + 1)).map((d) => d.p.key);
+    : (d.p.secs || [d.p.sec]).includes(sec) && y >= d.p.box[1] - 1 && y <= d.p.box[1] + d.p.box[4] + 1)).map((d) => d.p.key);
   function targetOf(u) {
     if (u.okey) return openState.get(u.okey) || 0;
     if (u.inside) return u.doors?.length ? Math.max(...u.doors.map((k) => openState.get(k) || 0)) : openState.get('free') || 0;
@@ -203,7 +217,7 @@ export function createView(host, { onPick, onHolo = () => {}, onMove = () => {} 
       if (!force) u.t = tg > u.t ? Math.min(1, u.t + dt / 1.1) : Math.max(0, u.t - dt / 1.1);
       tNow.set(u.p.key, u.t);
       const k = ease(u.t);
-      if (u.rot === 'y') u.mover.rotation.y = u.amt * k;
+      if (u.rot === 'y') { u.mover.rotation.y = u.amt * k; if (u.joint) u.joint.rotation.y = -2 * u.amt * k; }
       else if (u.rot === 'x') u.mover.rotation.x = u.amt * k;
       else if (u.rot === 'slide') u.mover.position.x = u.amt * k;
       else u.mover.position.z = u.slide * (u.inner2 ? ease(Math.max(0, u.t * 1.6 - 0.6)) : k);

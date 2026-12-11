@@ -110,7 +110,9 @@ function checkCabinet(m, add, keysOf, partList) {
     }
 
     // Двери: створки по ширине и высоте.
-    const hasDoor = r.doors !== 'slide' && s.comps.some((c) => c.front === 'door');
+    // у двери на несколько секций ширина створки своя — её проверяет checkDoors
+    const joined = s.joinNext || m.sections[si - 1]?.joinNext;
+    const hasDoor = r.doors !== 'slide' && !joined && s.comps.some((c) => c.front === 'door');
     if (hasDoor) {
       const leaf = (s.w + t - r.gap * s.leaves) / s.leaves;
       const doors = keysOf((p) => inSec(p) && p.name === 'Дверь');
@@ -164,15 +166,28 @@ function checkDoors(m, add, keysOf, parts) {
     if (w < 450) add({ id: 'slide-narrow', text: `Купе: дверь всего ${R(w)} мм шириной.`, why: 'Узкие двери купе почти не открывают проход.', keys: keysOf((p) => p.name === 'Дверь-купе'), fixes: [{ label: `${Math.max(2, n - 1)} двери`, apply: (m) => { m.rules.slideN = Math.max(2, n - 1); } }] });
     return;
   }
+  // дверь на две секции: у соседней секции дверь должна совпадать по высоте
+  m.sections.forEach((s, si) => {
+    if (!s.joinNext) return;
+    const ok = parts.some((p) => p.name === 'Дверь' && p.secs?.includes(si) && p.secs?.includes(si + 1));
+    if (!ok) add({ id: `join-${si}`, text: `Секции ${si + 1} и ${si + 2}: общую дверь сделать нельзя.`, why: si + 1 >= m.sections.length ? 'Справа нет секции.' : 'Двери этих секций не совпадают по высоте — выровняйте полки или фасады.', keys: parts.filter((p) => p.name === 'Дверь' && (p.sec === si || p.sec === si + 1)).map((p) => p.key),
+      fixes: [{ label: 'Отдельные двери', apply: (m) => { m.sections[si].joinNext = false; } }] });
+  });
+  for (const p of parts.filter((x) => x.name === 'Дверь' && x.secs?.length > 1 && (x.mech || 'hinge') === 'hinge')) {
+    if (p.Wd > 600) add({ id: `leaf-wide-${p.key}`, level: p.Wd > 900 ? 'error' : 'warn', text: `Общая дверь секций ${p.secs.map((x) => x + 1).join('–')}: створка ${R(p.Wd)} мм шириной.`, why: 'Обычно створку делают не шире 600 мм, шире 900 мм её не удержат петли.', keys: [p.key],
+      fixes: m.sections[p.sec].leaves < 3 ? [{ label: `${m.sections[p.sec].leaves + 1} створки`, apply: (m) => { m.sections[p.sec].leaves += 1; } }] : [{ label: 'Отдельные двери', apply: (m) => { m.sections[p.sec].joinNext = false; } }] });
+  }
   for (const p of parts.filter((x) => x.name === 'Дверь')) {
     const S = `Секция ${p.sec + 1}`;
+    if (p.fold === 2) continue;
+    if (p.fold === 1 && p.Wd < 180) add({ id: `fold-narrow-${p.key}`, text: `${S}: половинки складной двери по ${R(p.Wd)} мм.`, why: 'Складную дверь делают из половинок от 180 мм — иначе некуда поставить петли.', keys: [p.key, `${p.key}b`], fixes: [{ label: 'Сделать распашной', apply: (m) => { const c = { ...(m.doorCfg[p.key] || {}) }; delete c.mech; m.doorCfg[p.key] = c; } }] });
     const reset = (f) => (m) => { m.doorCfg ||= {}; const c = { ...(m.doorCfg[p.key] || {}) }; delete c[f]; m.doorCfg[p.key] = c; };
     if (p.mech === 'lift' && p.L > 900) add({ id: `lift-tall-${p.key}`, level: 'error', text: `${S}: подъёмная дверь ${R(p.L)} мм высотой.`, why: 'Подъёмные механизмы держат фасады до 900 мм высотой.', keys: [p.key], fixes: [{ label: 'Сделать распашной', apply: reset('mech') }] });
     if (p.mech === 'flap' && p.L > 800) add({ id: `flap-tall-${p.key}`, text: `${S}: откидная дверь ${R(p.L)} мм высотой.`, why: 'Откидной фасад выше 800 мм выступает далеко вперёд и тяжёл для механизма.', keys: [p.key], fixes: [{ label: 'Сделать распашной', apply: reset('mech') }] });
     // петли посреди секции не к чему крепить: у створки рядом с другой створкой
     const sec = m.sections[p.sec], leaves = sec?.leaves || 1;
-    if ((p.mech || 'hinge') === 'hinge' && leaves > 1 && m.doorCfg?.[p.key]?.hinge) {
-      const q = +p.key.split('-').pop();
+    if (['hinge', 'fold'].includes(p.mech || 'hinge') && leaves > 1 && m.doorCfg?.[p.key]?.hinge) {
+      const q = parseInt(p.key.split('-').pop(), 10);
       const bad = (p.hinge === 'l' && q > 0) || (p.hinge === 'r' && q < leaves - 1);
       if (bad) add({ id: `hinge-mid-${p.key}`, level: 'error', text: `${S}: петли створки ${q + 1} посреди секции.`, why: 'Там нет стенки, к которой крепятся петли, — только соседняя створка.', keys: [p.key], fixes: [{ label: 'Петли на другую сторону', apply: reset('hinge') }, { label: 'Одна створка', apply: (m) => { m.sections[p.sec].leaves = 1; } }] });
     }

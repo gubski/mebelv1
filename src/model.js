@@ -57,7 +57,7 @@ export const INNER_SLOT = 160; // шаг внутренних ящиков: фа
 
 // Двери: система (распашные или купе) на всё изделие и механизм для каждой двери.
 export const DOOR_SYSTEMS = { hinged: 'Распашные', slide: 'Купе' };
-export const DOOR_MECH = { hinge: 'Распашная', lift: 'Подъёмная вверх', flap: 'Откидная вниз' };
+export const DOOR_MECH = { hinge: 'Распашная', fold: 'Складная (гармошка)', lift: 'Подъёмная вверх', flap: 'Откидная вниз' };
 export const HANDLE_DIRS = { auto: 'Как обычно', v: 'Вертикально', h: 'Горизонтально' };
 
 export const FILLS = { none: 'Пусто', rail: 'Штанга', drawers: 'Ящики' };
