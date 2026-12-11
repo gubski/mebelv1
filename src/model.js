@@ -232,6 +232,20 @@ export function migrate(m) {
   return m;
 }
 
+// Файл Базиса → изделие «С нуля» (детали как есть, фурнитура из файла, цвет — по названию материала)
+export function fromBasis(r) {
+  const m = newProduct('free', { empty: true });
+  const colors = r.colors || {};
+  m.name = r.name;
+  m.free = r.parts.map((p) => { const fp = freePart({ ...p }); delete fp.T; if (colors[p.matName]) m.paint[fp.id] = colors[p.matName]; return fp; });
+  m.hwFree = Object.entries(r.hardware).map(([name, n]) => ({ name, n }));
+  m.basisHw = true;
+  const ts = {};
+  r.parts.forEach((p) => { ts[p.T] = (ts[p.T] || 0) + 1; });
+  m.rules.t = +Object.entries(ts).sort((a, b) => b[1] - a[1])[0]?.[0] || 18;
+  return m;
+}
+
 // «С нуля»: сдвигаем детали так, чтобы изделие начиналось в нуле, и берём габариты по деталям.
 export function normalizeFree(m) {
   const fs = m.free || [];

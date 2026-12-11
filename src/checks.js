@@ -220,6 +220,9 @@ function checkTable(m, add) {
   if (m.W > 1200 && r.modesty > 0) add({ id: 'table-long', text: `Стол ${R(m.W)} мм длиной на двух опорах.`, why: 'Длиннее 1200 мм нужна средняя опора, иначе столешница прогнётся.' });
 }
 
+const AXI = { x: 0, y: 1, z: 2 };
+// p проходит насквозь через толщину q: по оси толщины q выступает с обеих сторон
+const passes = (p, q) => { const i = AXI[q.ax]; return p.box[i] < q.box[i] - 1 && p.box[i] + p.box[i + 3] > q.box[i] + q.box[i + 3] + 1; };
 // «С нуля»: детали не должны заходить друг в друга, висеть в воздухе или быть нулевыми.
 function checkFree(m, add) {
   const fs = m.free || [];
@@ -232,6 +235,12 @@ function checkFree(m, add) {
   for (let i = 0; i < fs.length; i++) for (let j = i + 1; j < fs.length; j++) {
     const a = fs[i], b = fs[j], o = overlap(a.box, b.box);
     if (!o) continue;
+    // детали из Базиса: паз под тонкую стенку и угловые соединения (скос, «ус») — так задумано в Базисе;
+    // ошибка — только если одна деталь насквозь проходит через толщину другой
+    if (a.src === 'b3d' && b.src === 'b3d') {
+      const groove = Math.min(a.box[3 + AXI[a.ax]], b.box[3 + AXI[b.ax]]) <= 6 && Math.min(...o) <= 12;
+      if (groove || !passes(a, b) && !passes(b, a)) continue;
+    }
     // выталкиваем вторую деталь по оси наименьшего захода
     const ax = o.indexOf(Math.min(...o));
     const dir = b.box[ax] + b.box[ax + 3] / 2 >= a.box[ax] + a.box[ax + 3] / 2 ? 1 : -1;
@@ -252,6 +261,7 @@ function checkFree(m, add) {
   const minY = Math.min(...fs.map((p) => p.box[1]));
   fs.forEach((p) => {
     if (fs.length < 2 || Math.abs(p.box[1] - minY) < 0.6 || /купе/i.test(p.name)) return;
+    if (p.src === 'b3d' && (p.mat === 'front' || p.role === 'door')) return; // фасады из Базиса держатся на петлях с зазором
     if (fs.some((q) => q !== p && contact(p.box, q.box))) return;
     const below = fs.filter((q) => q !== p && q.box[1] + q.box[4] <= p.box[1] + 0.6 && [0, 2].every((i) => Math.min(p.box[i] + p.box[i + 3], q.box[i] + q.box[i + 3]) - Math.max(p.box[i], q.box[i]) > 0.6));
     const to = below.length ? Math.max(...below.map((q) => q.box[1] + q.box[4])) : minY;

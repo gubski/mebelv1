@@ -15,7 +15,7 @@
     <details class="dd adv"><summary>Файл</summary><div class="ddm">
       <button data-w="new">Новый проект (вопросы)…</button>
       <button data-w="example">Пример: шкаф 30605977</button>
-      <button data-w="open">Открыть проект…</button>
+      <button data-w="open">Открыть проект или файл Базиса…</button>
       <button data-w="json">Сохранить проект</button>
     </div></details>
     <button class="adv" data-w="spec">Спецификация</button>
@@ -25,21 +25,22 @@
       <button data-w="dxf">Детали в DXF</button>
       <button data-w="obj">3D-модель OBJ</button>
       <button data-w="png">Снимок PNG</button>
-      <button disabled title="После изучения форматов Базиса">Базис-Мебельщик (позже)</button>
+      <button data-w="b3d" title="Файл модели .b3d: панели, материалы, кромки">Базис-Мебельщик (.b3d)</button>
     </div></details>
     <button data-w="sketch" title="Чертёж, эскиз, фото или PDF → модель">Из эскиза…</button>
     <details class="dd smp"><summary>Готово</summary><div class="ddm">
       <button data-w="cut">Карта раскроя</button>
       <button data-w="csv">Раскрой для Excel (CSV)</button>
       <button data-w="png">Снимок PNG</button>
+      <button data-w="b3d">В Базис-Мебельщик (.b3d)</button>
       <button data-w="json">Сохранить проект</button>
-      <button data-w="open">Открыть проект…</button>
+      <button data-w="open">Открыть проект или файл Базиса…</button>
     </div></details>
   </nav>
   <button id="issbtn" class="issbtn" data-act="iss-steps" hidden></button>
   <div class="mode" role="group" aria-label="Режим"><button data-mode="simple" aria-pressed="true">Простой</button><button data-mode="full" aria-pressed="false">Полный</button></div>
   <div class="hist"><button id="undo" aria-label="Отменить">↶</button><button id="redo" aria-label="Повторить">↷</button></div>
-  <input type="file" id="file" accept=".json,application/json" hidden>
+  <input type="file" id="file" accept=".json,.b3d,application/json" hidden>
 </header>
 <main class="app">
   <aside id="panel" class="side" aria-label="Параметры"></aside>

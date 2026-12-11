@@ -1,4 +1,4 @@
-import { exampleWardrobe, newProduct, migrate, compartment, newId, presetSection, TEXTURES, splitFinish, joinFinish, DOOR_SYSTEMS, DOOR_MECH, HANDLE_DIRS, DECORS, FILLS, FRONTS, BASES, TOPS, PRODUCTS, SECTION_PRESETS, DEFAULT_RULES, DEFAULT_TABLE, DEFAULT_FREE, productOptions, normalizeFree } from './model.js';
+import { exampleWardrobe, newProduct, migrate, compartment, newId, presetSection, TEXTURES, splitFinish, joinFinish, DOOR_SYSTEMS, DOOR_MECH, HANDLE_DIRS, DECORS, FILLS, FRONTS, BASES, TOPS, PRODUCTS, SECTION_PRESETS, DEFAULT_RULES, DEFAULT_TABLE, DEFAULT_FREE, productOptions, normalizeFree, fromBasis } from './model.js';
 import { solve, setSectionWidth, setCompHeight } from './layout.js';
 import { build, cutList, sameParts, decorInfo, slideCount } from './rules.js';
 import { createView } from './view3d.js';
@@ -10,6 +10,7 @@ import { swatchUrl } from './textures.js';
 import { createWorkshop } from './workshop.js';
 import { createDesigner } from './designer.js';
 import { createScratch } from './scratch.js';
+import { isB3D, readB3D, b3dToParts, materialColors, modelToB3D } from './basis.js';
 import './style.css';
 
 const $ = (s) => document.querySelector(s);
@@ -270,7 +271,7 @@ function openStart() {
     <div class="st-links">
       ${hasSaved ? `<button data-st="continue">Продолжить: ${esc(m.name)}</button>` : ''}
       <button data-st="example">Пример: шкаф 30605977</button>
-      <button data-st="open">Открыть файл проекта…</button>
+      <button data-st="open">Открыть проект или файл Базиса…</button>
     </div>
   </div>`;
   st.hidden = false;
@@ -828,6 +829,7 @@ function exportAs(kind) {
   if (kind === 'obj') download(`${safe()}.obj`, toOBJ(m, built));
   if (kind === 'dxf') download(`${safe()}_детали.dxf`, toDXF(m, built), 'application/dxf');
   if (kind === 'json') download(`${safe()}.mebel.json`, JSON.stringify(m, null, 1), 'application/json');
+  if (kind === 'b3d') exportBasis();
   if (kind === 'png') fetch(view.snapshot()).then((r) => r.blob()).then((b) => download(`${safe()}.png`, b));
 }
 
@@ -846,12 +848,14 @@ $('#menu').addEventListener('click', (e) => {
   if (w === 'start') openStart();
   if (w === 'cut') openCutList();
   if (w === 'spec') { setTab('asm'); $('#specs').scrollTop = 0; document.querySelectorAll('#specs details').forEach((d) => { d.open = true; }); }
-  if (['csv', 'obj', 'dxf', 'json', 'png'].includes(w)) exportAs(w);
+  if (['csv', 'obj', 'dxf', 'json', 'png', 'b3d'].includes(w)) exportAs(w);
   b.closest('details')?.removeAttribute('open');
 });
 $('#file').addEventListener('change', async (e) => {
   const f = e.target.files[0];
   if (!f) return;
+  const head = new Uint8Array(await f.slice(0, 16).arrayBuffer());
+  if (isB3D(head)) { e.target.value = ''; return openBasis(f); }
   try {
     const data = JSON.parse(await f.text());
     if (!data.rules) throw new Error('не тот формат');
@@ -860,6 +864,43 @@ $('#file').addEventListener('change', async (e) => {
   } catch (err) { alertBox(`Не удалось открыть файл: ${err.message}`); }
   e.target.value = '';
 });
+// Файл Базиса: детали, материалы, кромки и фурнитура → изделие «С нуля»
+async function openBasis(f) {
+  try {
+    const r = b3dToParts(readB3D(new Uint8Array(await f.arrayBuffer())));
+    if (!r.parts.length) throw new Error('в модели нет панелей');
+    r.colors = materialColors(r.parts);
+    closeStart(); commit(() => { m = fromBasis(r); });
+    sel = []; view.reframe(m); setTab('asm');
+    const rp = r.report, arts = new Set(r.parts.map((p) => p.art).filter(Boolean)).size;
+    const hwN = Object.values(r.hardware).reduce((a, b) => a + b, 0);
+    openModal('Открыт файл Базиса', `<p><b>${esc(r.name)}</b>${r.app ? ` · Базис ${esc(r.app)}` : ''}</p>
+      <dl class="kv"><dt>Панелей</dt><dd>${rp.panels}</dd><dt>Позиций</dt><dd>${arts}</dd><dt>Дверей на петлях</dt><dd>${rp.doors}</dd><dt>Фурнитура</dt><dd>${hwN} шт., ${Object.keys(r.hardware).length} наименований</dd><dt>Материалы</dt><dd>${[...new Set(r.parts.map((p) => p.matName))].map(esc).join('<br>')}</dd></dl>
+      ${rp.shaped ? `<p class="hint">Фигурных деталей (вырезы, скругления): ${rp.shaped}. Здесь они показаны прямоугольником по габариту, в раскрое — с габаритными размерами.</p>` : ''}
+      ${rp.rotated ? `<p class="hint">Деталей под углом: ${rp.rotated} — показаны по габариту.</p>` : ''}
+      <p class="hint">Изделие открыто как «своё»: детали можно двигать во вкладке «С нуля», спецификация и раскрой — справа и в «Мастерской». Обратно в Базис — «Экспорт → Базис-Мебельщик».</p>
+      <div class="row2"><button data-act="close" class="pri">Готово</button></div>`);
+  } catch (err) { alertBox(`Не удалось открыть файл Базиса: ${err.message}`); }
+}
+// снимок 3D 256×256 для картинки в файле Базиса
+async function thumbPng() {
+  try {
+    const img = new Image();
+    img.src = view.snapshot();
+    await img.decode();
+    const c = document.createElement('canvas'); c.width = c.height = 256;
+    const g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, 256, 256);
+    const k = Math.min(256 / img.width, 256 / img.height);
+    g.drawImage(img, (256 - img.width * k) / 2, (256 - img.height * k) / 2, img.width * k, img.height * k);
+    const b = await new Promise((res) => c.toBlob(res, 'image/png'));
+    return new Uint8Array(await b.arrayBuffer());
+  } catch (e) { return undefined; }
+}
+async function exportBasis() {
+  const bytes = modelToB3D(m, built, { thumbnail: await thumbPng(), cutRows: cutList(built.parts) });
+  download(`${safe()}.b3d`, new Blob([bytes], { type: 'application/octet-stream' }));
+}
+
 function alertBox(msg) { openModal('Сообщение', `<p>${esc(msg)}</p><div class="row2"><button data-act="close" class="pri">OK</button></div>`); }
 
 $('#name').addEventListener('change', (e) => commit((m) => { m.name = e.target.value.trim() || 'Без названия'; }));

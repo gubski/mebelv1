@@ -376,13 +376,19 @@ function buildFree(m) {
     if (door) {
       const n = hingesFor(fp.box[4]);
       Object.assign(o, { hinge: fp.hinge || 'l', mech: 'hinge', hinges: n, handleDir: 'v', sec: -1 });
-      hw('Петля накладная', n);
-      handleHw(m, hw);
+      if (!m.basisHw) { hw('Петля накладная', n); handleHw(m, hw); }
     }
+    // из Базиса: настоящий материал, номер позиции и кромки — уходят обратно при экспорте
+    if (fp.matName) o.matName = fp.matName;
+    if (fp.art) o.art = fp.art;
+    if (fp.edgeMat) o.edgeMat = fp.edgeMat;
+    if (fp.shaped) o.shaped = true;
     part(o);
+    if (fp.matName) c.parts[c.parts.length - 1].decorName = fp.matName;
   }
   // крепёж: стыки корпусных деталей — конфирматы, задняя стенка — гвозди/саморезы
   let conf = 0, nails = 0;
+  const auto = !m.basisHw; // у импортированных из Базиса фурнитура уже посчитана в файле
   for (let i = 0; i < fs.length; i++) for (let j = i + 1; j < fs.length; j++) {
     const a = fs[i], b = fs[j];
     if (a.role === 'door' || b.role === 'door') continue;
@@ -391,8 +397,8 @@ function buildFree(m) {
     if (a.mat === 'back' || b.mat === 'back') nails += Math.max(2, Math.ceil(len / 150));
     else conf += len > 600 ? 3 : 2;
   }
-  if (conf) hw('Конфирмат (по стыкам)', conf);
-  if (nails) hw('Саморез для задней стенки', nails);
+  if (conf && auto) hw('Конфирмат (по стыкам)', conf);
+  if (nails && auto) hw('Саморез для задней стенки', nails);
   for (const h of m.hwFree || []) if (h.name && h.n > 0) hw(h.name, +h.n);
   return finish(m, c);
 }
