@@ -1,11 +1,31 @@
 import { cutList } from './rules.js';
+import { zipSync } from 'fflate';
 
 export const MAT_NAMES = { body: 'ЛДСП корпус', front: 'ЛДСП фасад', box: 'ЛДСП ящики', back: 'ХДФ' };
 const fmt = (v) => String(Math.round(v * 10) / 10).replace('.', ',');
 const edgeText = (e) => e.map((v) => (v ? String(v).replace('.', ',') : '-')).join(' / ');
 
-export function download(name, data, type = 'text/plain') {
+// Внутри окна Claude прямое скачивание запрещено: там файлы сохраняются через claude.use('downloads').
+// Форматы, которых нет в списке разрешённых (.b3d, .obj, .dxf), кладём в zip.
+const OK_EXT = /\.(gif|png|jpe?g|webp|txt|json|md|csv|html|svg|pdf|xlsx|zip|stl)$/i;
+let DL = null;
+try { window.claude?.use?.('downloads').then((d) => { DL = d; }, () => {}); } catch { /* обычный браузер */ }
+export let onDownloadError = (msg) => alert(msg);
+export function setDownloadError(fn) { onDownloadError = fn; }
+
+export async function download(name, data, type = 'text/plain') {
   const blob = data instanceof Blob ? data : new Blob([data], { type });
+  if (DL) {
+    let filename = name, out = blob;
+    if (!OK_EXT.test(name)) {
+      out = new Blob([zipSync({ [name]: new Uint8Array(await blob.arrayBuffer()) })]);
+      filename = name.replace(/\.[^.]+$/, '') + '.zip';
+    }
+    try { await DL.save({ filename, data: out }); } catch (e) {
+      if (e?.code !== 'declined') onDownloadError(`Не удалось сохранить файл: ${e?.message || e?.code || e}`);
+    }
+    return;
+  }
   const a = document.createElement('a');
   a.href = URL.createObjectURL(blob);
   a.download = name;

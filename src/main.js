@@ -3,7 +3,7 @@ import { solve, setSectionWidth, setCompHeight } from './layout.js';
 import { build, cutList, sameParts, decorInfo, slideCount } from './rules.js';
 import { createView } from './view3d.js';
 import { createPartView, EDGE_COLORS } from './partview.js';
-import { download, toCSV, toOBJ, toDXF, MAT_NAMES } from './export.js';
+import { download, setDownloadError, toCSV, toOBJ, toDXF, MAT_NAMES } from './export.js';
 import { createSketchUI } from './sketchui.js';
 import { check } from './checks.js';
 import { swatchUrl } from './textures.js';
@@ -901,6 +901,7 @@ async function exportBasis() {
   download(`${safe()}.b3d`, new Blob([bytes], { type: 'application/octet-stream' }));
 }
 
+setDownloadError((msg) => alertBox(msg));
 function alertBox(msg) { openModal('Сообщение', `<p>${esc(msg)}</p><div class="row2"><button data-act="close" class="pri">OK</button></div>`); }
 
 $('#name').addEventListener('change', (e) => commit((m) => { m.name = e.target.value.trim() || 'Без названия'; }));
