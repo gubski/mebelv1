@@ -4,6 +4,7 @@
 
 import { PRODUCTS, ACCESSORIES, INNER_SLOT, newId } from './model.js';
 import { baseH, topH } from './layout.js';
+import { slideCount } from './rules.js';
 
 // Обычные размеры изделий, мм: [мин, макс]. Вне их — предупреждение, а не запрет.
 export const LIMITS = {
@@ -87,6 +88,8 @@ function checkCabinet(m, add, keysOf, partList) {
       { label: `Ширина ${R(minW)} мм`, apply: (m) => { m.W = R(minW); } }] });
   }
 
+  checkDoors(m, add, keysOf, partList);
+
   m.sections.forEach((s, si) => {
     const S = `Секция ${si + 1}`, sk = `s${si}-`;
     const inSec = (p) => p.key.startsWith(sk);
@@ -107,7 +110,7 @@ function checkCabinet(m, add, keysOf, partList) {
     }
 
     // Двери: створки по ширине и высоте.
-    const hasDoor = s.comps.some((c) => c.front === 'door');
+    const hasDoor = r.doors !== 'slide' && s.comps.some((c) => c.front === 'door');
     if (hasDoor) {
       const leaf = (s.w + t - r.gap * s.leaves) / s.leaves;
       const doors = keysOf((p) => inSec(p) && p.name === 'Дверь');
@@ -145,6 +148,35 @@ function checkCabinet(m, add, keysOf, partList) {
       if (c.fill !== 'drawers') checkInterior(m, s, si, c, ci, C, ck, add);
     });
   });
+}
+
+// Двери: купе, подъёмные и откидные механизмы, сторона петель.
+function checkDoors(m, add, keysOf, parts) {
+  const r = m.rules;
+  if (r.doors === 'slide') {
+    const drw = [];
+    m.sections.forEach((s, si) => s.comps.forEach((c, ci) => { if (c.front === 'drawer') drw.push([si, ci]); }));
+    if (drw.length) add({ id: 'slide-drawers', level: 'error', text: `Купе: фасады ящиков (${drw.length}) упрутся в раздвижные двери.`, why: 'Двери купе едут прямо перед корпусом — ящики с наружным фасадом не выдвинуть.', keys: keysOf((p) => p.name === 'Фасад ящика'),
+      fixes: [{ label: 'Сделать ящики внутренними', apply: (m) => drw.forEach(([si, ci]) => { const c = m.sections[si].comps[ci]; c.inner = Math.max(1, Math.min(c.drawers || 1, Math.floor((c.h - 20) / 160))); c.fill = 'none'; c.front = 'door'; c.drawers = 0; m.sections[si].preset = 'custom'; }) },
+        { label: 'Вернуть распашные двери', apply: (m) => { m.rules.doors = 'hinged'; } }] });
+    const n = slideCount(m), w = (m.W + r.slideOverlap * (n - 1)) / n;
+    if (w > 1100) add({ id: 'slide-wide', text: `Купе: дверь ${R(w)} мм — шире 1100 мм.`, why: 'Широкая дверь купе тяжёлая и плохо катится.', keys: keysOf((p) => p.name === 'Дверь-купе'), fixes: [{ label: `${n + 1} двери`, apply: (m) => { m.rules.slideN = n + 1; } }] });
+    if (w < 450) add({ id: 'slide-narrow', text: `Купе: дверь всего ${R(w)} мм шириной.`, why: 'Узкие двери купе почти не открывают проход.', keys: keysOf((p) => p.name === 'Дверь-купе'), fixes: [{ label: `${Math.max(2, n - 1)} двери`, apply: (m) => { m.rules.slideN = Math.max(2, n - 1); } }] });
+    return;
+  }
+  for (const p of parts.filter((x) => x.name === 'Дверь')) {
+    const S = `Секция ${p.sec + 1}`;
+    const reset = (f) => (m) => { m.doorCfg ||= {}; const c = { ...(m.doorCfg[p.key] || {}) }; delete c[f]; m.doorCfg[p.key] = c; };
+    if (p.mech === 'lift' && p.L > 900) add({ id: `lift-tall-${p.key}`, level: 'error', text: `${S}: подъёмная дверь ${R(p.L)} мм высотой.`, why: 'Подъёмные механизмы держат фасады до 900 мм высотой.', keys: [p.key], fixes: [{ label: 'Сделать распашной', apply: reset('mech') }] });
+    if (p.mech === 'flap' && p.L > 800) add({ id: `flap-tall-${p.key}`, text: `${S}: откидная дверь ${R(p.L)} мм высотой.`, why: 'Откидной фасад выше 800 мм выступает далеко вперёд и тяжёл для механизма.', keys: [p.key], fixes: [{ label: 'Сделать распашной', apply: reset('mech') }] });
+    // петли посреди секции не к чему крепить: у створки рядом с другой створкой
+    const sec = m.sections[p.sec], leaves = sec?.leaves || 1;
+    if ((p.mech || 'hinge') === 'hinge' && leaves > 1 && m.doorCfg?.[p.key]?.hinge) {
+      const q = +p.key.split('-').pop();
+      const bad = (p.hinge === 'l' && q > 0) || (p.hinge === 'r' && q < leaves - 1);
+      if (bad) add({ id: `hinge-mid-${p.key}`, level: 'error', text: `${S}: петли створки ${q + 1} посреди секции.`, why: 'Там нет стенки, к которой крепятся петли, — только соседняя створка.', keys: [p.key], fixes: [{ label: 'Петли на другую сторону', apply: reset('hinge') }, { label: 'Одна створка', apply: (m) => { m.sections[p.sec].leaves = 1; } }] });
+    }
+  }
 }
 
 // Наполнение от дизайнера: внутренние ящики, съёмные полки, аксессуары.

@@ -1,6 +1,6 @@
-import { exampleWardrobe, newProduct, migrate, compartment, newId, presetSection, TEXTURES, splitFinish, joinFinish, DECORS, FILLS, FRONTS, BASES, TOPS, PRODUCTS, SECTION_PRESETS, DEFAULT_RULES, DEFAULT_TABLE } from './model.js';
+import { exampleWardrobe, newProduct, migrate, compartment, newId, presetSection, TEXTURES, splitFinish, joinFinish, DOOR_SYSTEMS, DOOR_MECH, HANDLE_DIRS, DECORS, FILLS, FRONTS, BASES, TOPS, PRODUCTS, SECTION_PRESETS, DEFAULT_RULES, DEFAULT_TABLE } from './model.js';
 import { solve, setSectionWidth, setCompHeight } from './layout.js';
-import { build, cutList, sameParts, decorInfo } from './rules.js';
+import { build, cutList, sameParts, decorInfo, slideCount } from './rules.js';
 import { createView } from './view3d.js';
 import { createPartView, EDGE_COLORS } from './partview.js';
 import { download, toCSV, toOBJ, toDXF, MAT_NAMES } from './export.js';
@@ -18,7 +18,7 @@ const mm = (v) => String(v).replace('.', ',');
 const KEY = 'mebel3d.project';
 const UIKEY = 'mebel3d.ui';
 
-let m, built, layoutWarnings = [], picked = null, issues = [], knownErr = null;
+let m, built, layoutWarnings = [], sel = [], issues = [], knownErr = null; // sel — ключи выделенных деталей
 let tab = 'asm', paint = { on: false, color: 'sonoma', scope: 'one' }, partRow = 0;
 const undo = [], redo = [];
 const ui = (() => { try { return JSON.parse(localStorage.getItem(UIKEY)) || {}; } catch (e) { return {}; } })();
@@ -57,7 +57,15 @@ function step(from, to) {
   render();
 }
 
-const view = createView($('#view'), { onPick: (p) => onPick(p), onHolo: (on) => { if (on) { picked = null; renderSpecs(); } } });
+const view = createView($('#view'), {
+  onPick: (p, o) => onPick(p, o),
+  onHolo: (on) => { if (on) { sel = []; renderSpecs(); } },
+  // перетащили полку или перегородку в режиме «Двигать»: соседние размеры меняются, общий — нет
+  onMove: ({ kind, si, ci, d }) => commit((m) => {
+    if (kind === 'shelf') { const cs = m.sections[si].comps; cs[ci].h += d; cs[ci + 1].h -= d; cs[ci].fixed = true; m.sections[si].preset = 'custom'; }
+    else { m.sections[si - 1].w += d; m.sections[si].w -= d; m.sections[si - 1].fixed = true; }
+  }),
+});
 const pview = createPartView($('#pview'));
 const dz = createDesigner($('#design'), {
   get: () => ({ m, built }),
@@ -66,16 +74,19 @@ const dz = createDesigner($('#design'), {
 });
 const ws = createWorkshop($('#ws'), { get: () => ({ m, built }), commit: (fn) => commit(fn), goto3d: () => setTab('asm') });
 
-function onPick(p) {
+function onPick(p, o = {}) {
   if (paint.on && p) {
     const keys = paint.scope === 'one' ? [p.key] : paint.scope === 'same' ? sameParts(built.parts, p).map((x) => x.key) : built.parts.filter((x) => x.group === p.group).map((x) => x.key);
     commit((m) => { keys.forEach((k) => { m.paint[k] = paint.color; }); });
     view.select(null);
     return;
   }
-  picked = p;
-  renderSpecs();
+  if (!p) { if (!o.add) setSel([]); return; }
+  if (o.add) setSel(sel.includes(p.key) ? sel.filter((k) => k !== p.key) : [...sel, p.key]);
+  else setSel(sel.length === 1 && sel[0] === p.key ? [] : [p.key]);
 }
+const selParts = () => sel.map((k) => built.parts.find((p) => p.key === k)).filter(Boolean);
+function setSel(keys) { sel = keys; view.select(selParts().map((p) => p.id)); renderSpecs(); }
 
 // ---------- Левая панель ----------
 const opt = (obj, cur) => Object.entries(obj).map(([k, v]) => `<option value="${k}" ${k === cur ? 'selected' : ''}>${esc(typeof v === 'string' ? v : v.name)}</option>`).join('');
@@ -138,6 +149,8 @@ function renderPanel() {
       ${r.top === 'countertop' ? numIn('Толщина столешницы', 'topT', r.topT) : '<span></span>'}
     </div>
     <label class="tog"><input type="checkbox" data-act="back" ${r.back ? 'checked' : ''}> Задняя стенка ХДФ</label>
+    <div class="dims two"><label>Двери<select data-act="rule-s" data-k="doors">${opt(DOOR_SYSTEMS, r.doors)}</select></label>
+      ${r.doors === 'slide' ? `<label>Дверей-купе (0 — сами)<input type="number" min="0" max="6" data-act="rule" data-k="slideN" value="${r.slideN}"></label>` : '<span></span>'}</div>
   </section>` : `
   <section class="blk">
     <h2>Конструкция стола</h2>
@@ -208,7 +221,8 @@ function renderPanelSimple() {
       <label>Верх<select data-act="rule-s" data-k="top">${opt(TOPS, r.top)}</select></label>
       ${r.top === 'countertop' ? numIn('Толщина столешницы', 'topT', r.topT) : '<span></span>'}
     </div>
-    <label class="tog"><input type="checkbox" data-act="back" ${r.back ? 'checked' : ''}> Задняя стенка ХДФ</label>`)}</section>` : '';
+    <label class="tog"><input type="checkbox" data-act="back" ${r.back ? 'checked' : ''}> Задняя стенка ХДФ</label>
+    <div class="dims two"><label>Двери<select data-act="rule-s" data-k="doors">${opt(DOOR_SYSTEMS, r.doors)}</select></label></div>`)}</section>` : '';
   $('#panel').innerHTML = dims + fill + color + constr
     + `<p class="hint pad more-hint">Покраска отдельных деталей, правила, фиксация размеров, вкладка «Детали» — в <button class="link" data-act="mode-full">полном режиме</button>.</p>`;
 }
@@ -350,7 +364,7 @@ document.addEventListener('click', (e) => {
   if (!el) return;
   const a = el.dataset.act;
   if (a === 'iss-fix') applyFix(+el.dataset.i, +el.dataset.f);
-  if (a === 'iss-show') { const x = issues[+el.dataset.i]; view.select(x.keys); picked = null; }
+  if (a === 'iss-show') { const x = issues[+el.dataset.i]; sel = []; view.select(x.keys); }
   if (a === 'iss-steps') openSteps(0);
   if (a === 'toast-close') hideToast();
   if (a === 'step-prev') openSteps(stepAt - 1);
@@ -375,7 +389,7 @@ function renderSpecs() {
     </dl>
   </section>
   ${issuesHtml()}
-  ${picked ? `<section class="blk pick"><h3>Выбрано: ${esc(picked.name)}</h3><p>${n1(picked.L)} × ${n1(picked.Wd)} × ${picked.T} мм · ${MAT_NAMES[picked.mat]} · ${esc(picked.decorName)}<br>Кромка: ${picked.edges.map((e) => (e ? mm(e) : '–')).join(' / ')}</p>${simple() ? '' : `<button data-act="show-part" data-k="${esc(picked.key)}">Открыть во вкладке «Детали»</button>`}</section>` : '<p class="hint pad">Нажмите на деталь в 3D, чтобы увидеть её размеры.</p>'}
+  ${selHtml()}
   <details class="blk"><summary>Материалы</summary>
     <dl class="kv">${Object.entries(s.area).map(([k, v]) => `<dt>${MAT_NAMES[k]}</dt><dd>${n1(v)} м²</dd>`).join('')}</dl>
   </details>
@@ -386,6 +400,51 @@ function renderSpecs() {
     <div class="tw"><table><thead><tr><th>Деталь</th><th>Д</th><th>Ш</th><th>Т</th><th>Шт</th></tr></thead>
     <tbody>${cl.map((r, i) => `<tr ${simple() ? '' : `class="lnk" data-act="row-part" data-i="${i}"`}><td>${esc(r.name)}</td><td>${n1(r.L)}</td><td>${n1(r.Wd)}</td><td>${r.T}</td><td>${r.qty}</td></tr>`).join('')}</tbody></table></div>
   </details>`;
+}
+
+// Выделение: одна деталь — размеры; несколько (Cmd/Ctrl + щелчок) — сводка, покраска и настройки дверей.
+function selHtml() {
+  const ps = selParts();
+  const tip = '<p class="hint">Cmd (Mac) или Ctrl (Windows) + щелчок — выбрать несколько деталей. Esc — снять выделение.</p>';
+  if (!ps.length) return `<p class="hint pad">Нажмите на деталь в 3D, чтобы увидеть её размеры.<br>Cmd / Ctrl + щелчок — несколько деталей.</p>`;
+  const one = ps.length === 1 ? ps[0] : null;
+  const counts = {};
+  ps.forEach((p) => { counts[p.name] = (counts[p.name] || 0) + 1; });
+  const area = ps.reduce((a, p) => a + (p.L * p.Wd) / 1e6, 0);
+  const head = one
+    ? `<h3>Выбрано: ${esc(one.name)}</h3><p>${n1(one.L)} × ${n1(one.Wd)} × ${one.T} мм · ${MAT_NAMES[one.mat]} · ${esc(one.decorName)}<br>Кромка: ${one.edges.map((e) => (e ? mm(e) : '–')).join(' / ')}</p>${simple() ? '' : `<button data-act="show-part" data-k="${esc(one.key)}">Открыть во вкладке «Детали»</button>`}`
+    : `<h3>Выбрано деталей: ${ps.length}</h3><p>${Object.entries(counts).map(([k, v]) => `${esc(k)} × ${v}`).join(', ')}<br>Площадь: ${n1(area)} м²</p>`;
+  const paintRow = `<div class="sel-paint"><span class="hint">Покрасить ${one ? 'деталь' : 'выбранные'}:</span><div class="pal">${Object.entries(DECORS).map(([k, d]) => `<button class="swb" data-act="sel-paint" data-c="${k}" title="${esc(d.name)}" aria-label="${esc(d.name)}" style="background:${d.color}"></button>`).join('')}</div></div>`;
+  return `<section class="blk pick">${head}${doorHtml(ps)}${paintRow}
+    <div class="row2"><button data-act="sel-clear">Снять выделение</button></div>${one ? tip : ''}</section>`;
+}
+const segBtns = (act, f, obj, cur) => `<div class="seg">${Object.entries(obj).map(([k, v]) => `<button data-act="${act}" data-f="${f}" data-v="${k}" aria-pressed="${k === cur}">${esc(v)}</button>`).join('')}</div>`;
+const same = (arr) => (arr.length && arr.every((x) => x === arr[0]) ? arr[0] : null);
+function doorHtml(ps) {
+  const doors = ps.filter((p) => p.name === 'Дверь'), fronts = ps.filter((p) => p.name === 'Фасад ящика'), slides = ps.filter((p) => p.name === 'Дверь-купе');
+  let h = '';
+  if (doors.length) {
+    const many = doors.length > 1 ? ` (${doors.length})` : '';
+    const secs = [...new Set(doors.map((d) => d.sec))];
+    const canSplit = doors.some((d) => d.comps && d.comps[1] > d.comps[0]);
+    const canUp = doors.some((d) => { const cs = m.sections[d.sec].comps; return cs[d.comps[1] + 1]?.front === 'door'; });
+    const canDown = doors.some((d) => { const cs = m.sections[d.sec].comps; return d.comps[0] > 0 && cs[d.comps[0] - 1]?.front === 'door'; });
+    h += `<div class="door-cfg"><h4>Дверь${many}</h4>
+      <label class="lbl">Петли — с какой стороны</label>${segBtns('door-cfg', 'hinge', { l: 'Слева', r: 'Справа' }, same(doors.map((d) => d.hinge)))}
+      <label class="lbl">Как открывается</label>${segBtns('door-cfg', 'mech', DOOR_MECH, same(doors.map((d) => d.mech || 'hinge')))}
+      <label class="lbl">Ручка</label>${segBtns('door-cfg', 'handle', HANDLE_DIRS, same(doors.map((d) => d.handleDir || 'auto')))}
+      <label class="lbl">Створок в секции${secs.length > 1 ? 'ях' : ''}</label>${segBtns('sel-leaves', 'leaves', { 1: 'Одна большая', 2: 'Две (двойная)', 3: 'Три' }, String(same(secs.map((si) => m.sections[si].leaves))))}
+      <label class="lbl">Двери друг над другом</label>
+      <div class="row2"><button data-act="door-split" ${canSplit ? '' : 'disabled'} title="Отдельная дверь на каждый отсек">Разделить по полкам</button>
+        <button data-act="door-merge-up" ${canUp ? '' : 'disabled'}>Объединить с верхней</button>
+        <button data-act="door-merge-down" ${canDown ? '' : 'disabled'}>Объединить с нижней</button></div>
+      <div class="row2"><button data-act="door-open">Открыть / закрыть</button><button data-act="to-slide">Сделать купе</button></div></div>`;
+  }
+  if (fronts.length && !doors.length) h += `<div class="door-cfg"><h4>Фасад ящика${fronts.length > 1 ? ` (${fronts.length})` : ''}</h4><label class="lbl">Ручка</label>${segBtns('door-cfg', 'handle', HANDLE_DIRS, same(fronts.map((d) => d.handleDir || 'auto')))}</div>`;
+  if (slides.length) h += `<div class="door-cfg"><h4>Купе</h4><label class="lbl">Сколько дверей</label>${segBtns('slide-n', 'n', { 0: 'Сами', 2: '2', 3: '3', 4: '4' }, String(m.rules.slideN || 0))}
+      <p class="hint">Сейчас дверей: ${slideCount(m)}. Двойной щелчок по двери — откатить её.</p>
+      <div class="row2"><button data-act="to-hinged">Сделать распашными</button></div></div>`;
+  return h;
 }
 
 // ---------- Вкладка «Детали» ----------
@@ -479,11 +538,14 @@ function renderPaintBar() {
 
 function render() {
   issues = check(m, built, layoutWarnings);
+  sel = sel.filter((k) => built.parts.some((p) => p.key === k));
   renderIssueBadge();
   renderPanel();
   renderSpecs();
   renderPaintBar();
   view.update(m, built);
+  sel = sel.filter((k) => built.parts.some((p) => p.key === k));
+  view.select(selParts().map((p) => p.id));
   if (tab === 'parts') renderParts();
   if (tab === 'ws') ws.render();
   if (tab === 'design') dz.render();
@@ -585,6 +647,31 @@ document.addEventListener('click', (e) => {
   if (a === 'zoom-fit') view.reframe(m);
   if (a === 'decor-b') commit((m) => { m.decor[el.dataset.k] = el.dataset.c; });
   if (a === 'mode-full') setMode('full');
+  // выделение и двери
+  const sd = () => selParts().filter((p) => p.name === 'Дверь');
+  if (a === 'sel-clear') setSel([]);
+  if (a === 'sel-paint') { const keys = [...sel]; commit((m) => { keys.forEach((k) => { m.paint[k] = el.dataset.c; }); }); }
+  if (a === 'door-cfg') {
+    const ps = selParts().filter((p) => p.name === 'Дверь' || (el.dataset.f === 'handle' && p.name === 'Фасад ящика'));
+    const f = { hinge: 'hinge', mech: 'mech', handle: 'handle' }[el.dataset.f], v = el.dataset.v;
+    commit((m) => { m.doorCfg ||= {}; ps.forEach((p) => { const c = { ...(m.doorCfg[p.key] || {}) }; if (v === 'auto' || (f === 'mech' && v === 'hinge')) delete c[f]; else c[f] = v; m.doorCfg[p.key] = c; }); });
+  }
+  if (a === 'sel-leaves') { const secs = new Set(sd().map((d) => d.sec)); commit((m) => { secs.forEach((si) => { m.sections[si].leaves = +el.dataset.v; }); }); }
+  if (a === 'door-split' || a === 'door-merge-up' || a === 'door-merge-down') {
+    const ds = sd();
+    commit((m) => ds.forEach((d) => {
+      const cs = m.sections[d.sec].comps, [i, j] = d.comps;
+      if (a === 'door-split') for (let c = i + 1; c <= j; c++) cs[c].split = true;
+      if (a === 'door-merge-up' && cs[j + 1]?.front === 'door') cs[j + 1].split = false;
+      if (a === 'door-merge-down' && i > 0 && cs[i - 1]?.front === 'door') cs[i].split = false;
+      m.sections[d.sec].preset = 'custom';
+    }));
+  }
+  if (a === 'door-open') view.toggleDoors(sd().map((d) => d.key));
+  if (a === 'to-slide') commit((m) => { m.rules.doors = 'slide'; });
+  if (a === 'to-hinged') commit((m) => { m.rules.doors = 'hinged'; });
+  if (a === 'slide-n') commit((m) => { m.rules.slideN = +el.dataset.v; });
+  if (a === 'view-preset') view.viewPreset(el.dataset.v);
   if (a === 'add-sec-b') commit((m) => {
     const s = JSON.parse(JSON.stringify(m.sections.at(-1)));
     s.id = newId('s'); s.comps.forEach((c) => { c.id = newId('c'); }); s.fixed = false;
@@ -595,7 +682,16 @@ document.addEventListener('click', (e) => {
 
 $('#doorsbtn').onclick = () => view.setOpen(!view.isOpen());
 view.onOpenChange((on) => { const b = $('#doorsbtn'); b.setAttribute('aria-pressed', on); b.textContent = on ? 'Закрыть двери' : 'Открыть двери'; });
-$('#paintbtn').onclick = () => { paint.on = !paint.on; if (paint.on) { picked = null; view.select(null); renderSpecs(); } renderPaintBar(); };
+$('#paintbtn').onclick = () => { paint.on = !paint.on; if (paint.on) setSel([]); renderPaintBar(); };
+$('#movebtn').onclick = (e) => {
+  const on = e.currentTarget.getAttribute('aria-pressed') !== 'true';
+  e.currentTarget.setAttribute('aria-pressed', on);
+  view.setMove(on);
+  // фасады на время перемещения — прозрачные, чтобы было видно полки
+  const fv = $('[data-act="fronts-view"]').value;
+  view.setFronts(on && fv === 'solid' ? 'ghost' : fv);
+  view.update(m, built);
+};
 document.querySelectorAll('[data-tab]').forEach((b) => { b.onclick = () => setTab(b.dataset.tab); });
 $('#zoomr').addEventListener('input', (e) => view.setZoom(2 ** +e.target.value));
 view.onZoom((z) => {
@@ -726,6 +822,7 @@ $('#redo').onclick = () => step(redo, undo);
 document.addEventListener('keydown', (e) => {
   if (e.key === 'Escape' && !modal.hidden) closeModal();
   if (e.key === 'Escape' && !$('#start').hidden) closeStart();
+  if (e.key === 'Escape' && modal.hidden && sel.length && !view.isHolo()) setSel([]);
   if (!(e.ctrlKey || e.metaKey) || ['INPUT', 'SELECT'].includes(document.activeElement?.tagName)) return;
   if (e.key.toLowerCase() === 'z') { e.preventDefault(); e.shiftKey ? step(redo, undo) : step(undo, redo); }
   if (e.key.toLowerCase() === 'y') { e.preventDefault(); step(redo, undo); }

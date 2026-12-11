@@ -37,6 +37,13 @@ export function drillMap(m, built) {
   for (const dp of parts.filter((p) => p.name === 'Дверь')) {
     const [dx, dy, , dw, dh] = dp.box;
     const n = dp.hinges || 2;
+    if (dp.mech === 'lift' || dp.mech === 'flap') {
+      // подъёмная — петли по верхнему краю, откидная — по нижнему; ответные планки ставит механизм
+      const xs = Array.from({ length: n }, (_, i) => 100 + ((dw - 200) * i) / Math.max(1, n - 1));
+      for (const xx of xs) add(dp, { x: dp.mech === 'lift' ? dh - 22.5 : 22.5, y: xx, d: 35, depth: 12, face: 'B', side: 'внутренняя сторона', note: 'чашка петли' });
+      handleHoles(m, dp, add, 'door');
+      continue;
+    }
     const ys = Array.from({ length: n }, (_, i) => (n === 1 ? dh / 2 : 100 + ((dh - 200) * i) / (n - 1)));
     const edgeX = dp.hinge === 'r' ? dx + dw : dx;
     for (const yy of ys) add(dp, { x: yy, y: dp.hinge === 'r' ? dw - 22.5 : 22.5, d: 35, depth: 12, face: 'B', side: 'внутренняя сторона', note: 'чашка петли' });
@@ -82,23 +89,33 @@ function handleX(m, p) {
   return p.L / 2;
 }
 
-// Ручка: у двери — вертикально у края против петель, у ящика — горизонтально по центру.
-function handleHoles(m, p, add, kind) {
+// Где ручка и как повёрнута, в системе детали (x — вдоль L, y — вдоль Wd).
+// vertical — вертикально в мире. У двери L — высота, у фасада ящика L — ширина.
+// Распашная дверь: у края против петель; подъёмная — внизу по центру; откидная — вверху по центру.
+function handleGeom(m, p) {
   const h = HANDLES[m.style?.handle] || HANDLES.any;
-  if (!h.holes.length) return;
-  if (kind === 'door') {
-    const y = p.hinge === 'r' ? 40 : p.Wd - 40, x0 = handleX(m, p);
-    for (const o of h.holes) add(p, { x: x0 + o, y, d: 5, depth: 'сквозное', face: 'A', side: 'лицо, насквозь', note: h.name.toLowerCase() });
-  } else {
-    for (const o of h.holes) add(p, { x: p.L / 2 + o, y: p.Wd / 2, d: 5, depth: 'сквозное', face: 'A', side: 'лицо, насквозь', note: h.name.toLowerCase() });
+  if (p.name === 'Дверь') {
+    const mech = p.mech || 'hinge';
+    const vertical = p.handleDir === 'v' ? true : p.handleDir === 'h' ? false : mech === 'hinge';
+    if (mech === 'lift') return { x: 60, y: p.Wd / 2, vertical, h };
+    if (mech === 'flap') return { x: p.L - 60, y: p.Wd / 2, vertical, h };
+    const half = vertical ? 0 : Math.min((h.len || 0) / 2, p.Wd / 3);
+    return { x: handleX(m, p), y: p.hinge === 'r' ? 40 + half : p.Wd - 40 - half, vertical, h };
   }
+  if (p.name === 'Фасад ящика') return { x: p.L / 2, y: p.Wd / 2, vertical: p.handleDir === 'v', h };
+  return null;
+}
+// Дырки ручки: вдоль вертикали мира. У двери это ось x детали, у ящика — ось y.
+function handleHoles(m, p, add) {
+  const g = handleGeom(m, p);
+  if (!g || !g.h.holes.length) return;
+  const alongX = (p.name === 'Дверь') === g.vertical;
+  for (const o of g.h.holes) add(p, { x: g.x + (alongX ? o : 0), y: g.y + (alongX ? 0 : o), d: 5, depth: 'сквозное', face: 'A', side: 'лицо, насквозь', note: g.h.name.toLowerCase() });
 }
 
-// Где на детали стоит ручка (для 3D): центр в системе детали и ориентация.
+// Где на детали стоит ручка (для 3D): центр в системе детали и ориентация в мире.
 export function handlePlace(m, p) {
-  const h = HANDLES[m.style?.handle] || HANDLES.any;
-  if (!h.len) return null;
-  if (p.name === 'Дверь') return { x: handleX(m, p), y: p.hinge === 'r' ? 40 : p.Wd - 40, vertical: true, len: h.len, kind: m.style.handle };
-  if (p.name === 'Фасад ящика') return { x: p.L / 2, y: p.Wd / 2, vertical: false, len: h.len, kind: m.style.handle };
-  return null;
+  const g = handleGeom(m, p);
+  if (!g || !g.h.len) return null;
+  return { x: g.x, y: g.y, vertical: g.vertical, len: g.h.len, kind: m.style.handle };
 }

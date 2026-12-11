@@ -55,6 +55,11 @@ export const ACCESSORIES = {
 };
 export const INNER_SLOT = 160; // шаг внутренних ящиков: фасад 150 + зазор 10
 
+// Двери: система (распашные или купе) на всё изделие и механизм для каждой двери.
+export const DOOR_SYSTEMS = { hinged: 'Распашные', slide: 'Купе' };
+export const DOOR_MECH = { hinge: 'Распашная', lift: 'Подъёмная вверх', flap: 'Откидная вниз' };
+export const HANDLE_DIRS = { auto: 'Как обычно', v: 'Вертикально', h: 'Горизонтально' };
+
 export const FILLS = { none: 'Пусто', rail: 'Штанга', drawers: 'Ящики' };
 export const FRONTS = { door: 'Дверь', drawer: 'Фасады ящиков', open: 'Открыто' };
 export const BASES = { plinth: 'Цоколь', legs: 'Опоры', none: 'Без основания (навесной)' };
@@ -98,6 +103,7 @@ export const DEFAULT_RULES = {
   top: 'panel', topT: 38, topOverFront: 20, topOverSide: 0,
   back: 1,
   gap: 3, shelfSetback: 20, runnerGap: 13,
+  doors: 'hinged', slideN: 0, slideOverlap: 30,
   edgeVisible: 2, edgeHidden: 0.4,
   sheetL: 2800, sheetW: 2070,
 };
@@ -121,7 +127,7 @@ export function newProduct(kind, over = {}) {
   const base = {
     version: 2, kind, type: P.type, name: over.name || P.name,
     W: +over.W || P.W, H: +over.H || P.H, D: +over.D || P.D,
-    linked: true, paint: {}, style: { ...STYLE_DEFAULT },
+    linked: true, paint: {}, doorCfg: {}, style: { ...STYLE_DEFAULT },
     decor: { body: over.body || 'white', front: over.front || 'white' },
   };
   if (P.type === 'table') return { ...base, rules: { ...DEFAULT_TABLE }, sections: [] };
@@ -146,7 +152,7 @@ export function exampleWardrobe() {
     version: 2, kind: 'wardrobe', type: 'cabinet',
     name: 'Шкаф 30605977',
     W: 1800, H: 2694, D: 570,
-    linked: true, paint: {}, style: { ...STYLE_DEFAULT },
+    linked: true, paint: {}, doorCfg: {}, style: { ...STYLE_DEFAULT },
     rules: { ...DEFAULT_RULES },
     decor: { body: 'white', front: 'white' },
     sections: [sec(), sec()],
@@ -163,6 +169,7 @@ export function migrate(m) {
   m.rules = { ...(m.type === 'table' ? DEFAULT_TABLE : DEFAULT_RULES), ...(m.rules || {}) };
   m.sections ||= [];
   m.style = { ...STYLE_DEFAULT, ...(m.style || {}) };
+  m.doorCfg ||= {};
   m.version = 2;
   return m;
 }

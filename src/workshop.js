@@ -122,7 +122,7 @@ export function createWorkshop(host, { get, commit, goto3d }) {
   // ---------- 5. Комната ----------
   function renderRoom(m, built) {
     const room = roomOf(m);
-    const doors = built.parts.filter((p) => p.name === 'Дверь');
+    const doors = built.parts.filter((p) => p.name === 'Дверь' && (p.mech || 'hinge') === 'hinge');
     const maxLeaf = Math.max(0, ...doors.map((d) => d.box[3]));
     const pull = Math.max(0, ...built.parts.filter((p) => p.name === 'Бок ящика').map((p) => p.L));
     const tilt = Math.sqrt(m.H ** 2 + m.D ** 2);
@@ -148,7 +148,7 @@ export function createWorkshop(host, { get, commit, goto3d }) {
   }
   function roomPlan(m, built, room) {
     const pad = 200, X = room.x;
-    const arcs = built.parts.filter((p) => p.name === 'Дверь').map((d) => {
+    const arcs = built.parts.filter((p) => p.name === 'Дверь' && (p.mech || 'hinge') === 'hinge').map((d) => {
       const [dx, , , dw] = d.box, hx = X + (d.hinge === 'r' ? dx + dw : dx), y0 = m.D + d.box[5], s = d.hinge === 'r' ? -1 : 1;
       return `<path d="M ${hx} ${y0} L ${hx + s * dw} ${y0} A ${dw} ${dw} 0 0 ${s > 0 ? 1 : 0} ${hx} ${y0 + dw} Z" class="swing"/><line x1="${hx}" y1="${y0}" x2="${hx}" y2="${y0 + dw}" class="leaf"/>`;
     }).join('');

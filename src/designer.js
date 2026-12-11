@@ -3,7 +3,7 @@
 // справа точные размеры, наполнение, съёмные полки, внутренние ящики и аксессуары.
 // Меняет только поля отсеков (h, fixed, fill, front, drawers, adj, inner, acc) и состав отсеков.
 
-import { ACCESSORIES, INNER_SLOT, FILLS, FRONTS, compartment } from './model.js';
+import { ACCESSORIES, INNER_SLOT, FILLS, FRONTS, DOOR_SYSTEMS, DOOR_MECH, compartment } from './model.js';
 import { baseH, setCompHeight, setSectionWidth } from './layout.js';
 
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -35,7 +35,7 @@ export function compRects(m) {
 }
 
 export function createDesigner(host, { get, commit, show3d }) {
-  const st = { si: 0, ci: 0, doors: true, grid: false };
+  const st = { si: 0, ci: 0, doors: true, grid: false, more: [] }; // more — ещё выбранные отсеки (Cmd/Ctrl + щелчок): ['si:ci']
   let drag = null;
 
   function render() {
@@ -46,9 +46,11 @@ export function createDesigner(host, { get, commit, show3d }) {
     }
     st.si = Math.min(st.si, m.sections.length - 1);
     st.ci = Math.min(st.ci, m.sections[st.si].comps.length - 1);
+    st.more = st.more.filter((k) => { const [a, b] = k.split(':').map(Number); return m.sections[a]?.comps[b] && !(a === st.si && b === st.ci); });
     host.innerHTML = `<div class="dz-main">
         <div class="dz-bar">
           <b>Интерьер</b><span class="hint">Щёлкните отсек · полку тяните за ◆ (шаг 32 мм, Alt — без шага)</span>
+          <span class="seg dz-sys">${Object.entries(DOOR_SYSTEMS).map(([k, v]) => `<button data-dza="sys" data-v="${k}" aria-pressed="${m.rules.doors === k}">${v}</button>`).join('')}</span>
           <label class="tog"><input type="checkbox" data-dzk="doors" ${st.doors ? 'checked' : ''}> Двери контуром</label>
           <label class="tog"><input type="checkbox" data-dzk="grid" ${st.grid ? 'checked' : ''}> Сетка 32 мм</label>
         </div>
@@ -71,7 +73,7 @@ export function createDesigner(host, { get, commit, show3d }) {
     }
     // отсеки (кликабельные)
     for (const r of rects) {
-      const on = r.si === st.si && r.ci === st.ci;
+      const on = (r.si === st.si && r.ci === st.ci) || st.more.includes(`${r.si}:${r.ci}`);
       s += `<rect x="${r.x0}" y="${Y(r.y1)}" width="${r.x1 - r.x0}" height="${r.y1 - r.y0}" class="dz-comp ${on ? 'on' : ''}" data-dzs="${r.si}" data-dzc="${r.ci}"><title>Секция ${r.si + 1}, отсек ${r.ci + 1}</title></rect>`;
     }
     // наполнение
@@ -95,7 +97,19 @@ export function createDesigner(host, { get, commit, show3d }) {
     if (st.doors) for (const p of built.parts.filter((q) => q.name === 'Дверь')) {
       const [x, y, , w, h] = p.box;
       const hx = p.hinge === 'r' ? x + w : x, fx = p.hinge === 'r' ? x : x + w;
-      s += rect(x, y, w, h, 'dz-door') + `<path d="M${fx} ${Y(y + h)} L${hx} ${Y(y + h / 2)} L${fx} ${Y(y)}" class="dz-swing"/>`;
+      // знак открывания: вершина «галочки» — на стороне петель (у подъёмной — сверху, у откидной — снизу)
+      const sw = p.mech === 'lift' ? `M${x} ${Y(y)} L${x + w / 2} ${Y(y + h)} L${x + w} ${Y(y)}` : p.mech === 'flap' ? `M${x} ${Y(y + h)} L${x + w / 2} ${Y(y)} L${x + w} ${Y(y + h)}` : `M${fx} ${Y(y + h)} L${hx} ${Y(y + h / 2)} L${fx} ${Y(y)}`;
+      s += rect(x, y, w, h, 'dz-door') + `<path d="${sw}" class="dz-swing"/>`;
+    }
+    if (st.doors) for (const p of built.parts.filter((q) => q.name === 'Дверь-купе')) {
+      const [x, y, , w, h] = p.box;
+      s += rect(x, y, w, h, 'dz-door') + `<text x="${x + w / 2}" y="${Y(y + h * 0.08)}" class="dz-acc-t" font-size="${u * 0.8}">купе ${p.slot + 1} ${p.track ? '(ближняя)' : '(дальняя)'}</text>`;
+    }
+    // ручки перегородок: тянуть влево-вправо
+    for (let si = 1; si < m.sections.length; si++) {
+      const r = rects.find((q) => q.si === si), px = r.x0 - m.rules.t / 2, cy = Y((r.y0 + Math.max(...rects.filter((q) => q.si === si).map((q) => q.y1))) / 2);
+      const gw = u * 1.1, gh = u * 2.6;
+      s += `<g class="dz-pgrip" data-dzp="${si}"><rect class="dz-pill" x="${px - gw / 2}" y="${cy - gh / 2}" width="${gw}" height="${gh}" rx="${gw / 2}"/><path d="M${px} ${cy - gw * 0.4} l${gw * 0.3} ${gw * 0.4} l${-gw * 0.3} ${gw * 0.4} l${-gw * 0.3} ${-gw * 0.4}z"/><title>Потяните перегородку</title></g>`;
     }
     // подписи размеров отсеков и ручки полок
     for (const r of rects) {
@@ -126,7 +140,8 @@ export function createDesigner(host, { get, commit, show3d }) {
     const stepper = (act, v, max, label) => `<div class="dz-step"><span>${label}</span><button data-dza="${act}" data-v="${v - 1}" ${v <= 0 ? 'disabled' : ''} aria-label="Меньше">−</button><b>${v}</b><button data-dza="${act}" data-v="${v + 1}" ${v >= max ? 'disabled' : ''} aria-label="Больше">+</button></div>`;
     const hwList = Object.entries(built.hardware).filter(([k]) => /Корзина|обуви|Брючница|Пантограф|Светодиодная|Блок питания|Зеркало|Полкодержатель|Проставка/.test(k));
     return `
-      <div class="dz-head"><h2>Секция ${st.si + 1} · отсек ${st.ci + 1}</h2>
+      <div class="dz-head"><h2>Секция ${st.si + 1} · отсек ${st.ci + 1}${st.more.length ? ` <small>+ ещё ${st.more.length}</small>` : ''}</h2>
+        ${st.more.length ? '<p class="hint">Изменения наполнения и фасада применяются ко всем выбранным отсекам.</p>' : '<p class="hint">Cmd (Mac) / Ctrl (Windows) + щелчок — выбрать несколько отсеков.</p>'}
         <p class="hint">Внутри: ${R(s.w)} × ${R(c.h)} × ${R(D)} мм</p></div>
       <div class="dz-blk">
         <div class="dims two">
@@ -139,6 +154,7 @@ export function createDesigner(host, { get, commit, show3d }) {
       <div class="dz-blk"><h3>Наполнение</h3>${seg('fill', FILLS, c.fill)}
         ${drawers ? stepper('drawers', c.drawers || 1, 8, 'Ящиков') : ''}
         <h3>Спереди</h3>${seg('front', FRONTS, c.front)}</div>
+      ${doorBlock(m, built, s, c)}
       ${drawers ? '<div class="dz-blk"><p class="hint">В отсеке с ящиками другое наполнение не ставится. Выберите «Пусто» или «Штанга», чтобы добавить полки и аксессуары.</p></div>' : `
       <div class="dz-blk"><h3>Полки и внутренние ящики</h3>
         ${stepper('adj', c.adj | 0, 8, 'Съёмные полки')}
@@ -156,21 +172,57 @@ export function createDesigner(host, { get, commit, show3d }) {
       ${hwList.length ? `<div class="dz-blk"><h3>Фурнитура наполнения (всё изделие)</h3><dl class="kv">${hwList.map(([k, v]) => `<dt>${esc(k)}</dt><dd>${v}</dd>`).join('')}</dl></div>` : ''}`;
   }
 
+  // Дверь этого отсека: отдельная или общая с нижней, створки, петли, механизм.
+  function doorBlock(m, built, s, c) {
+    if (c.front !== 'door') return '';
+    if (m.rules.doors === 'slide') return '<div class="dz-blk"><h3>Дверь</h3><p class="hint">Двери купе — на всё изделие. Настройки — щелчок по двери в 3D или переключатель «Распашные» вверху.</p></div>';
+    const doors = built.parts.filter((p) => p.name === 'Дверь' && p.sec === st.si && p.comps[0] <= st.ci && st.ci <= p.comps[1]);
+    if (!doors.length) return '';
+    const [i, j] = doors[0].comps;
+    const below = st.ci > 0 && s.comps[st.ci - 1].front === 'door';
+    const sg = (act, obj, cur, extra = '') => `<div class="seg">${Object.entries(obj).map(([k, v]) => `<button data-dza="${act}" data-v="${k}" ${extra} aria-pressed="${k === cur}">${esc(v)}</button>`).join('')}</div>`;
+    return `<div class="dz-blk"><h3>Дверь (отсеки ${i + 1}${j > i ? `–${j + 1}` : ''})</h3>
+      ${below ? `<label class="tog"><input type="checkbox" data-dzi="split" ${c.split ? 'checked' : ''}> Своя дверь у этого отсека <span class="hint">иначе одна дверь с нижним</span></label>` : ''}
+      <span class="lbl">Створок</span>${sg('leaves', { 1: 'Одна', 2: 'Две', 3: 'Три' }, String(s.leaves))}
+      ${doors.map((d, q) => `<span class="lbl">Створка ${q + 1}: петли</span>${sg('hinge', { l: 'Слева', r: 'Справа' }, d.hinge, `data-k="${d.key}"`)}`).join('')}
+      <span class="lbl">Открывание</span>${sg('mech', DOOR_MECH, doors[0].mech || 'hinge')}
+    </div>`;
+  }
+
   // ---------- Правки ----------
   const edit = (fn) => commit((m) => { const s = m.sections[st.si]; const c = s.comps[st.ci]; s.preset = 'custom'; return fn(m, s, c); });
+  // для всех выбранных отсеков (основной + Cmd/Ctrl)
+  const editAll = (fn) => commit((m) => {
+    for (const [si, ci] of [[st.si, st.ci], ...st.more.map((k) => k.split(':').map(Number))]) {
+      const s = m.sections[si], c = s?.comps[ci];
+      if (c) { s.preset = 'custom'; fn(m, s, c); }
+    }
+  });
+  const doorKeys = () => get().built.parts.filter((p) => p.name === 'Дверь' && p.sec === st.si && p.comps[0] <= st.ci && st.ci <= p.comps[1]).map((p) => p.key);
 
   host.addEventListener('click', (e) => {
     const cmp = e.target.closest('[data-dzs]');
-    if (cmp && !cmp.classList.contains('dz-grip')) { st.si = +cmp.dataset.dzs; st.ci = +cmp.dataset.dzc; render(); return; }
+    if (cmp && !cmp.classList.contains('dz-grip')) {
+      const si = +cmp.dataset.dzs, ci = +cmp.dataset.dzc, k = `${si}:${ci}`;
+      if (e.metaKey || e.ctrlKey) {
+        if (si === st.si && ci === st.ci) { if (st.more.length) { [st.si, st.ci] = st.more.shift().split(':').map(Number); } }
+        else st.more = st.more.includes(k) ? st.more.filter((x) => x !== k) : [...st.more, k];
+      } else { st.si = si; st.ci = ci; st.more = []; }
+      render(); return;
+    }
     const b = e.target.closest('[data-dza]');
     if (!b) return;
     const a = b.dataset.dza, v = b.dataset.v;
-    if (a === 'fill') edit((m, s, c) => { c.fill = v; if (v === 'drawers') { c.drawers = c.drawers || 2; c.front = 'drawer'; } else if (c.front === 'drawer') c.front = 'door'; });
-    if (a === 'front') edit((m, s, c) => { c.front = v; if (v === 'drawer') { c.fill = 'drawers'; c.drawers = c.drawers || 2; } else if (c.fill === 'drawers') c.fill = 'none'; });
-    if (a === 'drawers') edit((m, s, c) => { c.drawers = Math.max(1, Math.min(8, +v)); });
-    if (a === 'adj') edit((m, s, c) => { c.adj = Math.max(0, +v); });
-    if (a === 'inner') edit((m, s, c) => { c.inner = Math.max(0, +v); });
-    if (a === 'acc') edit((m, s, c) => { const set = new Set(c.acc || []); if (set.has(v)) set.delete(v); else set.add(v); c.acc = [...set]; });
+    if (a === 'fill') editAll((m, s, c) => { c.fill = v; if (v === 'drawers') { c.drawers = c.drawers || 2; c.front = 'drawer'; } else if (c.front === 'drawer') c.front = 'door'; });
+    if (a === 'front') editAll((m, s, c) => { c.front = v; if (v === 'drawer') { c.fill = 'drawers'; c.drawers = c.drawers || 2; } else if (c.fill === 'drawers') c.fill = 'none'; });
+    if (a === 'drawers') editAll((m, s, c) => { c.drawers = Math.max(1, Math.min(8, +v)); });
+    if (a === 'adj') editAll((m, s, c) => { c.adj = Math.max(0, +v); });
+    if (a === 'inner') editAll((m, s, c) => { c.inner = Math.max(0, +v); });
+    if (a === 'acc') { const on = !(get().m.sections[st.si].comps[st.ci].acc || []).includes(v); editAll((m, s, c) => { const set = new Set(c.acc || []); if (on) set.add(v); else set.delete(v); c.acc = [...set]; }); }
+    if (a === 'sys') commit((m) => { m.rules.doors = v; });
+    if (a === 'leaves') edit((m, s) => { s.leaves = +v; });
+    if (a === 'hinge') commit((m) => { m.doorCfg ||= {}; m.doorCfg[b.dataset.k] = { ...(m.doorCfg[b.dataset.k] || {}), hinge: v }; });
+    if (a === 'mech') { const ks = doorKeys(); commit((m) => { m.doorCfg ||= {}; ks.forEach((k) => { const c = { ...(m.doorCfg[k] || {}) }; if (v === 'hinge') delete c.mech; else c.mech = v; m.doorCfg[k] = c; }); }); }
     if (a === 'split') edit((m, s, c) => {
       const h = Math.max(50, (c.h - m.rules.t) / 2);
       const nc = compartment(h, 'none', false, { front: c.front === 'drawer' ? 'door' : c.front });
@@ -185,12 +237,23 @@ export function createDesigner(host, { get, commit, show3d }) {
     const k = el.dataset.dzi;
     if (!k) return;
     const v = parseFloat(el.value);
-    if (k === 'fixed') edit((m, s, c) => { c.fixed = el.checked; });
+    if (k === 'fixed') editAll((m, s, c) => { c.fixed = el.checked; });
+    else if (k === 'split') edit((m, s, c) => { c.split = el.checked; });
     else if (Number.isFinite(v) && v > 0) commit((m) => { m.sections[st.si].preset = 'custom'; return k === 'h' ? setCompHeight(m, st.si, st.ci, v) : setSectionWidth(m, st.si, v); });
   });
 
   // Перетаскивание полки: меняются только два соседних отсека, общая высота та же.
   host.addEventListener('pointerdown', (e) => {
+    const pg = e.target.closest('.dz-pgrip');
+    if (pg) {
+      e.preventDefault();
+      const { m } = get(), si = +pg.dataset.dzp;
+      drag = { part: true, si, a: m.sections[si - 1].w, total: m.sections[si - 1].w + m.sections[si].w, svg: host.querySelector('.dz-svg'), g: pg };
+      const pt = drag.svg.createSVGPoint(); pt.x = e.clientX; pt.y = e.clientY;
+      drag.x0 = pt.matrixTransform(drag.svg.getScreenCTM().inverse()).x;
+      pg.setPointerCapture(e.pointerId);
+      return;
+    }
     const g = e.target.closest('.dz-grip');
     if (!g) return;
     e.preventDefault();
@@ -208,6 +271,19 @@ export function createDesigner(host, { get, commit, show3d }) {
     if (!drag) return;
     const pt = drag.svg.createSVGPoint(); pt.x = e.clientX; pt.y = e.clientY;
     const p = pt.matrixTransform(drag.svg.getScreenCTM().inverse());
+    if (drag.part) {
+      // перегородка: ширина левой секции с шагом 10 мм (Alt — без шага)
+      let w = drag.a + (p.x - drag.x0);
+      if (!e.altKey) w = Math.round(w / 10) * 10;
+      w = Math.max(100, Math.min(drag.total - 100, w));
+      drag.nh = w; drag.h = drag.a;
+      drag.g.setAttribute('transform', `translate(${w - drag.a} 0)`);
+      const live = drag.svg.querySelector('.dz-live'), box = drag.g.querySelector('.dz-pill').getBBox();
+      live.setAttribute('x', box.x + box.width + 12 + (w - drag.a)); live.setAttribute('y', box.y);
+      live.setAttribute('visibility', 'visible');
+      live.textContent = `${R(w)} | ${R(drag.total - w)} мм`;
+      return;
+    }
     let h = drag.H - p.y - drag.t / 2 - drag.y0;
     if (!e.altKey) h = Math.round(h / 32) * 32;
     h = Math.max(60, Math.min(drag.total - 60, h));
@@ -224,6 +300,7 @@ export function createDesigner(host, { get, commit, show3d }) {
     if (!drag) return;
     const d = drag; drag = null;
     if (d.nh === undefined || Math.abs(d.nh - d.h) < 1) { render(); return; }
+    if (d.part) { commit((m) => { m.sections[d.si - 1].w = d.nh; m.sections[d.si].w = d.total - d.nh; m.sections[d.si - 1].fixed = true; }); return; }
     commit((m) => {
       const s = m.sections[d.si], a = s.comps[d.ci], b = s.comps[d.ci + 1];
       a.h = d.nh; b.h = d.total - d.nh; a.fixed = true; s.preset = 'custom';

@@ -58,6 +58,10 @@
         </label>
         <button id="doorsbtn" aria-pressed="false" title="Открыть все двери и ящики. Одну дверь — двойной щелчок по ней">Открыть двери</button>
         <button id="paintbtn" aria-pressed="false">Покраска</button>
+        <button id="movebtn" aria-pressed="false" title="Тяните полку вверх-вниз или перегородку влево-вправо. Alt — без шага">Двигать</button>
+        <div class="views seg" role="group" aria-label="Вид" title="Вращать — левая кнопка мыши, сдвигать — правая, приближать — колесо (к курсору)">
+          <button data-act="view-preset" data-v="iso">3/4</button><button data-act="view-preset" data-v="front">Спереди</button><button data-act="view-preset" data-v="side">Сбоку</button><button data-act="view-preset" data-v="top">Сверху</button>
+        </div>
         <div class="zoom" aria-label="Масштаб">
           <button data-act="zoom-out" aria-label="Отдалить">−</button>
           <input type="range" id="zoomr" data-act="zoom" min="-2" max="2" step="0.05" value="0" aria-label="Масштаб">

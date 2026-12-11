@@ -5,7 +5,7 @@ import { handlePlace } from './drill.js';
 
 const S = 0.001; // мм → метры
 
-export function createView(host, { onPick, onHolo = () => {} }) {
+export function createView(host, { onPick, onHolo = () => {}, onMove = () => {} }) {
   const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
   renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
   renderer.shadowMap.enabled = true;
@@ -16,6 +16,7 @@ export function createView(host, { onPick, onHolo = () => {} }) {
   const camera = new THREE.PerspectiveCamera(35, 1, 0.05, 100);
   const controls = new OrbitControls(camera, renderer.domElement);
   controls.enableDamping = true;
+  controls.zoomToCursor = true; // колесо приближает туда, где курсор
 
   scene.add(new THREE.HemisphereLight('#ffffff', '#b9bec7', 1.6));
   const sun = new THREE.DirectionalLight('#ffffff', 1.6);
@@ -61,17 +62,25 @@ export function createView(host, { onPick, onHolo = () => {} }) {
     const [x, y, z, w, h, d] = p.box;
     const u = { p, outer, mover, inner, kind: 'fixed', center: P(x + w / 2, y + h / 2, z + d / 2) };
     if (p.name === 'Дверь' && p.hinge) {
-      const ax = p.hinge === 'r' ? x + w : x;
-      const pivot = P(ax, 0, z + d);
+      // распашная — вокруг боковой кромки, подъёмная — вокруг верхней, откидная — вокруг нижней
+      const mech = p.mech || 'hinge';
+      const pivot = mech === 'lift' ? P(x, y + h, z + d) : mech === 'flap' ? P(x, y, z + d) : P(p.hinge === 'r' ? x + w : x, 0, z + d);
       mover.position.copy(pivot); inner.position.copy(pivot).negate();
-      u.kind = 'door'; u.sign = p.hinge === 'r' ? 1 : -1; u.okey = p.key;
+      u.kind = 'door'; u.okey = p.key;
+      if (mech === 'hinge') { u.rot = 'y'; u.amt = (p.hinge === 'r' ? 1 : -1) * 1.75; }
+      else { u.rot = 'x'; u.amt = mech === 'lift' ? -1.35 : 1.5; }
+    }
+    if (p.name === 'Дверь-купе') {
+      // купе едет вбок: передняя дверь — влево на соседнюю, задняя — вправо (крайняя правая — влево)
+      u.kind = 'door'; u.okey = p.key; u.rot = 'slide'; u.track = p.track;
+      u.amt = (p.track ? -1 : p.slot < p.count - 1 ? 1 : -1) * p.slideW * S;
     }
     const dk = /^(s\d+-c\d+-([di])\d+)-/.exec(p.key || '');
     if (dk) {
       const side = built0.parts.find((q) => q.key === `${dk[1]}-side-l`);
       u.kind = 'drawer'; u.slide = (side ? side.box[5] : 400) * (dk[2] === 'i' ? 0.55 : 0.7) * S;
       u.inner2 = dk[2] === 'i';
-      if (u.inner2) u.inside = { sec: p.sec, y: y + h / 2 }; else u.okey = dk[1];
+      if (u.inner2) u.inside = { sec: p.sec, y: y + h / 2, x: x + w / 2 }; else u.okey = dk[1];
     }
     units.push(u);
     return u;
@@ -109,7 +118,7 @@ export function createView(host, { onPick, onHolo = () => {} }) {
     if (selected) select(selected);
     if (holo.on) holoApply(true);
     // что за какой дверью: внутренние ящики и выдвижные аксессуары открываются вместе со своей дверью
-    for (const u of units) if (u.inside) u.doors = doorsAt(u.inside.sec, u.inside.y);
+    for (const u of units) if (u.inside) u.doors = doorsAt(u.inside.sec, u.inside.y, u.inside.x);
     for (const u of units) u.t = tNow.get(u.p.key) ?? targetOf(u);
     applyMotion(true);
   }
@@ -128,7 +137,7 @@ export function createView(host, { onPick, onHolo = () => {} }) {
   };
   function addExtra(m, e) {
     const g = new THREE.Group();
-    const u = { p: { key: `extra-${units.length}` }, outer: new THREE.Group(), mover: new THREE.Group(), inner: g, kind: e.slide ? 'drawer' : 'fixed', slide: (e.slide || 0) * S, inner2: true, inside: { sec: e.sec, y: e.box ? e.box[1] + e.box[4] / 2 : e.y } };
+    const u = { p: { key: `extra-${units.length}` }, outer: new THREE.Group(), mover: new THREE.Group(), inner: g, kind: e.slide ? 'drawer' : 'fixed', slide: (e.slide || 0) * S, inner2: true, inside: { sec: e.sec, y: e.box ? e.box[1] + e.box[4] / 2 : e.y, x: e.box ? e.box[0] + e.box[3] / 2 : (e.x0 + e.x1) / 2 } };
     u.outer.add(u.mover); u.mover.add(g); group.add(u.outer);
     if (e.type === 'rail') {
       g.add(rod(P(e.x0, e.y, e.z), P(e.x1, e.y, e.z), 12.5));
@@ -177,7 +186,10 @@ export function createView(host, { onPick, onHolo = () => {} }) {
   const openState = new Map(), tNow = new Map();
   let onOpenChange = () => {};
   const ease = (t) => t * t * (3 - 2 * t);
-  const doorsAt = (sec, y) => units.filter((d) => d.kind === 'door' && d.p.sec === sec && y >= d.p.box[1] - 1 && y <= d.p.box[1] + d.p.box[4] + 1).map((d) => d.p.key);
+  // какие двери закрывают точку (купе — по ширине, распашные — в своей секции по высоте)
+  const doorsAt = (sec, y, x) => units.filter((d) => d.kind === 'door' && (d.rot === 'slide'
+    ? x >= d.p.box[0] && x <= d.p.box[0] + d.p.box[3]
+    : d.p.sec === sec && y >= d.p.box[1] - 1 && y <= d.p.box[1] + d.p.box[4] + 1)).map((d) => d.p.key);
   function targetOf(u) {
     if (u.okey) return openState.get(u.okey) || 0;
     if (u.inside) return u.doors?.length ? Math.max(...u.doors.map((k) => openState.get(k) || 0)) : openState.get('free') || 0;
@@ -191,13 +203,16 @@ export function createView(host, { onPick, onHolo = () => {} }) {
       if (!force) u.t = tg > u.t ? Math.min(1, u.t + dt / 1.1) : Math.max(0, u.t - dt / 1.1);
       tNow.set(u.p.key, u.t);
       const k = ease(u.t);
-      if (u.kind === 'door') u.mover.rotation.y = u.sign * 1.75 * k;
+      if (u.rot === 'y') u.mover.rotation.y = u.amt * k;
+      else if (u.rot === 'x') u.mover.rotation.x = u.amt * k;
+      else if (u.rot === 'slide') u.mover.position.x = u.amt * k;
       else u.mover.position.z = u.slide * (u.inner2 ? ease(Math.max(0, u.t * 1.6 - 0.6)) : k);
     }
   }
   const anyOpen = () => [...openState.values()].some((v) => v);
   function setOpenAll(v) {
-    for (const u of units) if (u.okey) openState.set(u.okey, v ? 1 : 0);
+    // у купе открываются передние двери (уезжают на задние), иначе всё разъедется
+    for (const u of units) if (u.okey) openState.set(u.okey, v && !(u.rot === 'slide' && u.track === 0) ? 1 : 0);
     openState.set('free', v ? 1 : 0);
     onOpenChange(anyOpen());
   }
@@ -370,8 +385,7 @@ export function createView(host, { onPick, onHolo = () => {} }) {
     ray.setFromCamera(ptr, camera);
     const hit = ray.intersectObjects(meshes, false)[0];
     const p = hit?.object.userData.part || null;
-    select(p?.id || null);
-    onPick(p);
+    onPick(p, { add: e.metaKey || e.ctrlKey }); // Cmd (Mac) / Ctrl (Windows) — добавить к выделению
   });
 
   // Двойной щелчок: открыть/закрыть одну дверь или ящик.
@@ -388,10 +402,90 @@ export function createView(host, { onPick, onHolo = () => {} }) {
     const u = units.find((x) => x.p === p);
     if (u?.okey) return toggle([u.okey]);
     const y = hit.point.y / S;
-    let keys = u?.doors || doorsAt(p.sec, y);
-    if (!keys.length && p.sec === undefined) keys = units.filter((d) => d.kind === 'door' && y >= d.p.box[1] && y <= d.p.box[1] + d.p.box[4] && Math.abs(d.p.box[0] + d.p.box[3] / 2 - (hit.point.x / S + curM.W / 2)) < d.p.box[3]).map((d) => d.p.key);
+    const x = hit.point.x / S + curM.W / 2;
+    let keys = u?.doors || doorsAt(p.sec, y, x);
+    if (!keys.length && p.sec === undefined) keys = units.filter((d) => d.kind === 'door' && y >= d.p.box[1] && y <= d.p.box[1] + d.p.box[4] && x >= d.p.box[0] - 20 && x <= d.p.box[0] + d.p.box[3] + 20).map((d) => d.p.key);
     toggle(keys);
   });
+
+  // ---------- Режим «Двигать»: полки тянутся вверх-вниз, перегородки — влево-вправо ----------
+  let moveOn = false, mv = null;
+  const tip = document.createElement('div');
+  tip.className = 'move-tip'; tip.hidden = true;
+  host.appendChild(tip);
+  const movable = (p) => {
+    let r = /^s(\d+)-shelf(\d+)$/.exec(p?.key || '');
+    if (r) return { kind: 'shelf', si: +r[1], ci: +r[2], axis: 'y' };
+    r = /^s(\d+)-partition$/.exec(p?.key || '');
+    if (r) return { kind: 'partition', si: +r[1], axis: 'x' };
+    return null;
+  };
+  // в режиме «Двигать» фасады прозрачные и не мешают достать полку
+  const hitAt = (e) => {
+    const rect = renderer.domElement.getBoundingClientRect();
+    ptr.set(((e.clientX - rect.left) / rect.width) * 2 - 1, -((e.clientY - rect.top) / rect.height) * 2 + 1);
+    ray.setFromCamera(ptr, camera);
+    return ray.intersectObjects(meshes, false).find((h) => h.object.userData.part.mat !== 'front');
+  };
+  // сдвиг в мм с шагом: у полок 32 мм (система 32), у перегородок 10 мм; с Alt — без шага
+  function moveCalc(mvx, d, free) {
+    const r = Math.round;
+    if (mvx.kind === 'shelf') {
+      const cs = curM.sections[mvx.si].comps, a = cs[mvx.ci].h, tot = a + cs[mvx.ci + 1].h;
+      let na = a + d; if (!free) na = Math.round(na / 32) * 32;
+      na = Math.max(60, Math.min(tot - 60, na));
+      return { d: na - a, text: `Отсек ниже: ${r(na)} мм · выше: ${r(tot - na)} мм` };
+    }
+    const ss = curM.sections, a = ss[mvx.si - 1].w, tot = a + ss[mvx.si].w;
+    let na = a + d; if (!free) na = Math.round(na / 10) * 10;
+    na = Math.max(100, Math.min(tot - 100, na));
+    return { d: na - a, text: `Секция слева: ${r(na)} мм · справа: ${r(tot - na)} мм` };
+  }
+  host.addEventListener('pointerdown', (e) => {
+    if (!moveOn || holo.on || e.button !== 0) return;
+    const hit = hitAt(e), p = hit?.object.userData.part, mvx = movable(p);
+    if (!mvx) return;
+    controls.enabled = false; // не вращать камеру, пока тянем деталь
+    const n = camera.getWorldDirection(new THREE.Vector3()).negate();
+    mv = { ...mvx, p, start: hit.point.clone(), plane: new THREE.Plane().setFromNormalAndCoplanarPoint(n, hit.point), unit: units.find((u) => u.p === p), d: 0 };
+    renderer.domElement.style.cursor = 'grabbing';
+  }, true);
+  addEventListener('pointermove', (e) => {
+    if (!mv) {
+      if (moveOn && e.target === renderer.domElement) { const mvx = movable(hitAt(e)?.object.userData.part); renderer.domElement.style.cursor = mvx ? (mvx.axis === 'y' ? 'ns-resize' : 'ew-resize') : ''; }
+      return;
+    }
+    const rect = renderer.domElement.getBoundingClientRect();
+    ptr.set(((e.clientX - rect.left) / rect.width) * 2 - 1, -((e.clientY - rect.top) / rect.height) * 2 + 1);
+    ray.setFromCamera(ptr, camera);
+    const pt = ray.ray.intersectPlane(mv.plane, new THREE.Vector3());
+    if (!pt) return;
+    const c = moveCalc(mv, (pt[mv.axis] - mv.start[mv.axis]) / S, e.altKey);
+    mv.d = c.d;
+    mv.unit.outer.position[mv.axis] = c.d * S;
+    tip.hidden = false; tip.textContent = c.text;
+    tip.style.left = `${e.clientX - rect.left + 14}px`; tip.style.top = `${e.clientY - rect.top + 14}px`;
+  });
+  addEventListener('pointerup', () => {
+    if (!mv) return;
+    const d = mv; mv = null;
+    controls.enabled = true; tip.hidden = true; renderer.domElement.style.cursor = '';
+    if (Math.abs(d.d) < 0.5) { d.unit.outer.position.set(0, 0, 0); return; }
+    onMove({ kind: d.kind, si: d.si, ci: d.ci, d: d.d });
+  });
+
+  // Готовые виды: спереди, сбоку, сверху, 3/4
+  function viewPreset(v) {
+    if (!curM) return;
+    const t = new THREE.Vector3(0, curM.H * S * 0.5, 0), dist = baseDist;
+    controls.target.copy(t);
+    if (v === 'front') camera.position.set(0, t.y, dist);
+    else if (v === 'side') camera.position.set(dist, t.y, 0);
+    else if (v === 'top') camera.position.set(0, t.y + dist, 0.001);
+    else if (v === 'back') camera.position.set(0, t.y, -dist);
+    else return frame(curM);
+    controls.update();
+  }
 
   const resize = () => {
     const w = host.clientWidth, h = host.clientHeight;
@@ -416,6 +510,9 @@ export function createView(host, { onPick, onHolo = () => {} }) {
     onZoom(fn) { onZoom = fn; },
     snapshot: () => renderer.domElement.toDataURL('image/png'),
     setOpen: setOpenAll,
+    toggleDoors: toggle,
+    setMove(v) { moveOn = v; if (!v) renderer.domElement.style.cursor = ''; },
+    viewPreset,
     isOpen: anyOpen,
     onOpenChange(fn) { onOpenChange = fn; },
     setHolo, isHolo: () => holo.on,

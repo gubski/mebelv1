@@ -2,7 +2,7 @@
 // Оси: x — слева направо, y — снизу вверх, z — от задней стенки (0) к фасаду (D).
 // У каждой детали есть постоянный ключ (key): по нему хранится покраска, он не меняется при правках размеров.
 
-import { DECORS, TEXTURES, HANDLES, ACCESSORIES, INNER_SLOT, splitFinish } from './model.js';
+import { DECORS, TEXTURES, HANDLES, ACCESSORIES, INNER_SLOT, DOOR_MECH, splitFinish } from './model.js';
 import { baseH, topH } from './layout.js';
 
 const RUNNERS = [250, 300, 350, 400, 450, 500, 550, 600];
@@ -139,19 +139,25 @@ function buildCabinet(m) {
       const cm = ranges[i].cm;
       if (cm.front === 'door') {
         let j = i;
-        while (j + 1 < ranges.length && ranges[j + 1].cm.front === 'door') j++;
+        while (j + 1 < ranges.length && ranges[j + 1].cm.front === 'door' && !ranges[j + 1].cm.split) j++;
+        if (r.doors === 'slide') { i = j; continue; } // у купе свои двери на всю ширину
         const [yA, yB] = cover(i, j);
         const leaves = Math.max(1, s.leaves | 0);
         const wLeaf = (fx1 - fx0 - r.gap * leaves) / leaves;
         const hDoor = yB - yA - r.gap;
         for (let q = 0; q < leaves; q++) {
           const lx = fx0 + r.gap / 2 + q * (wLeaf + r.gap);
-          // петли: у одной створки — слева, у пары — снаружи, у третьей — справа
-          const hinge = leaves === 1 ? 'l' : q === 0 ? 'l' : q === leaves - 1 ? 'r' : 'l';
+          // петли: у одной створки — слева, у пары — снаружи, у третьей — справа; у каждой двери можно поменять
+          const key = `${k}-door${i}-${q}`, cfg = m.doorCfg?.[key] || {};
+          const hinge = cfg.hinge || (leaves === 1 ? 'l' : q === 0 ? 'l' : q === leaves - 1 ? 'r' : 'l');
+          const mech = DOOR_MECH[cfg.mech] ? cfg.mech : 'hinge';
           const mirror = ranges.slice(i, j + 1).some((x) => x.cm.acc?.includes('mirror'));
-          part({ key: `${k}-door${i}-${q}`, name: 'Дверь', group: 'Фасады', mat: 'front', L: hDoor, Wd: wLeaf, T: r.tFront, edges: [ev, ev, ev, ev], box: [lx, yA + r.gap / 2, D, wLeaf, hDoor, r.tFront], sec: si, hinge, hinges: hingesFor(hDoor), ...(mirror ? { mirror: true } : {}) });
+          const hinges = mech === 'hinge' ? hingesFor(hDoor) : Math.max(2, hingesFor(wLeaf));
+          part({ key, name: 'Дверь', group: 'Фасады', mat: 'front', L: hDoor, Wd: wLeaf, T: r.tFront, edges: [ev, ev, ev, ev], box: [lx, yA + r.gap / 2, D, wLeaf, hDoor, r.tFront], sec: si, comps: [i, j], hinge, mech, handleDir: cfg.handle || 'auto', hinges, ...(mirror ? { mirror: true } : {}) });
           if (mirror) hw(ACCESSORIES.mirror.hw, 1);
-          hw('Петля накладная', hingesFor(hDoor));
+          hw('Петля накладная', hinges);
+          if (mech === 'lift') hw('Подъёмный механизм (пара)', 1);
+          if (mech === 'flap') hw('Механизм откидной двери (пара)', 1);
           handleHw(m, hw);
           if (wLeaf > 600) warnings.push(`Секция ${si + 1}: створка шириной ${Math.round(wLeaf)} мм шире 600 мм.`);
           if (wLeaf < 250) warnings.push(`Секция ${si + 1}: створка шириной ${Math.round(wLeaf)} мм уже 250 мм.`);
@@ -171,7 +177,7 @@ function buildCabinet(m) {
         for (let q = 0; q < nd; q++) {
           const kd = `${k}-c${i}-d${q}`;
           const fy = yA + r.gap / 2 + q * (hF + r.gap);
-          part({ key: `${kd}-front`, name: 'Фасад ящика', group: 'Фасады', mat: 'front', L: wF, Wd: hF, T: r.tFront, edges: [ev, ev, ev, ev], box: [fx0 + r.gap / 2, fy, D, wF, hF, r.tFront], sec: si });
+          part({ key: `${kd}-front`, name: 'Фасад ящика', group: 'Фасады', mat: 'front', L: wF, Wd: hF, T: r.tFront, edges: [ev, ev, ev, ev], box: [fx0 + r.gap / 2, fy, D, wF, hF, r.tFront], sec: si, handleDir: m.doorCfg?.[`${kd}-front`]?.handle || 'auto' });
           const by = Math.max(ranges[i].y0 + 5, fy + 15);
           const bx = x0 + r.runnerGap, bz = D - L;
           part({ key: `${kd}-side-l`, name: 'Бок ящика', group: 'Ящики', mat: 'box', L, Wd: hb, T: r.tBox, edges: [eh, 0, 0, 0], box: [bx, by, bz, r.tBox, hb, L], sec: si });
@@ -187,8 +193,26 @@ function buildCabinet(m) {
     }
     x = x1 + t;
   });
+  if (r.doors === 'slide') slidingDoors(m, c, P, Hc);
   if (Object.keys(c.hardware).some((h) => h.startsWith('Светодиодная'))) hw('Блок питания LED', 1);
   return finish(m, c);
+}
+
+// Купе: полотна на всю высоту корпуса на двух направляющих перед корпусом, с нахлёстом.
+// Чётные двери на дальней направляющей, нечётные — на ближней.
+export const slideCount = (m) => (m.rules.slideN > 0 ? m.rules.slideN : Math.max(2, Math.ceil(m.W / 900)));
+function slidingDoors(m, c, P, Hc) {
+  const r = m.rules, { part, hw } = c, n = slideCount(m), ov = r.slideOverlap;
+  const w = (m.W + ov * (n - 1)) / n, h = Hc - P - 20;
+  for (let q = 0; q < n; q++) {
+    // полотно в алюминиевом профиле: ЛДСП меньше двери на профиль (по 20 мм с каждой стороны)
+    part({ key: `slide${q}`, name: 'Дверь-купе', group: 'Фасады', mat: 'front', L: h - 40, Wd: w - 40, T: 10, edges: [0, 0, 0, 0], box: [q * (w - ov), P + 10, m.D + 10 + (q % 2) * 35, w, h, 10], track: q % 2, slot: q, slideW: w - ov, count: n });
+    hw('Профиль купе вертикальный, мм', Math.round(2 * h));
+    hw('Профиль купе горизонтальный, мм', Math.round(2 * w));
+    hw('Ролики купе (комплект на дверь)', 1);
+  }
+  hw('Направляющая купе верхняя, мм', Math.round(m.W));
+  hw('Направляющая купе нижняя, мм', Math.round(m.W));
 }
 
 // Наполнение отсека от дизайнера: внутренние ящики (снизу), съёмные полки на полкодержателях, аксессуары.
@@ -297,7 +321,7 @@ function summarize(m, parts) {
   return {
     size: `${Math.round(m.W)} × ${Math.round(m.H)} × ${Math.round(m.D)}`,
     sections: m.sections.length,
-    doors: count('Дверь'),
+    doors: count('Дверь') + count('Дверь-купе'),
     drawers: count('Фасад ящика'),
     parts: parts.length,
     area, edge,
