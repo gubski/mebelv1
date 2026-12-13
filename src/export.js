@@ -57,21 +57,42 @@ export function toOBJ(m, built) {
   return out;
 }
 
-// DXF: все детали карты раскроя разложены в ряд, с подписями.
-export function toDXF(m, built) {
+// DXF (R12 — читает любая CAD-программа): все детали раскроя в ряд, с подписями.
+// Слои: CONTOUR_<материал> — контуры, TEXT — подписи, DRILL_A — отверстия в пласти (лицо),
+// DRILL_B — с обратной стороны (чашки петель), DRILL_EDGE — в торце (кружок на кромке + линия глубины).
+// holes — карта присадки drillMap(m, built) (необязательно).
+export const DXF_LAYERS = { TEXT: 7, DRILL_A: 1, DRILL_B: 5, DRILL_EDGE: 3 };
+export function toDXF(m, built, holes = null) {
   const L = [];
   const add = (...a) => L.push(...a.map(String));
-  add(0, 'SECTION', 2, 'ENTITIES');
+  const f = (v) => (+v).toFixed(2);
+  const rows = cutList(built.parts);
+  const mats = [...new Set(rows.map((r) => `CONTOUR_${String(r.mat).toUpperCase()}`))];
+  const layers = { ...Object.fromEntries(mats.map((k) => [k, 7])), ...DXF_LAYERS };
+  add(0, 'SECTION', 2, 'HEADER', 9, '$ACADVER', 1, 'AC1009', 9, '$INSUNITS', 70, 4, 0, 'ENDSEC');
+  add(0, 'SECTION', 2, 'TABLES', 0, 'TABLE', 2, 'LAYER', 70, Object.keys(layers).length);
+  for (const [k, c] of Object.entries(layers)) add(0, 'LAYER', 2, k, 70, 0, 62, c, 6, 'CONTINUOUS');
+  add(0, 'ENDTAB', 0, 'ENDSEC', 0, 'SECTION', 2, 'ENTITIES');
+  const line = (layer, x1, y1, x2, y2) => add(0, 'LINE', 8, layer, 10, f(x1), 20, f(y1), 30, 0, 11, f(x2), 21, f(y2), 31, 0);
+  const circle = (layer, x, y, r) => add(0, 'CIRCLE', 8, layer, 10, f(x), 20, f(y), 30, 0, 40, f(r));
+  // кириллица — как \U+0410: файл остаётся чистым ASCII, CAD-программы показывают буквы
+  const uni = (t) => String(t).replace(/[^\x20-\x7e]/g, (c) => `\\U+${c.charCodeAt(0).toString(16).toUpperCase().padStart(4, '0')}`);
+  const text = (x, y, hgt, t) => add(0, 'TEXT', 8, 'TEXT', 10, f(x), 20, f(y), 30, 0, 40, f(hgt), 1, uni(t));
   let x = 0, y = 0, rowH = 0;
   const maxW = 6000;
-  cutList(built.parts).forEach((r, i) => {
-    const w = r.L, h = r.Wd;
-    if (x + w > maxW) { x = 0; y -= rowH + 150; rowH = 0; }
-    const pts = [[x, y], [x + w, y], [x + w, y + h], [x, y + h]];
-    add(0, 'LWPOLYLINE', 8, MAT_NAMES[r.mat].replace(/\s/g, '_'), 90, 4, 70, 1);
-    pts.forEach(([a, b]) => add(10, a.toFixed(1), 20, b.toFixed(1)));
-    add(0, 'TEXT', 8, 'Подписи', 10, (x + 20).toFixed(1), 20, (y + h / 2).toFixed(1), 40, Math.min(40, h / 4).toFixed(1), 1, `${i + 1}. ${r.name} ${fmt(r.L)}x${fmt(r.Wd)}x${r.T} - ${r.qty} шт`);
-    x += w + 150;
+  rows.forEach((r, i) => {
+    const w = r.L, h = r.Wd, lay = `CONTOUR_${String(r.mat).toUpperCase()}`;
+    if (x + w > maxW) { x = 0; y -= rowH + 200; rowH = 0; }
+    line(lay, x, y, x + w, y); line(lay, x + w, y, x + w, y + h); line(lay, x + w, y + h, x, y + h); line(lay, x, y + h, x, y);
+    text(x + 20, y + h / 2, Math.min(40, h / 4), `${i + 1}. ${r.name} ${fmt(r.L)}x${fmt(r.Wd)}x${r.T} - ${r.qty} шт`);
+    for (const hl of (holes && holes.get(r.keys[0])) || []) {
+      if (hl.face === 'E1' || hl.face === 'E2') {
+        const ex = hl.face === 'E1' ? x : x + w, dir = hl.face === 'E1' ? 1 : -1, dep = typeof hl.depth === 'number' ? hl.depth : 0;
+        circle('DRILL_EDGE', ex, y + hl.y, hl.d / 2);
+        if (dep) line('DRILL_EDGE', ex, y + hl.y, ex + dir * dep, y + hl.y);
+      } else circle(hl.face === 'B' ? 'DRILL_B' : 'DRILL_A', x + hl.x, y + hl.y, hl.d / 2);
+    }
+    x += w + 200;
     rowH = Math.max(rowH, h);
   });
   add(0, 'ENDSEC', 0, 'EOF');

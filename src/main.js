@@ -191,6 +191,7 @@ const selParts = () => sel.map((k) => built.parts.find((p) => p.key === k)).filt
 function setSel(keys) { sel = keys; view.select(selParts().map((p) => p.id)); renderSpecs(); }
 
 // ---------- Левая панель ----------
+const JOINTS = { confirmat: 'Конфирмат', cam: 'Эксцентрик + шкант (разборная)' };
 const BACK_MODES = { nail: 'Накладная, на гвоздях', groove: 'В паз (скрытая)' };
 const opt = (obj, cur) => Object.entries(obj).map(([k, v]) => `<option value="${k}" ${k === cur ? 'selected' : ''}>${esc(typeof v === 'string' ? v : v.name)}</option>`).join('');
 const lock = (fixed, act, attrs) => `<button class="lock ${fixed ? 'on' : ''}" data-act="${act}" ${attrs} title="${fixed ? 'Зафиксировано' : 'Тянется'}" aria-pressed="${fixed}">${fixed ? 'фикс' : 'тянется'}</button>`;
@@ -256,6 +257,8 @@ function renderPanel() {
     <div class="dims two"><label class="tog"><input type="checkbox" data-act="back" ${r.back ? 'checked' : ''}> Задняя стенка ХДФ</label>
       ${r.back ? `<label>Как крепится<select data-act="rule-s" data-k="backMode">${opt(BACK_MODES, r.backMode || 'nail')}</select></label>` : '<span></span>'}</div>
     ${r.base === 'plinth' ? `<div class="dims two">${numIn('Отступ цоколя от фасада', 'plinthSetback', r.plinthSetback)}<span></span></div>` : ''}
+    <div class="dims two"><label>Крепёж корпуса<select data-act="rule-s" data-k="joint">${opt(JOINTS, r.joint || 'confirmat')}</select></label>
+      <label class="tog" title="Детали длиннее листа режутся на части со стыком на шкантах"><input type="checkbox" data-act="rule-b" data-k="splitBig" ${r.splitBig ? 'checked' : ''}> Длинные детали — составные</label></div>
     <div class="dims two"><label>Двери<select data-act="rule-s" data-k="doors">${opt(DOOR_SYSTEMS, r.doors)}</select></label>
       ${r.doors === 'slide' ? `<label>Дверей-купе (0 — сами)<input type="number" min="0" max="6" data-act="rule" data-k="slideN" value="${r.slideN}"></label>` : '<span></span>'}</div>
   </section>` : `
@@ -336,6 +339,8 @@ function renderPanelSimple() {
     <div class="dims two"><label class="tog"><input type="checkbox" data-act="back" ${r.back ? 'checked' : ''}> Задняя стенка ХДФ</label>
       ${r.back ? `<label>Как крепится<select data-act="rule-s" data-k="backMode">${opt(BACK_MODES, r.backMode || 'nail')}</select></label>` : '<span></span>'}</div>
     ${r.base === 'plinth' ? `<div class="dims two">${numIn('Отступ цоколя от фасада', 'plinthSetback', r.plinthSetback)}<span></span></div>` : ''}
+    <div class="dims two"><label>Крепёж корпуса<select data-act="rule-s" data-k="joint">${opt(JOINTS, r.joint || 'confirmat')}</select></label>
+      <label class="tog" title="Детали длиннее листа режутся на части со стыком на шкантах"><input type="checkbox" data-act="rule-b" data-k="splitBig" ${r.splitBig ? 'checked' : ''}> Длинные детали — составные</label></div>
     <div class="dims two"><label>Двери<select data-act="rule-s" data-k="doors">${opt(DOOR_SYSTEMS, r.doors)}</select></label></div>`)}</section>` : '';
   $('#panel').innerHTML = dims + fill + color + constr
     + `<p class="hint pad more-hint">Покраска отдельных деталей, правила, фиксация размеров, вкладка «Детали» — в <button class="link" data-act="mode-full">полном режиме</button>.</p>`;
@@ -786,6 +791,7 @@ document.addEventListener('change', (e) => {
   });
   if (a === 'rule' && el.value !== '' && Number.isFinite(+el.value)) commit((m) => { m.rules[el.dataset.k] = parseFloat(el.value); });
   if (a === 'rule-s') commit((m) => { m.rules[el.dataset.k] = el.value; });
+  if (a === 'rule-b') commit((m) => { m.rules[el.dataset.k] = el.checked; });
   if (a === 'fronts-view') { view.setFronts(el.value); view.update(m, built); }
   if (a === 'paint-scope') paint.scope = el.value;
   if (a === 'zoom') view.setZoom(2 ** +el.value);
@@ -957,7 +963,7 @@ const safe = () => m.name.replace(/[^\p{L}\p{N}_-]+/gu, '_');
 function exportAs(kind) {
   if (kind === 'csv') download(`${safe()}_раскрой.csv`, toCSV(m, built), 'text/csv');
   if (kind === 'obj') download(`${safe()}.obj`, toOBJ(m, built));
-  if (kind === 'dxf') download(`${safe()}_детали.dxf`, toDXF(m, built), 'application/dxf');
+  if (kind === 'dxf') download(`${safe()}_детали.dxf`, toDXF(m, built, drillMap(m, built)), 'application/dxf');
   // проект из Базиса: фурнитура, штанги и смета исходного файла едут внутри проекта (сжатыми)
   if (kind === 'json') getSide(m.b3dRef).then((raw) => download(`${safe()}.mebel.json`, JSON.stringify(raw ? { ...m, b3dSide: toB64(raw) } : m), 'application/json'));
   if (kind === 'b3d') exportBasis();

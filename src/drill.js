@@ -24,6 +24,20 @@ export function drillMap(m, built) {
       const touchL = Math.abs(hx - (vx + vw)) < EPS, touchR = Math.abs(hx + hw - vx) < EPS;
       if (!touchL && !touchR) continue;
       if (hy + t / 2 < vy - EPS || hy + t / 2 > vy + vh + EPS) continue;
+      if (m.rules.joint === 'cam') {
+        // эксцентрик (минификс) + шкант рядом: шток Ø5 и шкант Ø8 в пласти вертикальной,
+        // корпус эксцентрика Ø15 в пласти горизонтальной в 34 мм от торца, канал Ø8 и шкант Ø8 в торце
+        const side = touchL ? 'правая сторона' : 'левая сторона', end = touchL ? 'левый торец' : 'правый торец';
+        for (const z of along(hd)) {
+          const zd = z + (z < hd / 2 ? 32 : -32);
+          add(vp, { x: hy + t / 2 - vy, y: z + hz - vz, d: 5, depth: 11, face: 'A', side, note: `шток стяжки → ${hp.name.toLowerCase()}` });
+          add(vp, { x: hy + t / 2 - vy, y: zd + hz - vz, d: 8, depth: 12, face: 'A', side, note: `шкант → ${hp.name.toLowerCase()}` });
+          add(hp, { x: touchL ? 34 : hp.L - 34, y: z, d: 15, depth: 12.5, face: 'A', side: 'пласть', note: 'корпус эксцентрика' });
+          add(hp, { x: touchL ? 0 : hp.L, y: z, d: 8, depth: 34, face: touchL ? 'E1' : 'E2', side: end, note: 'канал штока' });
+          add(hp, { x: touchL ? 0 : hp.L, y: zd, d: 8, depth: 30, face: touchL ? 'E1' : 'E2', side: end, note: 'шкант' });
+        }
+        continue;
+      }
       for (const z of along(hd)) {
         // в вертикальной: сквозное Ø7 с той пласти, к которой примыкает полка
         add(vp, { x: hy + t / 2 - vy, y: z + hz - vz, d: 7, depth: 'сквозное', face: 'A', side: touchL ? 'правая сторона' : 'левая сторона', note: `конфирмат → ${hp.name.toLowerCase()}` });

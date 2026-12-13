@@ -32,4 +32,6 @@ Owner is not a programmer: explain changes plainly, keep the app working offline
 - Back panel `rules.backMode` 'nail' (per section, nails) | 'groove' (one panel key `back`, in 8 mm groove 10 mm from the rear; partitions/shelves/runners start at `BZ = 10 + tBack`). Part `note` shows in the selection panel and the cut-list CSV.
 - Cut map settings in `rules`: `kerf`, `trim`, `offMin` (room: `RM.rules`, set via workshop `setRule`); `packSheets` returns per sheet `offcuts` (greedy non-overlapping leftovers ≥ offMin, `offcuts()` in nesting.js).
 - Labels carry a Code 128 (set B) barcode `P{position}-{number}`: `src/barcode.js` (`code128Svg`), table checked in `test/workshop.test.mjs` (verified once against the ZXing decoder).
+- `finish()` in rules.js: `rules.splitBig` splits parts longer than the sheet (minus trim) via `splitPart` into keys `key~N` (`splitOf`, dowels in hw); the «не помещается на лист» issue offers that fix. `rules.joint` 'confirmat' | 'cam': cam swaps confirmat hardware for minifix + dowel and drill.js draws cam Ø15 / rod / dowel holes.
+- DXF export is R12 (AC1009, LINE/CIRCLE/TEXT, non-ASCII as `\U+XXXX`), layers CONTOUR_<MAT>, TEXT, DRILL_A, DRILL_B, DRILL_EDGE from `drillMap`; validated with ezdxf (0 errors).
 - Sample drawing: assembly drawing 30605977.000_СБ, wardrobe 1800×2694×570, 4 doors, 6 drawers.

@@ -37,7 +37,7 @@ export function check(m, built, layoutWarnings = []) {
   // 2. Сообщения правил построения, которые здесь не разобраны подробно (лист, стол).
   for (const w of built?.warnings || []) {
     if (/^Секция \d+:/.test(w) || /^Высота стола/.test(w)) continue;
-    add({ id: `rule-${w}`, text: w });
+    add({ id: `rule-${w}`, text: w, ...(/не помещается на лист/.test(w) ? { why: 'Деталь длиннее листа с учётом обрезки краёв.', fixes: [{ label: 'Сделать составной (стык на шкантах)', apply: (m) => { m.rules.splitBig = true; } }] } : {}) });
   }
   for (const a of layoutWarnings.filter((w) => w?.asked)) {
     const d = R(a.want - a.got);

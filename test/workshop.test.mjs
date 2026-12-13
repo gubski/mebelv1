@@ -88,3 +88,17 @@ test('штрихкод Code 128: таблица, контрольная сумм
   assert.match(code128Svg('P3-12'), /<path d="M10 0h2v30h-2z/);
   assert.throws(() => code128Values('Полка'));
 });
+
+test('DXF R12: слои контуров и присадки, отверстия кружками', async () => {
+  const { toDXF } = await import('../src/export.js');
+  const m = exampleWardrobe(); solve(m); const b = build(m);
+  const dxf = toDXF(m, b, drillMap(m, b));
+  assert.match(dxf, /\$ACADVER\n1\nAC1009/);
+  for (const l of ['CONTOUR_BODY', 'DRILL_A', 'DRILL_B', 'DRILL_EDGE', 'TEXT']) assert.match(dxf, new RegExp(`\\n2\\n${l}\\n`), l);
+  const circles = dxf.split('\n0\nCIRCLE\n').length - 1;
+  assert.ok(circles > 50, `кружков ${circles}`);
+  assert.ok(!/LWPOLYLINE/.test(dxf));
+  assert.ok(dxf.trim().endsWith('EOF'));
+  assert.ok(/^[\x00-\x7f]*$/.test(dxf), 'только ASCII');
+  assert.match(dxf, /\\U\+0411/, 'Б как \\U+0411');
+});

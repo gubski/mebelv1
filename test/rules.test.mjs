@@ -151,3 +151,33 @@ test('задняя стенка «в паз»: одна на корпус, пе�
     assert.deepEqual(check(x, bx, lw).filter((i) => i.level === 'error').map((i) => i.text), [], k);
   }
 });
+
+test('крепёж: эксцентрик + шкант вместо конфирмата, отверстия в присадке', async () => {
+  const { drillMap } = await import('../src/drill.js');
+  const m = fresh(); m.rules.joint = 'cam'; const b = build(m);
+  assert.ok(!b.hardware['Конфирмат']);
+  const conf = build(fresh()).hardware['Конфирмат'];
+  assert.equal(b.hardware['Эксцентриковая стяжка (минификс)'], conf);
+  assert.equal(b.hardware['Шкант 8×30'], conf);
+  const h = drillMap(m, b);
+  const bottom = h.get('bottom');
+  assert.ok(bottom.some((x) => x.d === 15 && x.note === 'корпус эксцентрика'));
+  assert.ok(bottom.some((x) => x.d === 8 && x.note === 'шкант'));
+  assert.ok(!bottom.some((x) => /конфирмат/.test(x.note)));
+});
+
+test('длинные детали: составные из частей, ключи key~N, предупреждение с исправлением', async () => {
+  const { check } = await import('../src/checks.js');
+  const m = fresh(); m.W = 3200; solve(m);
+  let b = build(m);
+  const iss = check(m, b).find((i) => /не помещается на лист/.test(i.text));
+  assert.ok(iss && iss.fixes.length, 'предупреждение с кнопкой');
+  iss.fixes[0].apply(m); solve(m); b = build(m);
+  const tops = b.parts.filter((p) => p.splitOf === 'top');
+  assert.equal(tops.length, 2);
+  assert.deepEqual(tops.map((p) => p.key), ['top~1', 'top~2']);
+  assert.ok(Math.abs(tops[0].L + tops[1].L - (3200 - 2 * m.rules.t)) < 0.5);
+  assert.equal(tops[0].box[0] + tops[0].box[3], tops[1].box[0], 'части встык');
+  assert.ok(!check(m, b).some((i) => /не помещается на лист/.test(i.text)));
+  assert.ok(b.hardware['Шкант 8×30'] > 0);
+});

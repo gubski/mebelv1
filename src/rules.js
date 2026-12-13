@@ -43,12 +43,44 @@ function collector(m) {
   return { parts, hardware, warnings, extras, hw, part };
 }
 
+// Деталь длиннее листа: режем по длине на равные части (составная, стык на шкантах).
+// Ключи частей: key~1, key~2… Возвращает null, если резать нельзя (не нашли ось длины или широка и поперёк).
+export function splitPart(p, maxL, maxW) {
+  const ax = [3, 4, 5].find((i) => Math.abs(p.box[i] - p.L) < 1);
+  if (ax == null || p.Wd > maxW) return null;
+  const n = Math.ceil(p.L / maxL), len = p.L / n;
+  return Array.from({ length: n }, (_, i) => {
+    const box = [...p.box];
+    box[ax - 3] = p.box[ax - 3] + len * i;
+    box[ax] = len;
+    const edges = [p.edges[0], p.edges[1], i === 0 ? p.edges[2] : 0, i === n - 1 ? p.edges[3] : 0];
+    return { ...p, id: `${p.key}~${i + 1}`, key: `${p.key}~${i + 1}`, name: `${p.name} (часть ${i + 1}/${n})`, L: Math.round(len * 10) / 10, box, edges, splitOf: p.key,
+      note: [p.note, `составная деталь: стык ${i === 0 ? 'справа' : i === n - 1 ? 'слева' : 'с двух сторон'} на шкантах 8×30 через 150 мм`].filter(Boolean).join('; ') };
+  });
+}
+
 function finish(m, c) {
-  const r = m.rules;
+  const r = m.rules, trim = r.trim ?? 10;
+  const maxL = r.sheetL - 2 * trim, maxW = r.sheetW - 2 * trim;
+  const out = [];
   for (const p of c.parts) {
-    if (p.mat === 'back') continue;
-    const fits = (p.L <= r.sheetL && p.Wd <= r.sheetW) || (p.L <= r.sheetW && p.Wd <= r.sheetL);
-    if (!fits) c.warnings.push(`«${p.name}» ${Math.round(p.L)}×${Math.round(p.Wd)} не помещается на лист ${r.sheetL}×${r.sheetW}.`);
+    const fits = p.mat === 'back' || p.mat === 'top' || (p.L <= maxL && p.Wd <= maxW) || (p.L <= maxW && p.Wd <= maxL);
+    const pieces = !fits && r.splitBig ? splitPart(p, maxL, maxW) : null;
+    if (pieces) {
+      out.push(...pieces);
+      c.hw('Шкант 8×30', (pieces.length - 1) * Math.max(2, Math.ceil(p.Wd / 150)));
+    } else {
+      out.push(p);
+      if (!fits) c.warnings.push(`«${p.name}» ${Math.round(p.L)}×${Math.round(p.Wd)} не помещается на лист ${r.sheetL}×${r.sheetW}.`);
+    }
+  }
+  c.parts.splice(0, c.parts.length, ...out);
+  // эксцентриковая стяжка + шкант вместо конфирмата (разборная мебель, без видимых шляпок)
+  if (r.joint === 'cam' && c.hardware['Конфирмат']) {
+    const n = c.hardware['Конфирмат'];
+    delete c.hardware['Конфирмат'];
+    c.hw('Эксцентриковая стяжка (минификс)', n);
+    c.hw('Шкант 8×30', n);
   }
   return { parts: c.parts, hardware: c.hardware, warnings: [...new Set(c.warnings)], extras: c.extras, summary: summarize(m, c.parts) };
 }
