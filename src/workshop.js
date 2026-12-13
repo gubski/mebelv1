@@ -5,18 +5,19 @@ import { FRONT_STYLES, HANDLES } from './model.js';
 import { cutList } from './rules.js';
 import { nestGroups } from './nesting.js';
 import { code128Svg } from './barcode.js';
+import { assemblySvg, assemblySteps } from './assembly.js';
 import { drillMap } from './drill.js';
 import { MAT_NAMES } from './export.js';
 
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const R = Math.round;
 const n1 = (v) => (Math.round(v * 10) / 10).toLocaleString('ru-RU');
-const SECTIONS = { cut: 'Раскрой', draw: 'Чертежи', drill: 'Присадка', labels: 'Этикетки', room: 'Комната', style: 'Фасады и ручки' };
+const SECTIONS = { cut: 'Раскрой', draw: 'Чертежи', drill: 'Присадка', asm: 'Схема сборки', labels: 'Этикетки', room: 'Комната', style: 'Фасады и ручки' };
 
 // в «Мастерской» всего помещения — только то, что имеет смысл для набора модулей
 const ROOM_SECTIONS = ['cut', 'drill', 'labels'];
 export function createWorkshop(host, { get, commit, goto3d, setScope = () => {}, setRule = (k, v) => commit((m) => { m.rules[k] = v; }) }) {
-  const st = { sec: 'cut', grain: false, drawView: 'front', drawFronts: true, drillRow: 0 };
+  const st = { sec: 'cut', asmK: 0.35, grain: false, drawView: 'front', drawFronts: true, drillRow: 0 };
   host.innerHTML = `<nav class="ws-nav" role="tablist"><span class="ws-scope seg" hidden><button data-wsscope="item">Модуль</button><button data-wsscope="room">Всё помещение</button></span>${Object.entries(SECTIONS).map(([k, v]) => `<button role="tab" data-ws="${k}">${v}</button>`).join('')}
     <button class="ws-print" data-wsa="print" title="Напечатать или сохранить в PDF текущий раздел">Печать / PDF</button></nav><div class="ws-body"></div>`;
   const body = host.querySelector('.ws-body');
@@ -30,7 +31,7 @@ export function createWorkshop(host, { get, commit, goto3d, setScope = () => {},
     if (g.room && !ROOM_SECTIONS.includes(st.sec)) st.sec = 'cut';
     host.querySelectorAll('[data-ws]').forEach((b) => b.setAttribute('aria-selected', b.dataset.ws === st.sec));
     const { m, built } = g;
-    const r = { cut: renderCut, draw: renderDraw, drill: renderDrill, labels: renderLabels, room: renderRoom, style: renderStyle }[st.sec];
+    const r = { cut: renderCut, draw: renderDraw, drill: renderDrill, asm: renderAsm, labels: renderLabels, room: renderRoom, style: renderStyle }[st.sec];
     body.innerHTML = r(m, built);
     body.dataset.sec = st.sec;
   }
@@ -115,6 +116,17 @@ export function createWorkshop(host, { get, commit, goto3d, setScope = () => {},
   };
 
   // ---------- 4. Этикетки ----------
+  // ---------- Схема сборки ----------
+  function renderAsm(m, built) {
+    const rows = cutList(built.parts);
+    return `<div class="ws-head"><h2>Схема сборки</h2>
+      <label class="ws-k">Разлёт деталей <input type="range" min="0" max="0.8" step="0.05" value="${st.asmK}" data-wsasm="1"></label>
+      <p class="hint">Номера — позиции из карты раскроя и этикеток.</p></div>
+      <div class="as-wrap"><div class="as-fig">${assemblySvg(m, built, { explode: st.asmK })}</div>
+      <div class="as-side"><h3>Порядок сборки</h3><ol class="as-steps">${assemblySteps(m, built).map((x) => `<li>${esc(x)}</li>`).join('')}</ol>
+      <h3>Позиции</h3><table class="as-tab"><tbody>${rows.map((r, i) => `<tr><td>${i + 1}</td><td>${esc(r.name)}</td><td>${R(r.L)}×${R(r.Wd)}</td><td>${r.qty} шт</td></tr>`).join('')}</tbody></table></div></div>`;
+  }
+
   function renderLabels(m, built) {
     const rows = cutList(built.parts);
     let k = 0;
@@ -226,6 +238,7 @@ export function createWorkshop(host, { get, commit, goto3d, setScope = () => {},
   host.addEventListener('change', (e) => {
     const el = e.target;
     if (el.dataset.wsk) { st[el.dataset.wsk] = el.checked; render(); }
+    if (el.dataset.wsasm) { st.asmK = +el.value; render(); }
     if (el.dataset.wsr && el.value !== '' && Number.isFinite(+el.value) && +el.value >= 0) setRule(el.dataset.wsr, +el.value);
     if (el.dataset.room && +el.value > 0) commit((m) => { m.room = { ...roomOf(m), [el.dataset.room]: +el.value }; });
     if (el.dataset.stylec) commit((m) => { m.style[el.dataset.stylec] = el.value; });

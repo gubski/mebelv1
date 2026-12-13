@@ -102,3 +102,24 @@ test('DXF R12: слои контуров и присадки, отверстия
   assert.ok(/^[\x00-\x7f]*$/.test(dxf), 'только ASCII');
   assert.match(dxf, /\\U\+0411/, 'Б как \\U+0411');
 });
+
+test('схема сборки: изометрия с номерами всех позиций и порядок сборки', async () => {
+  const { assemblySvg, assemblySteps } = await import('../src/assembly.js');
+  const { cutList } = await import('../src/rules.js');
+  const m = exampleWardrobe(); solve(m); const b = build(m);
+  const svg = assemblySvg(m, b);
+  assert.equal((svg.match(/class="as-p"/g) || []).length, b.parts.length);
+  const nums = [...svg.matchAll(/class="as-n">(\d+)</g)].map((x) => +x[1]);
+  assert.equal(new Set(nums).size, cutList(b.parts).length, 'каждая позиция подписана один раз');
+  assert.doesNotMatch(svg, /NaN/);
+  const steps = assemblySteps(m, b);
+  assert.match(steps[0], /Корпус/);
+  assert.ok(steps.some((x) => /Ящики/.test(x)) && steps.some((x) => /Двери/.test(x)));
+});
+
+test('схема сборки: кружки с номерами не налезают друг на друга', async () => {
+  const { assemblySvg } = await import('../src/assembly.js');
+  const m = exampleWardrobe(); solve(m); const b = build(m);
+  const cs = [...assemblySvg(m, b).matchAll(/<circle cx="([-\d.]+)" cy="([-\d.]+)" r="([\d.]+)"/g)].map((x) => x.slice(1).map(Number));
+  for (let i = 0; i < cs.length; i++) for (let j = i + 1; j < cs.length; j++) assert.ok(Math.hypot(cs[i][0] - cs[j][0], cs[i][1] - cs[j][1]) >= cs[i][2] * 2 - 0.5, `${i}/${j}`);
+});

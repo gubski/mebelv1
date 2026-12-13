@@ -659,3 +659,19 @@ h3.cl .hint{margin:0}
 .look-m label{display:grid;gap:4px;font-size:12.5px;color:var(--mut)}
 .look-m input[type=range]{width:100%}
 .look-m button{border:1px solid var(--line);justify-content:center}
+
+/* ---------- Схема сборки ---------- */
+.as-wrap{display:grid;grid-template-columns:minmax(0,1fr) 340px;gap:16px;align-items:start}
+.as-fig{background:#fff;border:1px solid var(--line);border-radius:10px;padding:8px}
+.as-svg{width:100%;height:auto;max-height:78vh;display:block}
+.as-p polygon{stroke:#2b2f36;stroke-width:1.6;stroke-linejoin:round}
+.as-p .as-f{filter:brightness(.97)}.as-p .as-r{filter:brightness(.8)}.as-p .as-t{filter:brightness(1.06)}
+.as-ld{stroke:#1f5fbf;stroke-width:4}
+.as-c{fill:#fff;stroke:#1f5fbf;stroke-width:5}
+.as-n{fill:#1f5fbf;font-weight:700}
+.as-steps{padding-left:20px;margin:0 0 12px;display:grid;gap:6px;font-size:13.5px}
+.as-tab{width:100%;border-collapse:collapse;font-size:12.5px}
+.as-tab td{border-bottom:1px solid var(--line);padding:4px 6px}
+.as-tab td:first-child{font-weight:700;color:#1f5fbf;width:28px}
+.ws-k{display:inline-flex;align-items:center;gap:8px;font-size:13px;color:var(--mut)}
+@media (max-width:1100px){.as-wrap{grid-template-columns:1fr}}

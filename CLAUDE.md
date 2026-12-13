@@ -34,4 +34,5 @@ Owner is not a programmer: explain changes plainly, keep the app working offline
 - Labels carry a Code 128 (set B) barcode `P{position}-{number}`: `src/barcode.js` (`code128Svg`), table checked in `test/workshop.test.mjs` (verified once against the ZXing decoder).
 - `finish()` in rules.js: `rules.splitBig` splits parts longer than the sheet (minus trim) via `splitPart` into keys `key~N` (`splitOf`, dowels in hw); the «не помещается на лист» issue offers that fix. `rules.joint` 'confirmat' | 'cam': cam swaps confirmat hardware for minifix + dowel and drill.js draws cam Ø15 / rod / dowel holes.
 - DXF export is R12 (AC1009, LINE/CIRCLE/TEXT, non-ASCII as `\U+XXXX`), layers CONTOUR_<MAT>, TEXT, DRILL_A, DRILL_B, DRILL_EDGE from `drillMap`; validated with ezdxf (0 errors).
+- «Мастерская → Схема сборки»: `src/assembly.js` — `assemblySvg(m, built, {explode})` isometric exploded view (painter sort, bubbles = cutList positions, de-overlapped), `assemblySteps(m, built)` text steps from parts/hardware.
 - Sample drawing: assembly drawing 30605977.000_СБ, wardrobe 1800×2694×570, 4 doors, 6 drawers.
