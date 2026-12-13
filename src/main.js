@@ -190,6 +190,7 @@ const selParts = () => sel.map((k) => built.parts.find((p) => p.key === k)).filt
 function setSel(keys) { sel = keys; view.select(selParts().map((p) => p.id)); renderSpecs(); }
 
 // ---------- Левая панель ----------
+const BACK_MODES = { nail: 'Накладная, на гвоздях', groove: 'В паз (скрытая)' };
 const opt = (obj, cur) => Object.entries(obj).map(([k, v]) => `<option value="${k}" ${k === cur ? 'selected' : ''}>${esc(typeof v === 'string' ? v : v.name)}</option>`).join('');
 const lock = (fixed, act, attrs) => `<button class="lock ${fixed ? 'on' : ''}" data-act="${act}" ${attrs} title="${fixed ? 'Зафиксировано' : 'Тянется'}" aria-pressed="${fixed}">${fixed ? 'фикс' : 'тянется'}</button>`;
 const numIn = (label, k, v, act = 'rule') => `<label>${label}<input type="number" step="any" data-act="${act}" data-k="${k}" value="${v}"></label>`;
@@ -251,7 +252,9 @@ function renderPanel() {
       <label>Верх<select data-act="rule-s" data-k="top">${opt(TOPS, r.top)}</select></label>
       ${r.top === 'countertop' ? numIn('Толщина столешницы', 'topT', r.topT) : '<span></span>'}
     </div>
-    <label class="tog"><input type="checkbox" data-act="back" ${r.back ? 'checked' : ''}> Задняя стенка ХДФ</label>
+    <div class="dims two"><label class="tog"><input type="checkbox" data-act="back" ${r.back ? 'checked' : ''}> Задняя стенка ХДФ</label>
+      ${r.back ? `<label>Как крепится<select data-act="rule-s" data-k="backMode">${opt(BACK_MODES, r.backMode || 'nail')}</select></label>` : '<span></span>'}</div>
+    ${r.base === 'plinth' ? `<div class="dims two">${numIn('Отступ цоколя от фасада', 'plinthSetback', r.plinthSetback)}<span></span></div>` : ''}
     <div class="dims two"><label>Двери<select data-act="rule-s" data-k="doors">${opt(DOOR_SYSTEMS, r.doors)}</select></label>
       ${r.doors === 'slide' ? `<label>Дверей-купе (0 — сами)<input type="number" min="0" max="6" data-act="rule" data-k="slideN" value="${r.slideN}"></label>` : '<span></span>'}</div>
   </section>` : `
@@ -329,7 +332,9 @@ function renderPanelSimple() {
       <label>Верх<select data-act="rule-s" data-k="top">${opt(TOPS, r.top)}</select></label>
       ${r.top === 'countertop' ? numIn('Толщина столешницы', 'topT', r.topT) : '<span></span>'}
     </div>
-    <label class="tog"><input type="checkbox" data-act="back" ${r.back ? 'checked' : ''}> Задняя стенка ХДФ</label>
+    <div class="dims two"><label class="tog"><input type="checkbox" data-act="back" ${r.back ? 'checked' : ''}> Задняя стенка ХДФ</label>
+      ${r.back ? `<label>Как крепится<select data-act="rule-s" data-k="backMode">${opt(BACK_MODES, r.backMode || 'nail')}</select></label>` : '<span></span>'}</div>
+    ${r.base === 'plinth' ? `<div class="dims two">${numIn('Отступ цоколя от фасада', 'plinthSetback', r.plinthSetback)}<span></span></div>` : ''}
     <div class="dims two"><label>Двери<select data-act="rule-s" data-k="doors">${opt(DOOR_SYSTEMS, r.doors)}</select></label></div>`)}</section>` : '';
   $('#panel').innerHTML = dims + fill + color + constr
     + `<p class="hint pad more-hint">Покраска отдельных деталей, правила, фиксация размеров, вкладка «Детали» — в <button class="link" data-act="mode-full">полном режиме</button>.</p>`;
@@ -505,6 +510,7 @@ document.addEventListener('click', (e) => {
   if (a === 'to-room') setTab('room');
   if (a === 'leave-module') leaveModule();
   if (a === 'toast-close') hideToast();
+  if (a === 'look-reset') { view.setLook({ explode: 0, ghost: 0 }); document.querySelectorAll('[data-look]').forEach((x) => { x.value = 0; }); }
   if (a === 'step-prev') openSteps(stepAt - 1);
   if (a === 'step-next') { if (stepAt < issues.length - 1) openSteps(stepAt + 1); else { closeModal(); view.select(null); } }
 });
@@ -551,7 +557,7 @@ function selHtml() {
   ps.forEach((p) => { counts[p.name] = (counts[p.name] || 0) + 1; });
   const area = ps.reduce((a, p) => a + (p.L * p.Wd) / 1e6, 0);
   const head = one
-    ? `<h3>Выбрано: ${esc(one.name)}</h3><p>${n1(one.L)} × ${n1(one.Wd)} × ${one.T} мм · ${MAT_NAMES[one.mat]} · ${esc(one.decorName)}<br>Кромка: ${one.edges.map((e) => (e ? mm(e) : '–')).join(' / ')}</p>${simple() ? '' : `<button data-act="show-part" data-k="${esc(one.key)}">Открыть во вкладке «Детали»</button>`}`
+    ? `<h3>Выбрано: ${esc(one.name)}</h3><p>${n1(one.L)} × ${n1(one.Wd)} × ${one.T} мм · ${MAT_NAMES[one.mat]} · ${esc(one.decorName)}<br>Кромка: ${one.edges.map((e) => (e ? mm(e) : '–')).join(' / ')}${one.note ? `<br><b>Примечание:</b> ${esc(one.note)}` : ''}</p>${simple() ? '' : `<button data-act="show-part" data-k="${esc(one.key)}">Открыть во вкладке «Детали»</button>`}`
     : `<h3>Выбрано деталей: ${ps.length}</h3><p>${Object.entries(counts).map(([k, v]) => `${esc(k)} × ${v}`).join(', ')}<br>Площадь: ${n1(area)} м²</p>`;
   const paintRow = `<div class="sel-paint"><span class="hint">Покрасить ${one ? 'деталь' : 'выбранные'}:</span><div class="pal">${Object.entries(DECORS).map(([k, d]) => `<button class="swb" data-act="sel-paint" data-c="${k}" title="${esc(d.name)}" aria-label="${esc(d.name)}" style="background:${d.color}"></button>`).join('')}</div></div>`;
   return `<section class="blk pick">${head}${doorHtml(ps)}${paintRow}
@@ -662,6 +668,7 @@ function rerenderFinish(target) {
 // живой предпросмотр цвета у ползунков RGB, без пересчёта модели
 document.addEventListener('input', (e) => {
   const el = e.target;
+  if (el.dataset.look) { view.setLook({ [el.dataset.look]: +el.value }); return; }
   if (el.dataset.kind !== 'ch' || !el.closest('.fin')) return;
   const lab = el.closest('.rgbl');
   lab.querySelectorAll('input').forEach((x) => { if (x !== el) x.value = el.value; });

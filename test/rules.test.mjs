@@ -129,3 +129,25 @@ test('старый проект открывается', () => {
   const m = migrate(JSON.parse(JSON.stringify(old))); solve(m);
   assert.equal(build(m).parts.filter((p) => p.name === 'Дверь').length, 4);
 });
+
+test('задняя стенка «в паз»: одна на корпус, перегородки и полки перед ней, без гвоздей', async () => {
+  const { PRODUCTS, newProduct, exampleWardrobe } = await import('../src/model.js');
+  const { solve } = await import('../src/layout.js');
+  const { check } = await import('../src/checks.js');
+  const { overlap } = await import('../src/rules.js');
+  const m = exampleWardrobe(); m.rules.backMode = 'groove'; solve(m);
+  const b = build(m);
+  const backs = b.parts.filter((p) => p.mat === 'back' && p.name === 'Задняя стенка');
+  assert.equal(backs.length, 1);
+  assert.equal(backs[0].key, 'back');
+  assert.ok(!b.hardware['Гвоздь для ХДФ']);
+  assert.match(backs[0].note, /паз/);
+  for (const p of b.parts) if (p !== backs[0] && !/^side|^top$|^bottom$/.test(p.key)) assert.equal(overlap(p.box, backs[0].box, 0.5), null, p.key);
+  for (const k of Object.keys(PRODUCTS)) {
+    const x = newProduct(k);
+    if (x.type !== 'cabinet' || !x.rules.back) continue;
+    x.rules.backMode = 'groove';
+    const lw = solve(x), bx = build(x);
+    assert.deepEqual(check(x, bx, lw).filter((i) => i.level === 'error').map((i) => i.text), [], k);
+  }
+});

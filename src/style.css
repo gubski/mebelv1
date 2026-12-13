@@ -174,7 +174,7 @@ body.simple details.dd.smp{display:block}
 body.simple .adv{display:none!important}
 body.simple .app{grid-template-columns:var(--lw,360px) 0 minmax(0,1fr) 0 var(--rw,300px)}
 body.simple .split{visibility:hidden;pointer-events:none}
-body.simple .tools:not(.rtools):not(.cost-tools)>:not(.zoom):not(#paintbtn):not(#doorsbtn):not(#movebtn):not(.views),body.simple .zoom>:not([data-act=zoom-fit]){display:none}
+body.simple .tools:not(.rtools):not(.cost-tools)>:not(.zoom):not(.look):not(#paintbtn):not(#doorsbtn):not(#movebtn):not(.views),body.simple .zoom>:not([data-act=zoom-fit]){display:none}
 body.simple .tools:not(.rtools):not(.cost-tools){justify-content:flex-end}
 .mode{display:flex;border:1px solid var(--line);border-radius:9px;padding:2px;gap:2px;background:var(--soft)}
 .mode button{border:0;min-height:30px;background:transparent;color:var(--mut)}
@@ -645,3 +645,9 @@ h3.cl .hint{margin:0}
   body.print-cost>*:not(.app),body.print-cost .app>*:not(.stage),body.print-cost .stage>*:not(#cost),body.print-cost .cost-tools{display:none!important}
   body.print-cost .app,body.print-cost .stage,body.print-cost #cost{display:block!important;overflow:visible;height:auto;padding:0;border:0}
 }
+
+/* ---------- Вид: разнести / прозрачность ---------- */
+.look-m{padding:12px;gap:10px;width:250px;left:auto;right:0}
+.look-m label{display:grid;gap:4px;font-size:12.5px;color:var(--mut)}
+.look-m input[type=range]{width:100%}
+.look-m button{border:1px solid var(--line);justify-content:center}

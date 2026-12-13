@@ -68,6 +68,10 @@ function buildCabinet(m) {
   const n = m.sections.length;
   const ev = r.edgeVisible, eh = r.edgeHidden;
   const doorGroups = [];
+  // задняя стенка «в паз»: ХДФ в пазу 10 мм от заднего края боков, крыши и дна;
+  // перегородки и полки стоят перед ней (BZ — где начинается внутренняя глубина)
+  const groove = !!r.back && r.backMode === 'groove';
+  const BZ = groove ? 10 + r.tBack : 0;
 
   part({ key: 'side-l', name: 'Бок левый', group: 'Корпус', mat: 'body', L: Hc, Wd: D, T: t, edges: [ev, 0, 0, 0], box: [0, 0, 0, t, Hc, D] });
   part({ key: 'side-r', name: 'Бок правый', group: 'Корпус', mat: 'body', L: Hc, Wd: D, T: t, edges: [ev, 0, 0, 0], box: [W - t, 0, 0, t, Hc, D] });
@@ -99,7 +103,7 @@ function buildCabinet(m) {
   m.sections.forEach((s, si) => {
     const x0 = x, x1 = x + s.w, k = `s${si}`;
     if (si > 0) {
-      part({ key: `${k}-partition`, name: 'Перегородка', group: 'Корпус', mat: 'body', L: Hc - P - 2 * t, Wd: D, T: t, edges: [ev, 0, 0, 0], box: [x0 - t, yIn0, 0, t, Hc - P - 2 * t, D] });
+      part({ key: `${k}-partition`, name: 'Перегородка', group: 'Корпус', mat: 'body', L: Hc - P - 2 * t, Wd: D - BZ, T: t, edges: [ev, 0, 0, 0], box: [x0 - t, yIn0, BZ, t, Hc - P - 2 * t, D - BZ] });
       hw('Конфирмат', 4);
     }
     if (s.w > 900 && t <= 18) warnings.push(`Секция ${si + 1}: полка ${Math.round(s.w)} мм длиннее 900 мм может прогибаться.`);
@@ -110,7 +114,7 @@ function buildCabinet(m) {
       const y0 = y, y1 = y + cm.h;
       y = y1;
       if (ci < s.comps.length - 1) {
-        part({ key: `${k}-shelf${ci}`, name: 'Полка', group: 'Корпус', mat: 'body', L: s.w, Wd: D - r.shelfSetback, T: t, edges: [ev, 0, 0, 0], box: [x0, y1, 0, s.w, t, D - r.shelfSetback], sec: si });
+        part({ key: `${k}-shelf${ci}`, name: 'Полка', group: 'Корпус', mat: 'body', L: s.w, Wd: D - r.shelfSetback - BZ, T: t, edges: [ev, 0, 0, 0], box: [x0, y1, BZ, s.w, t, D - r.shelfSetback - BZ], sec: si });
         hw('Конфирмат', 4);
         y += t;
       }
@@ -124,7 +128,7 @@ function buildCabinet(m) {
       return { cm, ci, y0, y1 };
     });
 
-    if (r.back) {
+    if (r.back && !groove) {
       const bx0 = si === 0 ? 0 : x0 - t / 2, bx1 = si === n - 1 ? W : x1 + t / 2;
       part({ key: `${k}-back`, name: 'Задняя стенка', group: 'Задняя стенка', mat: 'back', L: Hc - P, Wd: bx1 - bx0 - 2, T: r.tBack, edges: [0, 0, 0, 0], box: [bx0 + 1, P, -r.tBack, bx1 - bx0 - 2, Hc - P, r.tBack] });
       hw('Гвоздь для ХДФ', Math.ceil(((Hc - P) * 2 + (bx1 - bx0) * 2) / 150));
@@ -151,7 +155,7 @@ function buildCabinet(m) {
         const nd = cm.drawers;
         const hF = (yB - yA - r.gap * nd) / nd;
         const wF = fx1 - fx0 - r.gap;
-        const L = [...RUNNERS].reverse().find((v) => v <= D - 10) || RUNNERS[0];
+        const L = [...RUNNERS].reverse().find((v) => v <= D - 10 - BZ) || RUNNERS[0];
         const bw = s.w - 2 * r.runnerGap;
         const hb = Math.max(60, Math.round(hF - 50));
         if (wF > 1000) warnings.push(`Секция ${si + 1}: фасад ящика ${Math.round(wF)} мм шире 1000 мм.`);
@@ -175,6 +179,12 @@ function buildCabinet(m) {
     }
     x = x1 + t;
   });
+  if (groove) {
+    // одна стенка на весь корпус, заходит в паз на 8 мм с каждой стороны
+    const gd = 8, bw = W - 2 * t + 2 * gd, bh = Hc - P - 2 * t + 2 * gd;
+    part({ key: 'back', name: 'Задняя стенка', group: 'Задняя стенка', mat: 'back', L: bh, Wd: bw, T: r.tBack, edges: [0, 0, 0, 0], box: [t - gd, P + t - gd, 10, bw, bh, r.tBack], note: `в паз ${gd} мм; паз ${r.tBack + 0.5}×${gd} мм в боках, крыше и дне, в 10 мм от заднего края` });
+    if (Math.min(bw, bh) > r.sheetW || Math.max(bw, bh) > r.sheetL) warnings.push(`Задняя стенка «в паз» ${Math.round(bh)} × ${Math.round(bw)} мм больше листа — сделайте накладную.`);
+  }
   hingedDoors(m, c, doorGroups);
   if (r.doors === 'slide') slidingDoors(m, c, P, Hc);
   if (Object.keys(c.hardware).some((h) => h.startsWith('Светодиодная'))) hw('Блок питания LED', 1);
@@ -254,6 +264,7 @@ function interior(m, c, { s, si, ci, cm, k, x0, x1, y0, y1 }) {
   const r = m.rules, t = r.t, D = m.D, ev = r.edgeVisible, eh = r.edgeHidden;
   const { part, hw, warnings, extras } = c;
   const kc = `${k}-c${ci}`;
+  const BZ = r.back && r.backMode === 'groove' ? 10 + r.tBack : 0;
   let yUsed = y0;
 
   // 1. Внутренние ящики за дверью: свой фасад из корпусного декора, проставки, чтобы не задеть петли.
@@ -262,7 +273,7 @@ function interior(m, c, { s, si, ci, cm, k, x0, x1, y0, y1 }) {
   if (nIn > 0) {
     const sp = cm.front === 'door' ? 16 : 0; // проставка под направляющие
     const fz = D - 25 - t; // лицо ящика за дверью
-    const RUN = [...RUNNERS].reverse().find((v) => v <= fz - 10) || RUNNERS[0];
+    const RUN = [...RUNNERS].reverse().find((v) => v <= fz - 10 - BZ) || RUNNERS[0];
     const bw = s.w - 2 * (r.runnerGap + sp), hb = 110;
     for (let q = 0; q < nIn; q++) {
       const kd = `${kc}-i${q}`, fy = y0 + 5 + q * INNER_SLOT, by = fy + 15, bx = x0 + r.runnerGap + sp, bz = fz - RUN;
@@ -311,7 +322,7 @@ function interior(m, c, { s, si, ci, cm, k, x0, x1, y0, y1 }) {
       // своё место полки (перетащили в «Дизайнере») — от низа отсека, иначе поровну по сетке 32 мм
       const own = cm.adjY?.[j - 1];
       const yy = own != null ? Math.max(yUsed, Math.min(y1 - t, y0 + own)) : yUsed + Math.round((step * j - t / 2) / 32) * 32;
-      part({ key: `${kc}-adj${j - 1}`, name: 'Полка съёмная', group: 'Корпус', mat: 'body', L: s.w - 2, Wd: D - r.shelfSetback - 10, T: t, edges: [ev, 0, 0, 0], box: [x0 + 1, yy, 0, s.w - 2, t, D - r.shelfSetback - 10], sec: si, adjustable: true });
+      part({ key: `${kc}-adj${j - 1}`, name: 'Полка съёмная', group: 'Корпус', mat: 'body', L: s.w - 2, Wd: D - r.shelfSetback - 10 - BZ, T: t, edges: [ev, 0, 0, 0], box: [x0 + 1, yy, BZ, s.w - 2, t, D - r.shelfSetback - 10 - BZ], sec: si, adjustable: true });
       hw('Полкодержатель', 4);
     }
   }
@@ -433,7 +444,7 @@ export function cutList(parts) {
   for (const p of parts) {
     const L = Math.round(p.L * 10) / 10, Wd = Math.round(p.Wd * 10) / 10;
     const key = [p.name, p.mat, p.decorName, L, Wd, p.T, p.edges.join('/')].join('|');
-    const row = map.get(key) || { name: p.name, group: p.group, mat: p.mat, decorName: p.decorName, L, Wd, T: p.T, edges: p.edges, qty: 0, keys: [] };
+    const row = map.get(key) || { name: p.name, group: p.group, mat: p.mat, decorName: p.decorName, L, Wd, T: p.T, edges: p.edges, note: p.note || '', qty: 0, keys: [] };
     row.qty++;
     row.keys.push(p.key);
     map.set(key, row);

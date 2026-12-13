@@ -67,6 +67,12 @@
         <div class="views seg" role="group" aria-label="Вид" title="Вращать — левая кнопка мыши, сдвигать — правая, приближать — колесо (к курсору)">
           <button data-act="view-preset" data-v="iso">3/4</button><button data-act="view-preset" data-v="front">Спереди</button><button data-act="view-preset" data-v="side">Сбоку</button><button data-act="view-preset" data-v="top">Сверху</button>
         </div>
+        <details class="dd look" id="lookdd"><summary title="Разнести детали и сделать корпус прозрачным, чтобы видеть, как всё собрано">Вид</summary>
+          <div class="ddm look-m">
+            <label>Разнести детали<input type="range" min="0" max="1" step="0.02" value="0" data-look="explode"></label>
+            <label>Прозрачность<input type="range" min="0" max="1" step="0.02" value="0" data-look="ghost"></label>
+            <button data-act="look-reset">Как было</button>
+          </div></details>
         <div class="zoom" aria-label="Масштаб">
           <button data-act="zoom-out" aria-label="Отдалить">−</button>
           <input type="range" id="zoomr" data-act="zoom" min="-2" max="2" step="0.05" value="0" aria-label="Масштаб">

@@ -109,7 +109,7 @@ export const DEFAULT_RULES = {
   t: 18, tFront: 18, tBox: 16, tBack: 4,
   base: 'plinth', plinth: 90, plinthSetback: 0, legH: 100,
   top: 'panel', topT: 38, topOverFront: 20, topOverSide: 0,
-  back: 1,
+  back: 1, backMode: 'nail',
   gap: 3, shelfSetback: 20, runnerGap: 13,
   doors: 'hinged', slideN: 0, slideOverlap: 30,
   edgeVisible: 2, edgeHidden: 0.4,
