@@ -174,6 +174,8 @@ const rview = createView(roomUI.viewHost, {
   roomDrag: { calc: roomUI.dragCalc, commit: roomUI.dragCommit },
 });
 try { if (localStorage.getItem(THEMEKEY) === 'dark') setTheme(true); } catch (e) { /* нет хранилища */ }
+// «Реалистично» в меню «Вид»: выбор запоминается (на слабом компьютере можно выключить)
+try { if (localStorage.getItem('mebel3d.real') === '0') { view.setLook({ real: false }); rview.setLook({ real: false }); const c = document.querySelector('[data-look="real"]'); if (c) c.checked = false; } } catch (e) { /* нет хранилища */ }
 roomUI.setView(rview);
 // Выбранный в помещении модуль сразу становится текущим изделием: на вкладках
 // «Дизайнер», «Сборка», «Мастерская» открыт он (как по кнопке «Изменить», только без перехода).
@@ -540,7 +542,7 @@ document.addEventListener('click', (e) => {
   if (a === 'leave-module') leaveModule();
   if (a === 'toast-close') hideToast();
   if (a === 'theme') setTheme(!document.body.classList.contains('dark'));
-  if (a === 'look-reset') { view.setLook({ explode: 0, ghost: 0, dims: false, hw: true }); document.querySelectorAll('[data-look]').forEach((x) => { if (x.type === 'checkbox') x.checked = x.dataset.look === 'hw'; else x.value = 0; }); }
+  if (a === 'look-reset') { view.setLook({ explode: 0, ghost: 0, dims: false, hw: true }); document.querySelectorAll('[data-look]').forEach((x) => { if (x.type === 'checkbox') { if (x.dataset.look !== 'real') x.checked = x.dataset.look === 'hw'; } else x.value = 0; }); }
   if (a === 'step-prev') openSteps(stepAt - 1);
   if (a === 'step-next') { if (stepAt < issues.length - 1) openSteps(stepAt + 1); else { closeModal(); view.select(null); } }
 });
@@ -713,7 +715,7 @@ function rerenderFinish(target) {
 // живой предпросмотр цвета у ползунков RGB, без пересчёта модели
 document.addEventListener('input', (e) => {
   const el = e.target;
-  if (el.dataset.look) { view.setLook({ [el.dataset.look]: el.type === 'checkbox' ? el.checked : +el.value }); return; }
+  if (el.dataset.look) { const v = el.type === 'checkbox' ? el.checked : +el.value; view.setLook({ [el.dataset.look]: v }); if (el.dataset.look === 'real') { rview.setLook({ real: v }); try { localStorage.setItem('mebel3d.real', v ? '1' : '0'); } catch (e2) { /* нет хранилища */ } } return; }
   if (el.dataset.kind !== 'ch' || !el.closest('.fin')) return;
   const lab = el.closest('.rgbl');
   lab.querySelectorAll('input').forEach((x) => { if (x !== el) x.value = el.value; });

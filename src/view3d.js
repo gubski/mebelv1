@@ -1,5 +1,11 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
+import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
+import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
+import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
+import { GTAOPass } from 'three/examples/jsm/postprocessing/GTAOPass.js';
+import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { textureFor, SURFACE } from './textures.js';
 import { handlePlace } from './drill.js';
 import { hardwarePlace } from './hardware.js';
@@ -10,7 +16,13 @@ export function createView(host, { onPick, onHolo = () => {}, onMove = () => {},
   const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
   renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
   renderer.shadowMap.enabled = true;
+  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
   host.appendChild(renderer.domElement);
+  // «Реалистично»: студийный свет-отражение (RoomEnvironment — программно, без картинок), мягкие тени,
+  // затенение в углах и стыках (GTAO), скруглённые на 1 мм кромки деталей, лак с бликом.
+  // Выключается в меню «Вид» — для слабых компьютеров.
+  let real = true, shellShown = false;
+  const envTex = new THREE.PMREMGenerator(renderer).fromScene(new RoomEnvironment(), 0.04).texture;
 
   const scene = new THREE.Scene();
   scene.background = new THREE.Color('#eef0f3');
@@ -19,17 +31,44 @@ export function createView(host, { onPick, onHolo = () => {}, onMove = () => {},
   controls.enableDamping = true;
   controls.zoomToCursor = true; // колесо приближает туда, где курсор
 
-  scene.add(new THREE.HemisphereLight('#ffffff', '#b9bec7', 1.6));
+  const hemi = new THREE.HemisphereLight('#ffffff', '#b9bec7', 1.6);
+  scene.add(hemi);
   const sun = new THREE.DirectionalLight('#ffffff', 1.6);
-  sun.position.set(2.5, 4, 4);
+  sun.shadow.bias = -0.0004; sun.shadow.normalBias = 0.002; sun.shadow.radius = 4;
+  sun.position.set(-2.2, 4.2, 3.2); // свет сверху-слева-спереди: фасады не плоские, тень видна справа
   sun.castShadow = true;
   sun.shadow.mapSize.set(2048, 2048);
   Object.assign(sun.shadow.camera, { left: -3, right: 3, top: 3, bottom: -3 });
   scene.add(sun);
-  const floor = new THREE.Mesh(new THREE.PlaneGeometry(20, 20), new THREE.ShadowMaterial({ opacity: 0.18 }));
+  // пол: в обычном виде — только тень; в реалистичном — матовый «студийный» пол цвета фона, уходящий в туман
+  // (на нём тень и затенение у основания видны по-настоящему; прозрачный пол затенение углов стирает)
+  const shadowFloor = new THREE.ShadowMaterial({ opacity: 0.18 });
+  const studioFloor = new THREE.MeshStandardMaterial({ color: '#eef0f3', roughness: 1 });
+  const floor = new THREE.Mesh(new THREE.PlaneGeometry(80, 80), shadowFloor);
   floor.rotation.x = -Math.PI / 2;
   floor.receiveShadow = true;
   scene.add(floor);
+  // постобработка: обычный кадр → затенение углов → тонировка цвета
+  const composer = new EffectComposer(renderer);
+  composer.addPass(new RenderPass(scene, camera));
+  const gtao = new GTAOPass(scene, camera, 300, 200);
+  gtao.updateGtaoMaterial({ radius: 0.07, distanceExponent: 2, thickness: 0.5, scale: 1, samples: 16 });
+  gtao.updatePdMaterial({ lumaPhi: 10, depthPhi: 2, normalPhi: 3, radius: 10, rings: 2, samples: 16 }); // сглаживание «зерна»
+  gtao.blendIntensity = 0.75;
+  composer.addPass(gtao);
+  composer.addPass(new OutputPass());
+  function applyQuality() {
+    scene.environment = real ? envTex : null;
+    renderer.toneMapping = real ? THREE.NeutralToneMapping : THREE.NoToneMapping;
+    scene.environmentIntensity = 0.5;
+    renderer.toneMappingExposure = real ? 0.92 : 1;
+    hemi.intensity = real ? 0.35 : 1.6;
+    sun.intensity = real ? 1.6 : 1.6;
+    edgeMat.opacity = real ? 0.16 : 0.55;
+    floor.material = real && !shellShown ? studioFloor : shadowFloor; // в помещении свой пол
+    studioFloor.color.copy(scene.background).multiplyScalar(1.12);
+    scene.fog = real ? new THREE.Fog(scene.background, 14, 38) : null;
+  }
 
   const group = new THREE.Group();
   scene.add(group);
@@ -77,6 +116,7 @@ export function createView(host, { onPick, onHolo = () => {}, onMove = () => {},
   // pre — приставка к ключам (id модуля), чтобы двери разных модулей открывались отдельно.
   let root = group, pre = '', curItem = null, roomMode = false;
   const edgeMat = new THREE.LineBasicMaterial({ color: '#2b2f36', transparent: true, opacity: 0.55 });
+  applyQuality();
   const selMat = new THREE.MeshStandardMaterial({ color: '#e0453a', roughness: 0.6 });
   let meshes = [], selected = null, fronts = 'solid', framed = false, lastSize = null;
 
@@ -94,7 +134,10 @@ export function createView(host, { onPick, onHolo = () => {}, onMove = () => {},
     const isFront = p.mat === 'front';
     const ghost = isFront && fronts === 'ghost';
     const surf = SURFACE[p.texture] || SURFACE.none;
-    return new THREE.MeshStandardMaterial({ color: p.color, map: p.texture ? texFor(p) : null, roughness: surf.roughness, metalness: surf.metalness, transparent: ghost, opacity: ghost ? 0.18 : 1, depthWrite: !ghost });
+    const o = { color: p.color, map: p.texture ? texFor(p) : null, roughness: surf.roughness, metalness: surf.metalness, transparent: ghost, opacity: ghost ? 0.18 : 1, depthWrite: !ghost };
+    // глянец (эмаль, акрил, лак): прозрачный слой лака с бликом поверх цвета
+    if (real && surf.roughness < 0.3) return new THREE.MeshPhysicalMaterial({ ...o, roughness: Math.max(0.25, surf.roughness * 2), clearcoat: 1, clearcoatRoughness: surf.roughness * 0.6 });
+    return new THREE.MeshStandardMaterial(o);
   };
 
   // Каждая деталь лежит в своём «держателе»: outer — для голограммы (разлёт), mover — дверь/ящик (открывание).
@@ -148,12 +191,15 @@ export function createView(host, { onPick, onHolo = () => {}, onMove = () => {},
   let target = group;
   // деталь-коробка: координаты в системе текущего изделия (curM), кладётся в target
   const addBox = (p, [x, y, z, w, h, d], mat, edges = true) => {
-    const geo = new THREE.BoxGeometry(w * S, h * S, d * S);
+    const box = new THREE.BoxGeometry(w * S, h * S, d * S);
+    // реалистично: кромка скруглена на 1 мм (у тонких деталей меньше) — ловит свет, как настоящая
+    const rr = Math.min(1, Math.min(w, h, d) / 3);
+    const geo = real && rr > 0.2 ? new RoundedBoxGeometry(w * S, h * S, d * S, 2, rr * S) : box;
     const mesh = new THREE.Mesh(geo, mat);
     mesh.position.set((x + w / 2 - curM.W / 2) * S, (y + h / 2) * S, (z + d / 2 - curM.D / 2) * S);
     mesh.castShadow = mesh.receiveShadow = true;
     mesh.userData.part = p;
-    if (edges) mesh.add(new THREE.LineSegments(new THREE.EdgesGeometry(geo), edgeMat));
+    if (edges) mesh.add(new THREE.LineSegments(new THREE.EdgesGeometry(box), edgeMat));
     target.add(mesh);
     meshes.push(mesh);
     return mesh;
@@ -224,7 +270,9 @@ export function createView(host, { onPick, onHolo = () => {}, onMove = () => {},
     applyMotion(true);
     applyLook();
   }
+  let lastDraw = null;
   function update(m, built) {
+    lastDraw = () => update(m, built);
     group.clear();
     meshes = []; units = []; root = group; pre = ''; curItem = null; roomMode = false; target = group; hwGroups = [];
     shellOn(false);
@@ -464,7 +512,7 @@ export function createView(host, { onPick, onHolo = () => {}, onMove = () => {},
   const floorMat = new THREE.MeshStandardMaterial({ color: '#d9c7ab', roughness: 0.85 });
   const winMat = new THREE.MeshPhysicalMaterial({ color: '#cfe7f5', roughness: 0.05, transparent: true, opacity: 0.35 });
   const frameMat = new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 0.5 });
-  function shellOn(on) { shell.visible = on; floor.visible = !on || !holo.on; }
+  function shellOn(on) { shell.visible = on; floor.visible = !on || !holo.on; if (shellShown !== on) { shellShown = on; applyQuality(); } }
   const box = (w, h, d, mat) => { const g = new THREE.Mesh(new THREE.BoxGeometry(w * S, h * S, d * S), mat); g.castShadow = false; g.receiveShadow = true; return g; };
   let roomDims = null;
   const holders = new Map(); // id элемента → { holder, c: центр в плане, R }
@@ -509,6 +557,7 @@ export function createView(host, { onPick, onHolo = () => {}, onMove = () => {},
   const steelMat = new THREE.MeshStandardMaterial({ color: '#c3c7cc', roughness: 0.25, metalness: 0.85 });
   // R — помещение, b — результат buildRoom; opt.walls — показывать стены
   function updateRoom(R, b, opt = {}) {
+    lastDraw = () => updateRoom(R, b, opt);
     group.clear(); shell.clear();
     meshes = []; units = []; root = group; target = group; roomMode = true; holders.clear(); hwGroups = [];
     const { W: RW, H: RH, D: RD } = R.room;
@@ -828,19 +877,24 @@ export function createView(host, { onPick, onHolo = () => {}, onMove = () => {},
     renderer.domElement.style.height = '100%';
     camera.aspect = w / Math.max(h, 1);
     camera.updateProjectionMatrix();
+    composer.setPixelRatio(renderer.getPixelRatio()); composer.setSize(Math.max(w, 1), Math.max(h, 1));
   };
   const ro = new ResizeObserver(resize);
   ro.observe(host);
   resize();
   let loopT = 0;
-  renderer.setAnimationLoop((time) => { const dt = Math.min(0.1, (time - loopT) / 1000 || 0); loopT = time; applyMotion(false, dt); animateHolo(time); controls.update(); renderer.render(scene, camera); });
+  renderer.setAnimationLoop((time) => { if (!host.clientWidth || !host.clientHeight) { loopT = time; return; } // скрытый вид не рисуем
+    const dt = Math.min(0.1, (time - loopT) / 1000 || 0); loopT = time; applyMotion(false, dt); animateHolo(time); controls.update(); if (real && !holo.on) composer.render(); else renderer.render(scene, camera); });
 
   return {
     update,
     updateRoom,
-    setLook(o) { Object.assign(look, o); applyLook(); },
+    setLook(o) {
+      if ('real' in o && !!o.real !== real) { real = !!o.real; applyQuality(); lastDraw?.(); }
+      Object.assign(look, o); applyLook();
+    },
     // тёмная тема: тёмный фон сцены (голограмма потом вернётся к этому же фону)
-    setDark(on) { bgDay.set(on ? '#1a1e24' : '#eef0f3'); if (!holo.on && holo.t === 0) scene.background.copy(bgDay); },
+    setDark(on) { bgDay.set(on ? '#1a1e24' : '#eef0f3'); if (!holo.on && holo.t === 0) scene.background.copy(bgDay); applyQuality(); },
     look: () => ({ ...look }),
     isRoom: () => roomMode,
     hwList: () => hwItems,
