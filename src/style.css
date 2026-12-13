@@ -296,6 +296,11 @@ h3.cl .hint{margin:0}
 .sheet figcaption{font-size:12px;color:var(--mut);margin-top:4px}
 .sh-bg{fill:#f6f3ee;stroke:#8a8f97;stroke-width:4}
 .sh-part{stroke:#2b2f36;stroke-width:3;fill-opacity:.55}
+.sh-off rect{fill:rgba(46,125,50,.08);stroke:#2e7d32;stroke-width:3;stroke-dasharray:14 10}
+.sh-off text{fill:#2e7d32;font-weight:600}
+.ws-set{display:flex;flex-wrap:wrap;gap:8px 12px;margin:8px 0}
+.ws-set label{display:grid;gap:3px;font-size:12px;color:var(--mut)}
+.ws-set input{width:96px}
 .sheet text,.drawing text,.part-svg text,.room-svg text{fill:#1b1f24;font-family:system-ui,sans-serif}
 .sheet text.sz,.draw-svg text.sz,.room-svg text.sz{fill:#5f6670}
 .seg{display:inline-flex;border:1px solid var(--line);border-radius:9px;padding:2px;gap:2px;background:var(--soft);margin-bottom:6px}

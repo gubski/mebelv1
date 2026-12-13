@@ -55,3 +55,22 @@ test('текстура: «цвет|текстура» разбирается и 
   const g = nestGroups(built(m).parts, m.rules);
   assert.ok(g.some((x) => x.decor === 'white|wood'));
 });
+
+test('раскрой: деловые остатки не пересекаются с деталями и друг с другом, пропил и обрезка из правил', async () => {
+  const { packSheets, nestGroups } = await import('../src/nesting.js');
+  const r = packSheets([{ L: 1000, W: 600 }, { L: 800, W: 500 }], { sheetL: 2800, sheetW: 2070, kerf: 4, trim: 10, offMin: 200 });
+  const sh = r.sheets[0];
+  assert.ok(sh.offcuts.length >= 1);
+  const hit = (a, b) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
+  for (const o of sh.offcuts) {
+    assert.ok(o.w >= 200 && o.h >= 200);
+    assert.ok(o.x >= 10 && o.y >= 10 && o.x + o.w <= 2790 + 0.5 && o.y + o.h <= 2060 + 0.5, 'в пределах листа без обрезки');
+    for (const p of sh.placed) assert.ok(!hit(o, p), 'не на детали');
+    for (const q of sh.offcuts) if (q !== o) assert.ok(!hit(o, q), 'не друг на друге');
+  }
+  // большой кусок справа от деталей: 2780 - 1000 - 4 - 4 ≈ 1772 мм
+  assert.ok(sh.offcuts.some((o) => Math.max(o.w, o.h) >= 1700));
+  const parts = [{ L: 2700, Wd: 2000, mat: 'body', T: 18, edges: [] }];
+  assert.equal(nestGroups(parts, { sheetL: 2800, sheetW: 2070, trim: 10 })[0].unplaced.length, 0);
+  assert.equal(nestGroups(parts, { sheetL: 2800, sheetW: 2070, trim: 50 })[0].unplaced.length, 1, 'обрезка 50 мм — уже не влезает');
+});

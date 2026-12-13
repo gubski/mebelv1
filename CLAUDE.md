@@ -30,4 +30,5 @@ Owner is not a programmer: explain changes plainly, keep the app working offline
 - «Стоимость» tab: `src/costs.js` — quantities only, no prices yet (owner's decision): `billOfMaterials(parts, hardware, rules)` → groups (sheets via nestGroups, worktop metres, edge with reserve, hardware; names ending «, мм» = linear goods in metres), `billCSV` (empty price/sum columns), `createCost` UI with scope Изделие / Всё помещение. Tested in `test/room.test.mjs`.
 - 3D «Вид» dropdown (`#lookdd`, inputs `data-look`): `view.setLook({explode, ghost})`.
 - Back panel `rules.backMode` 'nail' (per section, nails) | 'groove' (one panel key `back`, in 8 mm groove 10 mm from the rear; partitions/shelves/runners start at `BZ = 10 + tBack`). Part `note` shows in the selection panel and the cut-list CSV.
+- Cut map settings in `rules`: `kerf`, `trim`, `offMin` (room: `RM.rules`, set via workshop `setRule`); `packSheets` returns per sheet `offcuts` (greedy non-overlapping leftovers ≥ offMin, `offcuts()` in nesting.js).
 - Sample drawing: assembly drawing 30605977.000_СБ, wardrobe 1800×2694×570, 4 doors, 6 drawers.

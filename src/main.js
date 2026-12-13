@@ -148,6 +148,7 @@ const ws = createWorkshop($('#ws'), {
   },
   commit: (fn) => commit(fn), goto3d: () => setTab('asm'),
   setScope: (v) => { wsScope = v; ws.render(); },
+  setRule: (k, v) => { if (wsScope === 'room' && RM) commitRoom((R) => { R.rules[k] = v; }); else commit((m) => { m.rules[k] = v; }); },
 });
 
 // ---------- Помещение ----------
