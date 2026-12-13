@@ -160,7 +160,16 @@ const roomUI = createRoomUI({
   onEdit: (id) => enterModule(id),
   notify: (what) => { if (what === 'panel') renderPanel(); else if (what === 'ws-room') { wsScope = 'room'; setTab('ws'); } else if (what) showNote(what); },
 });
+// Тёмная тема: класс на body, фон 3D в обоих видах, выбор запоминается.
+const THEMEKEY = 'mebel3d.theme';
+function setTheme(dark) {
+  document.body.classList.toggle('dark', dark);
+  document.querySelector('[data-act="theme"]')?.setAttribute('aria-pressed', String(dark));
+  view.setDark(dark); rview?.setDark(dark);
+  try { localStorage.setItem(THEMEKEY, dark ? 'dark' : 'light'); } catch (e) { /* нет хранилища */ }
+}
 const rview = createView(roomUI.viewHost, { onPick: (p) => { roomSel = p?.item || null; renderRoomSide(); roomUI.render(); } });
+try { if (localStorage.getItem(THEMEKEY) === 'dark') setTheme(true); } catch (e) { /* нет хранилища */ }
 roomUI.setView(rview);
 function renderRoomSide() { renderPanel(); renderSpecs(); renderIssueBadge(); }
 function enterModule(id) {
@@ -516,6 +525,7 @@ document.addEventListener('click', (e) => {
   if (a === 'to-room') setTab('room');
   if (a === 'leave-module') leaveModule();
   if (a === 'toast-close') hideToast();
+  if (a === 'theme') setTheme(!document.body.classList.contains('dark'));
   if (a === 'look-reset') { view.setLook({ explode: 0, ghost: 0, dims: false }); document.querySelectorAll('[data-look]').forEach((x) => { if (x.type === 'checkbox') x.checked = false; else x.value = 0; }); }
   if (a === 'step-prev') openSteps(stepAt - 1);
   if (a === 'step-next') { if (stepAt < issues.length - 1) openSteps(stepAt + 1); else { closeModal(); view.select(null); } }

@@ -732,6 +732,8 @@ export function createView(host, { onPick, onHolo = () => {}, onMove = () => {} 
     update,
     updateRoom,
     setLook(o) { Object.assign(look, o); applyLook(); },
+    // тёмная тема: тёмный фон сцены (голограмма потом вернётся к этому же фону)
+    setDark(on) { bgDay.set(on ? '#1a1e24' : '#eef0f3'); if (!holo.on && holo.t === 0) scene.background.copy(bgDay); },
     look: () => ({ ...look }),
     isRoom: () => roomMode,
     select,
