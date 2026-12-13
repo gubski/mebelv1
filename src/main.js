@@ -1093,7 +1093,7 @@ $('#name').addEventListener('change', (e) => {
 });
 // события панелей в режиме «Помещение»
 document.addEventListener('click', (e) => { if (tab === 'room' && e.target.closest('#panel,#specs')) roomUI.onClick(e); });
-document.addEventListener('change', (e) => { if (tab === 'room' && e.target.closest('#panel,#specs')) roomUI.onChange(e); });
+document.addEventListener('change', (e) => { if (tab === 'room' && e.target.closest('#panel,#specs,.rtools')) roomUI.onChange(e); });
 $('#undo').onclick = () => step(undo, redo);
 $('#redo').onclick = () => step(redo, undo);
 document.addEventListener('keydown', (e) => {

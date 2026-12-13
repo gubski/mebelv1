@@ -1,7 +1,7 @@
 // Вкладка «Помещение»: план сверху, развёртки стен, 3D всей комнаты; слева — комната и каталог, справа — модули и проверка.
 // Помещение хранится отдельно от «текущего изделия»: модуль открывается в обычном редакторе кнопкой «Изменить».
 
-import { ROOM_TYPES, APPLIANCES, WALLS, OPENINGS, newRoom, itemFrom, nextSpot, addItem, freeSpot, dimsOf, itemName, wallLen, spanOf, placeOf, xfBox, KITCHEN, snapU, dragPlace } from './room.js';
+import { ROOM_TYPES, APPLIANCES, WALLS, OPENINGS, newRoom, itemFrom, nextSpot, addItem, freeSpot, dimsOf, itemName, wallLen, spanOf, placeOf, xfBox, KITCHEN, snapU, moveItem } from './room.js';
 import { DECORS, newId, PRODUCTS } from './model.js';
 
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -17,6 +17,7 @@ export function createRoomUI({ host, get, commit, onEdit, onSelect, notify }) {
         <button data-rv="3d">3D</button><button data-rv="plan">План</button><button data-rv="wall">Развёртка стены</button></div>
       <span class="rt-3d"><button data-ra="doors">Открыть двери</button>
         <label class="tog inl"><input type="checkbox" data-rk="walls" checked> Стены</label>
+        <label class="tog inl" title="Вкл: модули не заходят друг в друга и в стены. Выкл: ставьте куда угодно, хоть внахлёст"><input type="checkbox" data-rrule="collide" checked> Столкновения</label>
         <span class="seg"><button data-ra="v-iso">3/4</button><button data-ra="v-front">Спереди</button><button data-ra="v-top">Сверху</button></span></span>
       <span class="rt-wall seg" role="group" aria-label="Стена">${Object.entries(WALLS).map(([k, v]) => `<button data-rw="${k}">${esc(v.replace(' стена', ''))}</button>`).join('')}</span>
       <span class="hint rt-hint"></span>
@@ -31,11 +32,12 @@ export function createRoomUI({ host, get, commit, onEdit, onSelect, notify }) {
     host.querySelectorAll('[data-rw]').forEach((x) => x.setAttribute('aria-pressed', x.dataset.rw === st.wall));
     host.querySelector('.rt-3d').hidden = st.view !== '3d';
     host.querySelector('.rt-wall').hidden = st.view !== 'wall';
-    host.querySelector('.rt-hint').textContent = !RM ? '' : st.view === 'plan' ? 'Тяните модуль мышью вдоль стены; свободно стоящий — куда угодно. Щелчок — выбрать.' : st.view === '3d' ? 'Тяните модуль мышью по полу — он прилипнет к стене; Alt — без прилипания. Щелчок — выбрать (он же откроется в «Дизайнере»), двойной — открыть двери.' : '';
+    host.querySelector('.rt-hint').textContent = !RM ? '' : st.view === 'plan' ? 'Тяните модуль мышью вдоль стены; свободно стоящий — куда угодно. Щелчок — выбрать.' : st.view === '3d' ? 'Тяните модуль по полу; Shift — вверх-вниз; стрелки у выбранного — по одной оси. У стены (ближе 20 см) прилипает и разворачивается, дальше — стоит свободно; Alt — без прилипания. Щелчок — выбрать, двойной — открыть двери.' : '';
     viewHost.hidden = st.view !== '3d' || !RM;
     svgHost.hidden = st.view === '3d' && !!RM;
     if (!RM) { svgHost.innerHTML = chooserHtml(); return; }
-    if (st.view === '3d') { view.updateRoom(RM, b, { walls: st.walls }); view.select(sel ? b.parts.filter((p) => p.item === sel).map((p) => p.id).concat([`${sel}:appl`]) : null); return; }
+    const cb = host.querySelector('[data-rrule="collide"]'); if (cb) cb.checked = RM.rules?.collide !== false;
+    if (st.view === '3d') { view.updateRoom(RM, b, { walls: st.walls, sel }); view.select(sel ? b.parts.filter((p) => p.item === sel).map((p) => p.id).concat([`${sel}:appl`]) : null); return; }
     svgHost.innerHTML = st.view === 'plan' ? planSvg(RM, b, sel) : wallSvg(RM, b, st.wall, sel);
   }
   const chooserHtml = () => `<div class="rchoose"><h2>Какое помещение планируем?</h2>
@@ -307,6 +309,7 @@ export function createRoomUI({ host, get, commit, onEdit, onSelect, notify }) {
     const el = e.target, { sel } = get();
     const v = parseFloat(el.value);
     if (el.dataset.rk) { st[el.dataset.rk] = el.checked; render(); return; }
+    if (el.dataset.rrule) { commit((RM) => { RM.rules[el.dataset.rrule] = el.checked; }); return; }
     if (el.dataset.rdim && v > 0) commit((RM) => { RM.room[el.dataset.rdim] = v; });
     if (el.dataset.rset) commit((RM) => {
       const k = el.dataset.rset;
@@ -367,14 +370,17 @@ export function createRoomUI({ host, get, commit, onEdit, onSelect, notify }) {
     commit((RM) => { const it = item(RM, d.it.id); if (it.wall === 'free') { it.cx = d.cx0 + d.d[0]; it.cz = d.cz0 + d.d[1]; } else if (d.u !== undefined) it.u = d.u; });
   });
   // 3D: модуль тянут мышью, (x, z) — где сейчас должен быть его центр в плане
-  function dragCalc(id, x, z, free) {
+  // 3D: at = { x, z, y } в мм; alt — без прилипания. null — туда нельзя (столкновение).
+  function dragCalc(id, at, alt) {
     const { R: RM } = get(), it = item(RM, id);
     if (!it) return null;
-    const np = dragPlace(RM, it, x, z, free), pl = placeOf(RM, { ...it, ...np });
-    const text = np.wall === 'free' ? `Свободно · центр ${R(np.cx)} × ${R(np.cz)} мм` : `${WALL_SHORT[np.wall]} стена · от левого края ${R(np.u)} мм`;
-    return { O: pl.O, r: pl.r, text };
+    const np = moveItem(RM, it, at, { snap: !alt });
+    if (!np) return null;
+    const pl = placeOf(RM, { ...it, ...np }), h = R(np.y || 0);
+    const text = (np.wall === 'free' ? `Свободно · центр ${R(np.cx)} × ${R(np.cz)} мм` : `${WALL_SHORT[np.wall]} стена · от левого края ${R(np.u)} мм`) + ` · от пола ${h} мм`;
+    return { O: pl.O, r: pl.r, text, np };
   }
-  function dragCommit(id, x, z, free) { commit((RM) => { const it = item(RM, id); if (it) Object.assign(it, dragPlace(RM, it, x, z, free)); }); onSelect(id); }
+  function dragCommit(id, np) { commit((RM) => { const it = item(RM, id); if (it && np) Object.assign(it, np); }); onSelect(id); }
   function onSelectSoft(id, g) { svgHost.querySelectorAll('.pl-it.on').forEach((x) => x.classList.remove('on')); g.querySelector('.pl-it')?.classList.add('on'); }
 
   host.addEventListener('click', onClick);

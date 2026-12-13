@@ -1,12 +1,13 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
+import { TransformControls } from 'three/examples/jsm/controls/TransformControls.js';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { GTAOPass } from 'three/examples/jsm/postprocessing/GTAOPass.js';
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
-import { textureFor, SURFACE } from './textures.js';
+import { texSet, boxUV, SURFACE } from './textures.js';
 import { handlePlace } from './drill.js';
 import { hardwarePlace } from './hardware.js';
 
@@ -120,25 +121,23 @@ export function createView(host, { onPick, onHolo = () => {}, onMove = () => {},
   const selMat = new THREE.MeshStandardMaterial({ color: '#e0453a', roughness: 0.6 });
   let meshes = [], selected = null, fronts = 'solid', framed = false, lastSize = null;
 
-  const texCache = new Map();
-  // Текстура по главной (самой большой) грани детали.
-  const texFor = (p) => {
-    const [, , , w, h, d] = p.box;
-    const thin = Math.min(w, h, d);
-    const [u, v] = thin === d ? [w, h] : thin === h ? [w, d] : [d, h];
-    const key = `${p.texture}|${Math.round(u / 100)}|${Math.round(v / 100)}`;
-    if (!texCache.has(key)) texCache.set(key, textureFor(p.texture, u, v));
-    return texCache.get(key);
-  };
+  // Материал детали: общий набор карт (цвет, рельеф, блеск) на материал; развёртку в мм делает addBox.
   const matFor = (p) => {
     const isFront = p.mat === 'front';
     const ghost = isFront && fronts === 'ghost';
-    const surf = SURFACE[p.texture] || SURFACE.none;
-    const o = { color: p.color, map: p.texture ? texFor(p) : null, roughness: surf.roughness, metalness: surf.metalness, transparent: ghost, opacity: ghost ? 0.18 : 1, depthWrite: !ghost };
+    const surf = SURFACE[p.texture] || SURFACE.none, ts = p.texture ? texSet(p.texture) : null;
+    // polygonOffset: грань чуть «отодвинута», чтобы линии рёбер не пропадали пунктиром
+    const o = { color: p.color, map: ts?.map || null, roughness: surf.roughness, metalness: surf.metalness, transparent: ghost, opacity: ghost ? 0.18 : 1, depthWrite: !ghost, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 };
+    if (ts && real) {
+      o.normalMap = ts.normalMap; o.normalScale = new THREE.Vector2(ts.bump, ts.bump);
+      o.roughnessMap = ts.roughnessMap; o.roughness = Math.min(1, surf.roughness / 0.7);
+    }
     // глянец (эмаль, акрил, лак): прозрачный слой лака с бликом поверх цвета
     if (real && surf.roughness < 0.3) return new THREE.MeshPhysicalMaterial({ ...o, roughness: Math.max(0.25, surf.roughness * 2), clearcoat: 1, clearcoatRoughness: surf.roughness * 0.6 });
     return new THREE.MeshStandardMaterial(o);
   };
+  // сдвиг рисунка детали в мм — по ключу, постоянный: соседние детали не копируют друг друга
+  const hashShift = (k, t) => { let h = 2166136261; for (const ch of String(k)) h = Math.imul(h ^ ch.charCodeAt(0), 16777619) >>> 0; return [(h % 997) / 997 * t[0], ((h >>> 10) % 991) / 991 * t[1]]; };
 
   // Каждая деталь лежит в своём «держателе»: outer — для голограммы (разлёт), mover — дверь/ящик (открывание).
   let units = [], curM = null;
@@ -195,6 +194,14 @@ export function createView(host, { onPick, onHolo = () => {}, onMove = () => {},
     // реалистично: кромка скруглена на 1 мм (у тонких деталей меньше) — ловит свет, как настоящая
     const rr = Math.min(1, Math.min(w, h, d) / 3);
     const geo = real && rr > 0.2 ? new RoundedBoxGeometry(w * S, h * S, d * S, 2, rr * S) : box;
+    // текстура в настоящем масштабе: волокна вдоль длинной стороны детали; фасады — общий рисунок
+    // на всё изделие (соседние фасады продолжают друг друга), остальные — свой кусок листа
+    if (mat.map && p.texture) {
+      const ts = texSet(p.texture), dims = [w, h, d], thin = dims.indexOf(Math.min(...dims));
+      const grain = p.grain ?? [0, 1, 2].filter((k) => k !== thin).sort((a, b) => dims[b] - dims[a] || (a === 1 ? -1 : 1))[0];
+      const front = p.mat === 'front' || p.mat === 'top';
+      boxUV(geo, { size: dims, org: front ? [x, y, z] : [0, 0, 0], grain, tile: ts.tile, shift: front ? [0, 0] : hashShift(p.id || p.key, ts.tile), S });
+    }
     const mesh = new THREE.Mesh(geo, mat);
     mesh.position.set((x + w / 2 - curM.W / 2) * S, (y + h / 2) * S, (z + d / 2 - curM.D / 2) * S);
     mesh.castShadow = mesh.receiveShadow = true;
@@ -275,7 +282,7 @@ export function createView(host, { onPick, onHolo = () => {}, onMove = () => {},
     lastDraw = () => update(m, built);
     group.clear();
     meshes = []; units = []; root = group; pre = ''; curItem = null; roomMode = false; target = group; hwGroups = [];
-    shellOn(false);
+    shellOn(false); gizmoOn(null);
     drawModel(m, built);
     buildDims(m);
     const size = `${m.W}|${m.H}|${m.D}`;
@@ -414,6 +421,7 @@ export function createView(host, { onPick, onHolo = () => {}, onMove = () => {},
     holo.on = on;
     holoApply(on);
     hint.hidden = !on;
+    gizmoHelper.visible = !on && !!gz;
     onHolo(on);
   }
   const hint = document.createElement('div');
@@ -580,7 +588,7 @@ export function createView(host, { onPick, onHolo = () => {}, onMove = () => {},
       holder.position.set((e.O[0] - RW / 2) * S, e.O[1] * S, (e.O[2] - RD / 2) * S);
       holder.rotation.y = (e.r * Math.PI) / 180;
       group.add(holder);
-      holders.set(it.id, { holder, c: [e.box[0] + e.box[3] / 2, e.box[2] + e.box[5] / 2], R });
+      holders.set(it.id, { holder, c: [e.box[0] + e.box[3] / 2, e.box[2] + e.box[5] / 2], y0: e.box[1], hh: e.box[4], R });
       const inner = new THREE.Group();
       holder.add(inner);
       if (e.m) {
@@ -632,6 +640,7 @@ export function createView(host, { onPick, onHolo = () => {}, onMove = () => {},
     curM = roomM; root = group; target = group;
     for (const p of b.parts) if (!p.item || p.key0 === 'front') addBox(p, p.box, matFor(p));
     if (!framed || lastSize !== `room|${RW}|${RD}|${RH}`) { frameRoom(R); framed = true; lastSize = `room|${RW}|${RD}|${RH}`; }
+    gizmoOn(opt.sel);
     settle();
   }
   function frameRoom(R) {
@@ -812,16 +821,31 @@ export function createView(host, { onPick, onHolo = () => {}, onMove = () => {},
     ray.setFromCamera(ptr, camera);
     return ray.ray.intersectPlane(plane, new THREE.Vector3());
   };
+  // Shift — вверх-вниз (плоскость повёрнута к камере), иначе по полу. Стрелки у выбранного модуля — по одной оси.
+  // Куда встанет (стена, прилипание, столкновения) решает roomDrag.calc; null — туда нельзя, модуль стоит где был.
+  const holderAt = (h, r) => {
+    const { W: RW, D: RD } = h.R.room;
+    h.holder.position.set((r.O[0] - RW / 2) * S, r.O[1] * S, (r.O[2] - RD / 2) * S);
+    h.holder.rotation.y = (r.r * Math.PI) / 180;
+  };
+  const showTip = (e, text) => {
+    const rect = renderer.domElement.getBoundingClientRect();
+    tip.hidden = false; tip.textContent = text;
+    tip.style.left = `${e.clientX - rect.left + 14}px`; tip.style.top = `${e.clientY - rect.top + 14}px`;
+  };
   host.addEventListener('pointerdown', (e) => {
-    if (!roomMode || !roomDrag || holo.on || moveOn || e.button !== 0 || e.target !== renderer.domElement) return;
+    if (!roomMode || !roomDrag || holo.on || moveOn || e.button !== 0 || e.target !== renderer.domElement || gizmo.axis) return;
     const rect = renderer.domElement.getBoundingClientRect();
     ptr.set(((e.clientX - rect.left) / rect.width) * 2 - 1, -((e.clientY - rect.top) / rect.height) * 2 + 1);
     ray.setFromCamera(ptr, camera);
     const hit = ray.intersectObjects(meshes, false)[0], id = hit?.object.userData.part?.item, h = id && holders.get(id);
     if (!h) return;
     controls.enabled = false; // тянем модуль, а не крутим камеру
-    const plane = new THREE.Plane(new THREE.Vector3(0, 1, 0), -hit.point.y);
-    rd = { id, h, plane, start: hit.point.clone(), sx: e.clientX, sy: e.clientY, moved: false, at: null, pos: h.holder.position.clone(), rot: h.holder.rotation.y };
+    const up = e.shiftKey;
+    let plane;
+    if (up) { const n = camera.getWorldDirection(new THREE.Vector3()).setY(0).normalize().negate(); plane = new THREE.Plane().setFromNormalAndCoplanarPoint(n, hit.point); }
+    else plane = new THREE.Plane(new THREE.Vector3(0, 1, 0), -hit.point.y);
+    rd = { id, h, plane, up, start: hit.point.clone(), sx: e.clientX, sy: e.clientY, moved: false, np: null };
   }, true);
   addEventListener('pointermove', (e) => {
     if (!rd) return;
@@ -829,24 +853,49 @@ export function createView(host, { onPick, onHolo = () => {}, onMove = () => {},
     const pt = cursorAt(e, rd.plane);
     if (!pt) return;
     rd.moved = true;
-    const x = rd.h.c[0] + (pt.x - rd.start.x) / S, z = rd.h.c[1] + (pt.z - rd.start.z) / S;
-    const r = roomDrag.calc(rd.id, x, z, e.altKey);
-    if (!r) return;
-    rd.at = [x, z, e.altKey];
-    const { W: RW, D: RD } = rd.h.R.room;
-    rd.h.holder.position.set((r.O[0] - RW / 2) * S, r.O[1] * S, (r.O[2] - RD / 2) * S);
-    rd.h.holder.rotation.y = (r.r * Math.PI) / 180;
-    renderer.domElement.style.cursor = 'grabbing';
-    const rect = renderer.domElement.getBoundingClientRect();
-    tip.hidden = false; tip.textContent = r.text;
-    tip.style.left = `${e.clientX - rect.left + 14}px`; tip.style.top = `${e.clientY - rect.top + 14}px`;
+    const at = rd.up ? { y: rd.h.y0 + (pt.y - rd.start.y) / S } : { x: rd.h.c[0] + (pt.x - rd.start.x) / S, z: rd.h.c[1] + (pt.z - rd.start.z) / S };
+    const r = roomDrag.calc(rd.id, at, e.altKey);
+    renderer.domElement.style.cursor = rd.up ? 'ns-resize' : 'grabbing';
+    if (!r) { showTip(e, 'Здесь занято — выключите «Столкновения», чтобы ставить внахлёст'); return; }
+    rd.np = r.np;
+    holderAt(rd.h, r);
+    showTip(e, r.text);
   });
   addEventListener('pointerup', () => {
     if (!rd) return;
     const d = rd; rd = null;
     controls.enabled = true; tip.hidden = true; renderer.domElement.style.cursor = '';
-    if (d.moved && d.at) roomDrag.commit(d.id, ...d.at);
+    if (d.moved && d.np) roomDrag.commit(d.id, d.np);
   });
+  // стрелки (x — красная, y — зелёная, z — синяя) у выбранного модуля; держим их за «точку» в центре верха модуля
+  const gizmo = new TransformControls(camera, renderer.domElement);
+  gizmo.setSize(0.8); gizmo.setSpace('world');
+  const gizmoPt = new THREE.Object3D(); scene.add(gizmoPt);
+  const gizmoHelper = gizmo.getHelper(); scene.add(gizmoHelper);
+  let gz = null; // { id, h, last }
+  gizmo.addEventListener('dragging-changed', (ev) => {
+    controls.enabled = !ev.value;
+    if (!gz) return;
+    if (!ev.value) { tip.hidden = true; if (gz.np) roomDrag.commit(gz.id, gz.np); gz.np = null; }
+  });
+  gizmo.addEventListener('objectChange', () => {
+    if (!gz || !gizmo.dragging) return;
+    const { W: RW, D: RD } = gz.h.R.room;
+    const at = { x: gizmoPt.position.x / S + RW / 2, z: gizmoPt.position.z / S + RD / 2, y: gizmoPt.position.y / S - gz.h.hh };
+    const r = roomDrag.calc(gz.id, at, false);
+    const ev = gz.lastEv || { clientX: 0, clientY: 0 };
+    if (!r) { showTip(ev, 'Здесь занято — выключите «Столкновения», чтобы ставить внахлёст'); return; }
+    gz.np = r.np; holderAt(gz.h, r); showTip(ev, r.text);
+  });
+  renderer.domElement.addEventListener('pointermove', (e) => { if (gz) gz.lastEv = e; });
+  function gizmoOn(id) {
+    const h = id && roomMode && roomDrag && holders.get(id);
+    gz = h ? { id, h, np: null } : null;
+    if (!h) { gizmo.detach(); gizmoHelper.visible = false; return; }
+    const { W: RW, D: RD } = h.R.room;
+    gizmoPt.position.set((h.c[0] - RW / 2) * S, (h.y0 + h.hh) * S, (h.c[1] - RD / 2) * S);
+    gizmo.attach(gizmoPt); gizmoHelper.visible = !holo.on;
+  }
   // курсор «рука» над модулями в помещении
   renderer.domElement.addEventListener('pointermove', (e) => {
     if (!roomMode || !roomDrag || rd || moveOn || holo.on || e.buttons) return;

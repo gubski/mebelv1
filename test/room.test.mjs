@@ -121,26 +121,46 @@ test('стоимость: ведомость количеств для поме�
   assert.doesNotMatch(csv, /\d\.\d/, 'дробные — через запятую');
 });
 
-test('dragPlace: тянем модуль мышью — прилипает к ближайшей стене, не уходит в стену', async () => {
-  const { newRoom, addItem, dragPlace, placeOf, itemBox, ROOM_TYPES } = await import('../src/room.js');
+test('moveItem: тянем модуль в любую сторону — стена, свободно, высота, столкновения', async () => {
+  const { newRoom, addItem, moveItem, placeOf, itemBox, ROOM_TYPES } = await import('../src/room.js');
   const R = newRoom('office');
   const c = Object.values(ROOM_TYPES.office.catalog).flat().find((x) => x.name === 'Шкаф книжный');
   const { it } = addItem(R, c, 'b');
-  // за пределы слева по задней стене — упирается в 0
-  let p = dragPlace(R, it, 100, 100);
+  const D = itemBox(R, it)[5];
+  // вдоль задней стены за край — упирается в 0
+  let p = moveItem(R, it, { x: 100, z: D / 2 });
   assert.equal(p.wall, 'b'); assert.equal(p.u, 0);
-  // к левой стене — переезжает на неё, поворот 90
-  p = dragPlace(R, it, 150, 1500);
+  // к левой стене — переезжает на неё, поворот 90, внутри комнаты
+  p = moveItem(R, it, { x: D / 2 + 50, z: 1500 });
   assert.equal(p.wall, 'l');
   Object.assign(it, p);
   assert.equal(placeOf(R, it).r, 90);
   const bx = itemBox(R, it);
   assert.ok(bx[0] >= 0 && bx[2] >= 0 && bx[2] + bx[5] <= R.room.D, 'внутри комнаты');
-  // прилипание к краю стены (в пределах 40 мм)
-  p = dragPlace(R, it, R.room.W - 450 - 25, 50);
-  assert.equal(p.wall, 'b'); assert.equal(p.u, R.room.W - 900);
-  // свободно стоящий — не выходит за стены
-  Object.assign(it, { wall: 'free', cx: 1000, cz: 1000, rot: 0 });
-  p = dragPlace(R, it, -1000, 99999);
-  assert.equal(p.cx, 450); assert.equal(p.cz, R.room.D - 160);
+  // от стены дальше 20 см — стоит свободно, поворот сохраняется
+  p = moveItem(R, it, { x: 1200, z: 1500 });
+  assert.equal(p.wall, 'free'); assert.equal(p.rot, 90); assert.equal(p.cx, 1200);
+  Object.assign(it, p);
+  // вверх: можно поднять, но не выше потолка
+  p = moveItem(R, it, { y: 300 });
+  assert.equal(p.y, 300);
+  p = moveItem(R, it, { y: 99999 });
+  assert.equal(p.y + itemBox(R, it)[4], R.room.H);
+  // свободный при столкновениях не выходит за стены; без столкновений — куда угодно
+  p = moveItem(R, it, { x: -1000, z: 99999 });
+  const b2 = itemBox(R, { ...it, ...p });
+  assert.ok(b2[0] >= 0 && b2[2] + b2[5] <= R.room.D + 0.5);
+  p = moveItem(R, it, { x: -1000, z: 1500 }, { collide: false, snap: false });
+  assert.equal(p.cx, -1000);
+  // второй модуль на месте первого — выталкивается вплотную; без столкновений встаёт внахлёст
+  Object.assign(it, { wall: 'b', u: 0, y: 0 });
+  const { it: it2 } = addItem(R, c, 'b');
+  const W = itemBox(R, it)[3];
+  p = moveItem(R, it2, { x: W / 2 + 100, z: D / 2 });
+  const a = itemBox(R, it), b = itemBox(R, { ...it2, ...p });
+  assert.ok(b[0] >= a[0] + a[3] - 0.5 || b[1] >= a[1] + a[4] - 0.5, 'не внахлёст');
+  p = moveItem(R, it2, { x: W / 2 + 100, z: D / 2 }, { collide: false, snap: false });
+  assert.equal(p.u, 100);
+  R.rules.collide = false;
+  assert.equal(moveItem(R, it2, { x: W / 2 + 100, z: D / 2 }, { snap: false }).u, 100, 'настройка комнаты');
 });

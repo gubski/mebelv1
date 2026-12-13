@@ -489,20 +489,66 @@ export function snapU(R0, it, u, free = false, wall = it.wall) {
 // Куда встанет элемент, если его центр (в плане) тянут в точку (x, z) комнаты.
 // У стены — к ближайшей стене (текущей отдаём небольшое предпочтение, чтобы у угла не прыгало),
 // свободно стоящий — куда угодно, но не в стену. Возвращает поля для Object.assign(it, …).
-export function dragPlace(R0, it, x, z, free = false) {
-  const { W: RW, D: RD } = R0.room, dm = dimsOf(it);
-  if (it.wall === 'free') {
-    const rot = ((it.rot || 0) % 360 + 360) % 360, sw = rot % 180 ? dm.D : dm.W, sd = rot % 180 ? dm.W : dm.D;
-    const fit = (v, s, L) => {
-      let c = free ? Math.round(v) : Math.round(v / 10) * 10;
-      if (!free) { if (Math.abs(c - s / 2) < 40) c = s / 2; if (Math.abs(c - (L - s / 2)) < 40) c = L - s / 2; }
-      return Math.max(s / 2, Math.min(L - s / 2, c));
-    };
-    return { wall: 'free', cx: fit(x, sw, RW), cz: fit(z, sd, RD), rot };
+// Сдвинуть элемент в любую сторону. at = { x, z } — центр в плане, y — низ, мм (что не задано — как было).
+// opt.snap (по умолчанию да): прилипание к стене (≤ 200 мм — встаёт к ней и разворачивается), к соседям,
+// к полу и к верху других модулей, шаг 10 мм. opt.collide (по умолчанию R.rules.collide, да): не заходит
+// в другие предметы и в стены — выталкивается по кратчайшему направлению; null — места нет.
+// Без столкновений можно ставить куда угодно, хоть внахлёст (проверка покажет наложение).
+const WALL_ROT = { b: 0, l: 90, f: 180, r: 270 };
+export function moveItem(R0, it, at = {}, opt = {}) {
+  const snap = opt.snap !== false, collide = opt.collide ?? R0.rules?.collide !== false;
+  const { W: RW, D: RD, H: RH } = R0.room, dm = dimsOf(it), cur = itemBox(R0, it);
+  const x = at.x ?? cur[0] + cur[3] / 2, z = at.z ?? cur[2] + cur[5] / 2;
+  const st = (v) => (snap ? Math.round(v / 10) * 10 : Math.round(v));
+  // высота
+  let y = at.y ?? (it.y || 0);
+  if (snap) {
+    const tops = [0, RH - dm.H];
+    for (const o of R0.items) {
+      if (o === it || o.id === it.id) continue;
+      const b = itemBox(R0, o);
+      if (b[0] < x + 1 && b[0] + b[3] > x - 1 && b[2] < z + 1 && b[2] + b[5] > z - 1) tops.push(b[1] + b[4], b[1] - dm.H);
+    }
+    const near = tops.filter((t) => Math.abs(t - y) < 40).sort((a, b) => Math.abs(a - y) - Math.abs(b - y))[0];
+    y = near ?? st(y);
+  } else y = Math.round(y);
+  y = Math.max(0, collide ? Math.min(RH - dm.H, y) : y);
+  // к стене или свободно
+  const gap = { b: z - dm.D / 2, f: RD - z - dm.D / 2, l: x - dm.D / 2, r: RW - x - dm.D / 2 };
+  if (it.wall in gap) gap[it.wall] -= 150;
+  const wall = Object.keys(gap).sort((a, c) => gap[a] - gap[c])[0];
+  let res;
+  const g0 = gap[wall] + (wall === it.wall ? 150 : 0); // настоящий зазор до стены
+  if (snap ? g0 < 200 : Math.abs(g0) < 2) {
+    const along = { b: x, f: RW - x, l: RD - z, r: z }[wall] - dm.W / 2;
+    res = { wall, u: snap ? snapU(R0, it, along, false, wall) : collide ? Math.max(0, Math.min(wallLen(R0, wall) - dm.W, Math.round(along))) : Math.round(along), y };
+  } else {
+    const rot = it.wall === 'free' ? ((it.rot || 0) % 360 + 360) % 360 : WALL_ROT[it.wall];
+    const sw = rot % 180 ? dm.D : dm.W, sd = rot % 180 ? dm.W : dm.D;
+    const fit = (v, s, L) => { let c = st(v); if (snap) { if (Math.abs(c - s / 2) < 40) c = s / 2; if (Math.abs(c - (L - s / 2)) < 40) c = L - s / 2; } return collide ? Math.max(s / 2, Math.min(L - s / 2, c)) : c; };
+    res = { wall: 'free', cx: fit(x, sw, RW), cz: fit(z, sd, RD), rot, y };
   }
-  const dist = { b: z, f: RD - z, l: x, r: RW - x };
-  if (it.wall in dist) dist[it.wall] -= 150;
-  const wall = Object.keys(dist).sort((a, c) => dist[a] - dist[c])[0];
-  const along = { b: x, f: RW - x, l: RD - z, r: z }[wall];
-  return { wall, u: snapU(R0, it, along - dm.W / 2, free, wall) };
+  if (!collide) return res;
+  // столкновения: выталкиваем по самой короткой оси (у стенных — только вдоль стены и по высоте)
+  const others = R0.items.filter((o) => o !== it && o.id !== it.id).map((o) => itemBox(R0, o));
+  for (let k = 0; k < 12; k++) {
+    const b = itemBox(R0, { ...it, ...res });
+    const hit = others.find((o) => [0, 1, 2].every((a) => Math.min(b[a] + b[a + 3], o[a] + o[a + 3]) - Math.max(b[a], o[a]) > 1));
+    if (!hit) return res;
+    const opts = [];
+    for (const a of res.wall === 'free' ? [0, 1, 2] : [{ b: 0, f: 0, l: 2, r: 2 }[res.wall], 1]) {
+      opts.push({ a, d: hit[a] + hit[a + 3] - b[a] }, { a, d: hit[a] - (b[a] + b[a + 3]) });
+    }
+    const ok = opts.filter((o) => {
+      if (o.a === 1) return res.y + o.d >= 0 && res.y + o.d + dm.H <= RH + 0.5;
+      const lo = b[o.a] + o.d, L = o.a === 0 ? RW : RD;
+      return lo >= -0.5 && lo + b[o.a + 3] <= L + 0.5;
+    }).sort((p, q) => Math.abs(p.d) - Math.abs(q.d));
+    if (!ok.length) return null;
+    const { a, d } = ok[0];
+    if (a === 1) res.y += d;
+    else if (res.wall === 'free') { if (a === 0) res.cx += d; else res.cz += d; }
+    else res.u += { b: d, f: -d, l: -d, r: d }[res.wall];
+  }
+  return null;
 }
