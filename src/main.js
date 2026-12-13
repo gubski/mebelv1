@@ -12,6 +12,9 @@ import { createDesigner } from './designer.js';
 import { createScratch } from './scratch.js';
 import { isB3D, readB3D, b3dToParts, materialColors, modelToB3D, packSide, unpackSide, toB64, fromB64 } from './basis.js';
 import { newRef, putSide, getSide } from './b3dstore.js';
+import { buildRoom, checkRoom, migrateRoom, roomAsProject, itemName } from './room.js';
+import { createRoomUI } from './roomui.js';
+import { drillMap } from './drill.js';
 import './style.css';
 
 const $ = (s) => document.querySelector(s);
@@ -19,11 +22,14 @@ const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '
 const n1 = (v) => (Math.round(v * 10) / 10).toLocaleString('ru-RU');
 const mm = (v) => String(v).replace('.', ',');
 const KEY = 'mebel3d.project';
+const ROOMKEY = 'mebel3d.room';
 const UIKEY = 'mebel3d.ui';
 
 let m, built, layoutWarnings = [], sel = [], issues = [], knownErr = null; // sel — ключи выделенных деталей
 let tab = 'asm', paint = { on: false, color: 'sonoma', scope: 'one' }, partRow = 0;
 const undo = [], redo = [];
+// Помещение (комната с модулями) хранится отдельно. editing — id модуля, который сейчас открыт в редакторе как m.
+let RM = null, RB = null, roomIssues = [], roomSel = null, editing = null, wsScope = 'item';
 const ui = (() => { try { return JSON.parse(localStorage.getItem(UIKEY)) || {}; } catch (e) { return {}; } })();
 const saveUi = () => { try { localStorage.setItem(UIKEY, JSON.stringify(ui)); } catch (e) { /* нет хранилища */ } };
 
@@ -32,19 +38,61 @@ function load() {
   return exampleWardrobe();
 }
 
+function loadRoom() {
+  try { const s = localStorage.getItem(ROOMKEY); if (s) return migrateRoom(JSON.parse(s)); } catch (e) { /* нет хранилища */ }
+  return null;
+}
+const editItem = () => (RM && editing ? RM.items.find((x) => x.id === editing) : null);
 function recompute() {
   if (m.type === 'free') normalizeFree(m);
   layoutWarnings = solve(m);
   built = build(m);
-  try { localStorage.setItem(KEY, JSON.stringify(m)); } catch (e) { /* нет хранилища */ }
+  if (RM) {
+    RB = buildRoom(RM);
+    roomIssues = checkRoom(RM, RB);
+    if (roomSel && !RM.items.some((x) => x.id === roomSel)) roomSel = null;
+  }
+  try {
+    if (!editing) localStorage.setItem(KEY, JSON.stringify(m));
+    if (RM) localStorage.setItem(ROOMKEY, JSON.stringify(RM)); else localStorage.removeItem(ROOMKEY);
+  } catch (e) { /* нет хранилища */ }
+}
+// снимок для отмены: изделие, помещение и какой модуль открыт
+const snap = () => JSON.stringify({ m, RM, editing });
+function restore(str) {
+  const d = JSON.parse(str);
+  if (!d || !d.m) { m = migrate(d); return; } // старый формат истории
+  m = migrate(d.m); RM = d.RM ? migrateRoom(d.RM) : null; editing = d.editing || null;
+  const it = editItem();
+  if (it) it.m = m; else editing = null;
+}
+// правка помещения: fn(RM) может вернуть { replace: новое помещение }
+function commitRoom(fn) {
+  undo.push(snap());
+  if (undo.length > 100) undo.shift();
+  redo.length = 0;
+  const r = RM ? fn(RM) : fn(null);
+  if (r?.replace) { RM = r.replace; roomSel = null; if (editing) leaveModule(false); }
+  const it = editItem();
+  if (editing && !it) leaveModule(false); else if (it) m = it.m;
+  recompute();
+  render();
+}
+// выйти из модуля: в редакторе снова отдельное изделие
+function leaveModule(rerender = true) {
+  editing = null;
+  try { const s0 = localStorage.getItem(KEY); m = s0 ? migrate(JSON.parse(s0)) : exampleWardrobe(); } catch (e) { m = exampleWardrobe(); }
+  if (rerender) { recompute(); render(); view.reframe(m); }
 }
 
 // Любая правка проходит через commit: история, пересчёт, перерисовка.
 function commit(fn) {
-  undo.push(JSON.stringify(m));
+  undo.push(snap());
   if (undo.length > 100) undo.shift();
   redo.length = 0;
   const extra = fn(m) || [];
+  const it = editItem();
+  if (it) it.m = m; // модуль помещения правится в обычном редакторе
   recompute();
   layoutWarnings = [...new Set([...(Array.isArray(extra) ? extra : []), ...layoutWarnings])];
   render();
@@ -57,8 +105,8 @@ function commit(fn) {
 }
 function step(from, to) {
   if (!from.length) return;
-  to.push(JSON.stringify(m));
-  m = migrate(JSON.parse(from.pop()));
+  to.push(snap());
+  restore(from.pop());
   recompute();
   render();
 }
@@ -81,7 +129,43 @@ const dz = createDesigner($('#design'), {
 });
 const fz = createScratch($('#free'), { get: () => ({ m, built }), commit: (fn) => commit(fn), getSel: () => sel, setSel: (k) => setSel(k), getIssues: () => issues });
 fz.setReplace((nm) => { m = nm; setTimeout(() => view.reframe(m)); });
-const ws = createWorkshop($('#ws'), { get: () => ({ m, built }), commit: (fn) => commit(fn), goto3d: () => setTab('asm') });
+const ws = createWorkshop($('#ws'), {
+  get: () => {
+    if (wsScope === 'room' && RM && RB) {
+      // всё помещение: детали всех модулей, присадка — по каждому модулю
+      const drill = () => { const all = new Map(); for (const e of RB.items) if (e.built) for (const [k, h] of drillMap(e.m, e.built)) all.set(`${e.it.id}:${k}`, h); for (const p of RB.parts) if (!all.has(p.key)) all.set(p.key, []); return all; };
+      return { m: roomAsProject(RM, RB), built: RB, room: true, hasRoom: true, drill };
+    }
+    return { m, built, hasRoom: !!RM };
+  },
+  commit: (fn) => commit(fn), goto3d: () => setTab('asm'),
+  setScope: (v) => { wsScope = v; ws.render(); },
+});
+
+// ---------- Помещение ----------
+const roomUI = createRoomUI({
+  host: $('#room'),
+  get: () => ({ R: RM, b: RB, sel: roomSel, issues: roomIssues, openIds: [...openSet] }),
+  commit: (fn) => commitRoom(fn),
+  onSelect: (id) => { roomSel = id; renderRoomSide(); roomUI.render(); },
+  onEdit: (id) => enterModule(id),
+  notify: (what) => { if (what === 'panel') renderPanel(); if (what === 'ws-room') { wsScope = 'room'; setTab('ws'); } },
+});
+const rview = createView(roomUI.viewHost, { onPick: (p) => { roomSel = p?.item || null; renderRoomSide(); roomUI.render(); } });
+roomUI.setView(rview);
+function renderRoomSide() { renderPanel(); renderSpecs(); renderIssueBadge(); }
+function enterModule(id) {
+  const it = RM?.items.find((x) => x.id === id);
+  if (!it?.m) return;
+  if (!editing) { try { localStorage.setItem(KEY, JSON.stringify(m)); } catch (e) { /* нет хранилища */ } }
+  editing = id; m = it.m; sel = []; wsScope = 'item';
+  recompute(); setTab('asm'); render(); view.reframe(m);
+}
+function renderCrumb() {
+  const c = $('#crumb'), it = editItem();
+  c.hidden = !it;
+  if (it) c.innerHTML = `<button data-act="to-room" title="Вернуться к помещению «${esc(RM.name)}»">← ${esc(RM.name)}</button><span class="cr-it">› <b>${esc(itemName(it))}</b></span><button data-act="leave-module" title="Отвязать: дальше работать с ним как с отдельным изделием">Отдельно</button>`;
+}
 
 function onPick(p, o = {}) {
   if (paint.on && p) {
@@ -134,6 +218,7 @@ function secHtml(s, si) {
 }
 
 function renderPanel() {
+  if (tab === 'room') { $('#panel').innerHTML = roomUI.panelHtml(); return; }
   if (simple()) return renderPanelSimple();
   const r = m.rules;
   const isCab = m.type === 'cabinet', isFree = m.type === 'free';
@@ -258,6 +343,7 @@ function openStart() {
       <button class="card" data-st="sketch"><b>По эскизу или чертежу</b><span>Фото, скан, PDF или снимок экрана. Программа сама найдёт перегородки, двери и ящики.</span></button>
       <button class="card" data-st="pick"><b>Выбрать изделие</b><span>Шкафы, прихожие, кухня, ванная, столы — ${Object.keys(PRODUCTS).length - 1} видов. Потом поменяете всё что нужно.</span></button>
       <button class="card" data-st="free"><b>Собрать с нуля</b><span>Из отдельных панелей, как конструктор: для мебели, которой нет в списке.</span></button>
+      <button class="card" data-st="room"><b>Спланировать помещение</b><span>Кухня, гостиная, спальня, прихожая, детская, кабинет, гардеробная, ванная и другие: стены, окна, модули и техника.</span></button>
     </div>
     <div class="st-kinds" hidden>
       <h2>Какое изделие?</h2>
@@ -274,6 +360,7 @@ function openStart() {
     </form>
     <div class="st-links">
       ${hasSaved ? `<button data-st="continue">Продолжить: ${esc(m.name)}</button>` : ''}
+      ${RM && RM.items.length ? `<button data-st="room-continue">Продолжить помещение: ${esc(RM.name)} (${RM.items.length})</button>` : ''}
       <button data-st="example">Пример: шкаф 30605977</button>
       <button data-st="open">Открыть проект или файл Базиса…</button>
     </div>
@@ -310,6 +397,7 @@ function openStart() {
     if (a === 'sketch') { closeStart(); sketch.open({ onBack: () => { if (simple()) openStart(); } }); }
     if (a === 'continue') closeStart();
     if (a === 'free') { closeStart(); setTab('free'); }
+    if (a === 'room' || a === 'room-continue') { closeStart(); setTab('room'); }
     if (a === 'example') { closeStart(); commit(() => { m = exampleWardrobe(); }); view.reframe(m); }
     if (a === 'open') { closeStart(); $('#file').click(); }
   };
@@ -348,7 +436,14 @@ function issuesHtml() {
       ${x.why ? `<span class="why">${esc(x.why)}</span>` : ''}<div class="fx">${fixButtons(x, i)}</div></li>`).join('')}</ol></section>`;
 }
 function renderIssueBadge() {
-  const b = $('#issbtn'), e = issues.filter((x) => x.level === 'error').length;
+  const b = $('#issbtn');
+  if (tab === 'room') {
+    const e = roomIssues.filter((x) => x.level === 'error').length, w = roomIssues.length - e;
+    b.hidden = !roomIssues.length; b.className = `issbtn ${e ? 'error' : 'warn'}`;
+    b.textContent = [e ? plural(e, 'ошибка', 'ошибки', 'ошибок') : '', w ? plural(w, 'замечание', 'замечания', 'замечаний') : ''].filter(Boolean).join(', ');
+    return;
+  }
+  const e = issues.filter((x) => x.level === 'error').length;
   b.hidden = !issues.length;
   b.className = `issbtn ${e ? 'error' : 'warn'}`;
   b.textContent = issueCount();
@@ -398,7 +493,9 @@ document.addEventListener('click', (e) => {
   const a = el.dataset.act;
   if (a === 'iss-fix') applyFix(+el.dataset.i, +el.dataset.f);
   if (a === 'iss-show') { const x = issues[+el.dataset.i]; sel = []; view.select(x.keys); }
-  if (a === 'iss-steps') openSteps(0);
+  if (a === 'iss-steps') { if (tab === 'room') { $('#specs').querySelector('.issues')?.scrollIntoView({ behavior: 'smooth' }); return; } openSteps(0); }
+  if (a === 'to-room') setTab('room');
+  if (a === 'leave-module') leaveModule();
   if (a === 'toast-close') hideToast();
   if (a === 'step-prev') openSteps(stepAt - 1);
   if (a === 'step-next') { if (stepAt < issues.length - 1) openSteps(stepAt + 1); else { closeModal(); view.select(null); } }
@@ -406,6 +503,7 @@ document.addEventListener('click', (e) => {
 
 // ---------- Правая панель: спецификация ----------
 function renderSpecs() {
+  if (tab === 'room') { $('#specs').innerHTML = roomUI.specsHtml(); return; }
   const s = built.summary;
   const cl = cutList(built.parts);
   const isCab = m.type === 'cabinet';
@@ -587,14 +685,22 @@ function render() {
   if (tab === 'ws') ws.render();
   if (tab === 'design') dz.render();
   if (tab === 'free') fz.render();
-  $('#name').value = m.name;
+  if (tab === 'room') roomUI.render();
+  renderCrumb();
+  $('#name').value = tab === 'room' && RM ? RM.name : m.name;
   $('#undo').disabled = !undo.length;
   $('#redo').disabled = !redo.length;
 }
 
 function setTab(t) {
+  const was = tab;
   tab = t;
+  if (t !== 'ws' && wsScope === 'room') wsScope = 'item';
   document.querySelectorAll('[data-tab]').forEach((b) => b.setAttribute('aria-selected', b.dataset.tab === t));
+  $('#room').hidden = t !== 'room';
+  document.body.classList.toggle('in-room', t === 'room');
+  if (t === 'room' || was === 'room') { renderPanel(); renderSpecs(); renderIssueBadge(); $('#name').value = t === 'room' && RM ? RM.name : m.name; }
+  if (t === 'room') roomUI.render();
   $('#asm').hidden = t !== 'asm';
   $('#parts').hidden = t !== 'parts';
   $('#ws').hidden = t !== 'ws';
@@ -914,7 +1020,13 @@ async function exportBasis() {
 setDownloadError((msg) => alertBox(msg));
 function alertBox(msg) { openModal('Сообщение', `<p>${esc(msg)}</p><div class="row2"><button data-act="close" class="pri">OK</button></div>`); }
 
-$('#name').addEventListener('change', (e) => commit((m) => { m.name = e.target.value.trim() || 'Без названия'; }));
+$('#name').addEventListener('change', (e) => {
+  const v = e.target.value.trim() || 'Без названия';
+  if (tab === 'room' && RM) commitRoom((R0) => { R0.name = v; }); else commit((m) => { m.name = v; });
+});
+// события панелей в режиме «Помещение»
+document.addEventListener('click', (e) => { if (tab === 'room' && e.target.closest('#panel,#specs')) roomUI.onClick(e); });
+document.addEventListener('change', (e) => { if (tab === 'room' && e.target.closest('#panel,#specs')) roomUI.onChange(e); });
 $('#undo').onclick = () => step(undo, redo);
 $('#redo').onclick = () => step(redo, undo);
 document.addEventListener('keydown', (e) => {
@@ -952,6 +1064,7 @@ document.querySelectorAll('.split').forEach((h) => {
 applyWidths();
 
 m = load();
+RM = loadRoom();
 recompute();
 render();
 setTab('asm');

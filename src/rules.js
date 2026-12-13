@@ -225,7 +225,7 @@ function hingedDoors(m, c, groups) {
       if (mech === 'lift') hw('Подъёмный механизм (пара)', 1);
       if (mech === 'flap') hw('Механизм откидной двери (пара)', 1);
       handleHw(m, hw);
-      if (wLeaf > 600 && g.secs.length === 1 && mech !== 'fold') warnings.push(`Секция ${si + 1}: створка шириной ${Math.round(wLeaf)} мм шире 600 мм.`);
+      if (wLeaf > 600 && g.secs.length === 1 && mech === 'hinge') warnings.push(`Секция ${si + 1}: створка шириной ${Math.round(wLeaf)} мм шире 600 мм.`);
     }
     if (hDoor > 2400) warnings.push(`Секция ${si + 1}: дверь высотой ${Math.round(hDoor)} мм выше 2400 мм.`);
   }
@@ -406,7 +406,7 @@ function buildFree(m) {
   return finish(m, c);
 }
 
-function summarize(m, parts) {
+export function summarize(m, parts) {
   const area = {}, edge = {};
   for (const p of parts) {
     area[p.mat] = (area[p.mat] || 0) + (p.L * p.Wd) / 1e6;

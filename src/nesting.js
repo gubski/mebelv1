@@ -59,6 +59,7 @@ function tryPlace(sh, it, w, h, canRot) {
 export function nestGroups(parts, rules, { grain = false } = {}) {
   const groups = new Map();
   parts.forEach((p, idx) => {
+    if (p.mat === 'top') return; // столешница покупается готовой длиной, не из листа
     const k = `${p.mat}|${p.T}|${p.decor || ''}`;
     if (!groups.has(k)) groups.set(k, { mat: p.mat, T: p.T, decor: p.decor, decorName: p.decorName, items: [] });
     // длина детали всегда вдоль листа, если учитываем направление текстуры

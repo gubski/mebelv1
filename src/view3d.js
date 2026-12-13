@@ -32,6 +32,9 @@ export function createView(host, { onPick, onHolo = () => {}, onMove = () => {} 
 
   const group = new THREE.Group();
   scene.add(group);
+  // root — куда кладутся детали текущего изделия; в помещении у каждого модуля свой держатель.
+  // pre — приставка к ключам (id модуля), чтобы двери разных модулей открывались отдельно.
+  let root = group, pre = '', curItem = null, roomMode = false;
   const edgeMat = new THREE.LineBasicMaterial({ color: '#2b2f36', transparent: true, opacity: 0.55 });
   const selMat = new THREE.MeshStandardMaterial({ color: '#e0453a', roughness: 0.6 });
   let meshes = [], selected = null, fronts = 'solid', framed = false, lastSize = null;
@@ -58,9 +61,9 @@ export function createView(host, { onPick, onHolo = () => {}, onMove = () => {} 
   const P = (x, y, z) => new THREE.Vector3((x - curM.W / 2) * S, y * S, (z - curM.D / 2) * S);
   function unitFor(p, m) {
     const outer = new THREE.Group(), mover = new THREE.Group(), inner = new THREE.Group();
-    outer.add(mover); mover.add(inner); group.add(outer);
+    outer.add(mover); mover.add(inner); root.add(outer);
     const [x, y, z, w, h, d] = p.box;
-    const u = { p, outer, mover, inner, kind: 'fixed', center: P(x + w / 2, y + h / 2, z + d / 2) };
+    const u = { p, outer, mover, inner, kind: 'fixed', center: P(x + w / 2, y + h / 2, z + d / 2), pre, tkey: pre + p.key };
     if (p.name === 'Дверь' && p.hinge) {
       // распашная — вокруг боковой кромки, подъёмная — вокруг верхней, откидная — вокруг нижней
       const mech = p.mech || 'hinge';
@@ -68,7 +71,7 @@ export function createView(host, { onPick, onHolo = () => {}, onMove = () => {} 
         // гармошка: обе половины поворачиваются у петель корпуса, вторая ещё и в стыке — получается «V»
         const pv = P(p.pivotX, 0, z + d);
         mover.position.copy(pv);
-        u.kind = 'door'; u.rot = 'y'; u.amt = (p.hinge === 'r' ? 1 : -1) * 1.4; u.okey = p.foldOf || p.key;
+        u.kind = 'door'; u.rot = 'y'; u.amt = (p.hinge === 'r' ? 1 : -1) * 1.4; u.okey = pre + (p.foldOf || p.key);
         if (p.fold === 2) {
           const joint = new THREE.Group(), jp = P(p.jointX, 0, z + d);
           mover.remove(inner); mover.add(joint); joint.add(inner);
@@ -80,13 +83,13 @@ export function createView(host, { onPick, onHolo = () => {}, onMove = () => {} 
       }
       const pivot = mech === 'lift' ? P(x, y + h, z + d) : mech === 'flap' ? P(x, y, z + d) : P(p.hinge === 'r' ? x + w : x, 0, z + d);
       mover.position.copy(pivot); inner.position.copy(pivot).negate();
-      u.kind = 'door'; u.okey = p.key;
+      u.kind = 'door'; u.okey = pre + p.key;
       if (mech === 'hinge') { u.rot = 'y'; u.amt = (p.hinge === 'r' ? 1 : -1) * 1.75; }
       else { u.rot = 'x'; u.amt = mech === 'lift' ? -1.35 : 1.5; }
     }
     if (p.name === 'Дверь-купе') {
       // купе едет вбок: передняя дверь — влево на соседнюю, задняя — вправо (крайняя правая — влево)
-      u.kind = 'door'; u.okey = p.key; u.rot = 'slide'; u.track = p.track;
+      u.kind = 'door'; u.okey = pre + p.key; u.rot = 'slide'; u.track = p.track;
       u.amt = (p.track ? -1 : p.slot < p.count - 1 ? 1 : -1) * p.slideW * S;
     }
     const dk = /^(s\d+-c\d+-([di])\d+)-/.exec(p.key || '');
@@ -94,47 +97,59 @@ export function createView(host, { onPick, onHolo = () => {}, onMove = () => {} 
       const side = built0.parts.find((q) => q.key === `${dk[1]}-side-l`);
       u.kind = 'drawer'; u.slide = (side ? side.box[5] : 400) * (dk[2] === 'i' ? 0.55 : 0.7) * S;
       u.inner2 = dk[2] === 'i';
-      if (u.inner2) u.inside = { sec: p.sec, y: y + h / 2, x: x + w / 2 }; else u.okey = dk[1];
+      if (u.inner2) u.inside = { sec: p.sec, y: y + h / 2, x: x + w / 2 }; else u.okey = pre + dk[1];
     }
     units.push(u);
     return u;
   }
   let built0 = null;
 
-  function update(m, built) {
-    group.clear();
-    meshes = []; units = []; curM = m; built0 = built;
+  let target = group;
+  // деталь-коробка: координаты в системе текущего изделия (curM), кладётся в target
+  const addBox = (p, [x, y, z, w, h, d], mat, edges = true) => {
+    const geo = new THREE.BoxGeometry(w * S, h * S, d * S);
+    const mesh = new THREE.Mesh(geo, mat);
+    mesh.position.set((x + w / 2 - curM.W / 2) * S, (y + h / 2) * S, (z + d / 2 - curM.D / 2) * S);
+    mesh.castShadow = mesh.receiveShadow = true;
+    mesh.userData.part = p;
+    if (edges) mesh.add(new THREE.LineSegments(new THREE.EdgesGeometry(geo), edgeMat));
+    target.add(mesh);
+    meshes.push(mesh);
+    return mesh;
+  };
+  function drawModel(m, built) {
+    curM = m; built0 = built;
     const style = m.style?.front || 'flat';
-    let target = group;
-    const addBox = (p, [x, y, z, w, h, d], mat, edges = true) => {
-      const geo = new THREE.BoxGeometry(w * S, h * S, d * S);
-      const mesh = new THREE.Mesh(geo, mat);
-      mesh.position.set((x + w / 2 - m.W / 2) * S, (y + h / 2) * S, (z + d / 2 - m.D / 2) * S);
-      mesh.castShadow = mesh.receiveShadow = true;
-      mesh.userData.part = p;
-      if (edges) mesh.add(new THREE.LineSegments(new THREE.EdgesGeometry(geo), edgeMat));
-      target.add(mesh);
-      meshes.push(mesh);
-    };
     for (const p of built.parts) {
       if (p.mat === 'front' && fronts === 'hidden') continue;
       target = unitFor(p, m).inner;
+      const pp = pre ? { ...p, id: pre + p.key, item: curItem } : p;
       const isFrontPanel = p.name === 'Дверь' || p.name === 'Фасад ящика';
-      if (!isFrontPanel || style === 'flat') addBox(p, p.box, matFor(p));
-      else frontStyled(p, style, addBox);
-      if (p.mirror) addBox(p, [p.box[0] + 40, p.box[1] + 60, p.box[2] + p.box[5], p.box[3] - 80, p.box[4] - 120, 2], mirrorMat, false);
+      if (!isFrontPanel || style === 'flat') addBox(pp, p.box, matFor(p));
+      else frontStyled(pp, style, addBox);
+      if (p.mirror) addBox(pp, [p.box[0] + 40, p.box[1] + 60, p.box[2] + p.box[5], p.box[3] - 80, p.box[4] - 120, 2], mirrorMat, false);
       if (isFrontPanel && fronts !== 'hidden') addHandle(m, p, target);
     }
-    target = group;
+    target = root;
     for (const e of built.extras) addExtra(m, e);
-    const size = `${m.W}|${m.H}|${m.D}`;
-    if (!framed || size !== lastSize) { frame(m); framed = true; lastSize = size; }
+  }
+  function settle() {
     if (selected) select(selected);
     if (holo.on) holoApply(true);
     // что за какой дверью: внутренние ящики и выдвижные аксессуары открываются вместе со своей дверью
-    for (const u of units) if (u.inside) u.doors = doorsAt(u.inside.sec, u.inside.y, u.inside.x);
-    for (const u of units) u.t = tNow.get(u.p.key) ?? targetOf(u);
+    for (const u of units) if (u.inside) u.doors = doorsAt(u.inside.sec, u.inside.y, u.inside.x, u.pre);
+    for (const u of units) u.t = tNow.get(u.tkey) ?? targetOf(u);
     applyMotion(true);
+    applyLook();
+  }
+  function update(m, built) {
+    group.clear();
+    meshes = []; units = []; root = group; pre = ''; curItem = null; roomMode = false; target = group;
+    shellOn(false);
+    drawModel(m, built);
+    const size = `${m.W}|${m.H}|${m.D}`;
+    if (!framed || size !== lastSize) { frame(m); framed = true; lastSize = size; }
+    settle();
   }
 
   // Наполнение: штанга, опоры и аксессуары дизайнера.
@@ -152,7 +167,8 @@ export function createView(host, { onPick, onHolo = () => {}, onMove = () => {} 
   function addExtra(m, e) {
     const g = new THREE.Group();
     const u = { p: { key: `extra-${units.length}` }, outer: new THREE.Group(), mover: new THREE.Group(), inner: g, kind: e.slide ? 'drawer' : 'fixed', slide: (e.slide || 0) * S, inner2: true, inside: { sec: e.sec, y: e.box ? e.box[1] + e.box[4] / 2 : e.y, x: e.box ? e.box[0] + e.box[3] / 2 : (e.x0 + e.x1) / 2 } };
-    u.outer.add(u.mover); u.mover.add(g); group.add(u.outer);
+    u.outer.add(u.mover); u.mover.add(g); root.add(u.outer);
+    u.pre = pre; u.tkey = u.p.key;
     if (e.type === 'rail') {
       g.add(rod(P(e.x0, e.y, e.z), P(e.x1, e.y, e.z), 12.5));
     }
@@ -201,9 +217,9 @@ export function createView(host, { onPick, onHolo = () => {}, onMove = () => {} 
   let onOpenChange = () => {};
   const ease = (t) => t * t * (3 - 2 * t);
   // какие двери закрывают точку (купе — по ширине, распашные — в своей секции по высоте)
-  const doorsAt = (sec, y, x) => units.filter((d) => d.kind === 'door' && (d.rot === 'slide'
+  const doorsAt = (sec, y, x, pf = '') => units.filter((d) => d.kind === 'door' && d.pre === pf && (d.rot === 'slide'
     ? x >= d.p.box[0] && x <= d.p.box[0] + d.p.box[3]
-    : (d.p.secs || [d.p.sec]).includes(sec) && y >= d.p.box[1] - 1 && y <= d.p.box[1] + d.p.box[4] + 1)).map((d) => d.p.key);
+    : (d.p.secs || [d.p.sec]).includes(sec) && y >= d.p.box[1] - 1 && y <= d.p.box[1] + d.p.box[4] + 1)).map((d) => d.okey);
   function targetOf(u) {
     if (u.okey) return openState.get(u.okey) || 0;
     if (u.inside) return u.doors?.length ? Math.max(...u.doors.map((k) => openState.get(k) || 0)) : openState.get('free') || 0;
@@ -215,7 +231,7 @@ export function createView(host, { onPick, onHolo = () => {}, onMove = () => {} 
       const tg = targetOf(u);
       if (!force && u.t === tg) continue;
       if (!force) u.t = tg > u.t ? Math.min(1, u.t + dt / 1.1) : Math.max(0, u.t - dt / 1.1);
-      tNow.set(u.p.key, u.t);
+      tNow.set(u.tkey, u.t);
       const k = ease(u.t);
       if (u.rot === 'y') { u.mover.rotation.y = u.amt * k; if (u.joint) u.joint.rotation.y = -2 * u.amt * k; }
       else if (u.rot === 'x') u.mover.rotation.x = u.amt * k;
@@ -358,6 +374,154 @@ export function createView(host, { onPick, onHolo = () => {}, onMove = () => {} 
     target.add(g);
   }
 
+  // ---------- Помещение: стены, пол, проёмы, модули на своих местах, техника ----------
+  const shell = new THREE.Group();
+  scene.add(shell);
+  const wallMat = new THREE.MeshStandardMaterial({ color: '#f3f1ec', roughness: 0.95 });
+  const floorMat = new THREE.MeshStandardMaterial({ color: '#d9c7ab', roughness: 0.85 });
+  const winMat = new THREE.MeshPhysicalMaterial({ color: '#cfe7f5', roughness: 0.05, transparent: true, opacity: 0.35 });
+  const frameMat = new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 0.5 });
+  function shellOn(on) { shell.visible = on; floor.visible = !on || !holo.on; }
+  const box = (w, h, d, mat) => { const g = new THREE.Mesh(new THREE.BoxGeometry(w * S, h * S, d * S), mat); g.castShadow = false; g.receiveShadow = true; return g; };
+  let roomDims = null;
+  // стена из кусков вокруг проёмов. wall: b, l, r (передняя не рисуется — оттуда смотрим)
+  function drawWall(R, wall, len, ops, H, T) {
+    const pieces = [], sorted = ops.filter((o) => o.wall === wall).sort((a, b) => a.u - b.u);
+    let u = 0;
+    for (const o of sorted) {
+      if (o.u > u) pieces.push([u, 0, o.u - u, H]);
+      const oy0 = o.kind === 'window' ? o.y : 0, oy1 = Math.min(H, oy0 + o.h);
+      if (oy0 > 0) pieces.push([o.u, 0, o.w, oy0]);
+      if (oy1 < H) pieces.push([o.u, oy1, o.w, H - oy1]);
+      if (o.kind === 'window') pieces.push({ glass: [o.u, oy0, o.w, oy1 - oy0] });
+      u = Math.max(u, o.u + o.w);
+    }
+    if (u < len) pieces.push([u, 0, len - u, H]);
+    const { W: RW, D: RD } = R.room;
+    // (u, y) на стене → центр в сцене
+    const place = (mesh, [pu, py, pw, ph], depth, inset = 0) => {
+      const cu = pu + pw / 2, cy = py + ph / 2;
+      if (wall === 'b') mesh.position.set((cu - RW / 2) * S, cy * S, (-depth / 2 + inset - RD / 2) * S);
+      if (wall === 'l') { mesh.rotation.y = Math.PI / 2; mesh.position.set((-depth / 2 + inset - RW / 2) * S, cy * S, (RD - cu - RD / 2) * S); }
+      if (wall === 'r') { mesh.rotation.y = -Math.PI / 2; mesh.position.set((RW + depth / 2 - inset - RW / 2) * S, cy * S, (cu - RD / 2) * S); }
+      shell.add(mesh);
+    };
+    for (const pc of pieces) {
+      if (pc.glass) {
+        const [gu, gy, gw, gh] = pc.glass;
+        place(box(gw, gh, 8, winMat), pc.glass, 8, T / 2 + 4);
+        place(box(gw, 50, T + 40, frameMat), [gu, gy - 25 + 25, gw, 50], T + 40, 0); // подоконник
+        place(box(40, gh, 60, frameMat), [gu + gw / 2 - 20, gy, 40, gh], 60, T / 2 + 30);
+        continue;
+      }
+      place(box(pc[2], pc[3], T, wallMat), pc, T);
+    }
+  }
+  const applMat = (c) => new THREE.MeshStandardMaterial({ color: c, roughness: 0.35, metalness: 0.15 });
+  const darkMat = new THREE.MeshStandardMaterial({ color: '#1b1c1f', roughness: 0.15, metalness: 0.3 });
+  const steelMat = new THREE.MeshStandardMaterial({ color: '#c3c7cc', roughness: 0.25, metalness: 0.85 });
+  // R — помещение, b — результат buildRoom; opt.walls — показывать стены
+  function updateRoom(R, b, opt = {}) {
+    group.clear(); shell.clear();
+    meshes = []; units = []; root = group; target = group; roomMode = true;
+    const { W: RW, H: RH, D: RD } = R.room;
+    const roomM = { W: RW, H: RH, D: RD };
+    shellOn(true);
+    // пол и стены
+    const fl = box(RW + 160, 20, RD + 160, floorMat); fl.position.set(0, -10 * S, 0); fl.receiveShadow = true; shell.add(fl);
+    if (opt.walls !== false) for (const w of ['b', 'l', 'r']) drawWall(R, w, w === 'b' ? RW : RD, R.openings, RH, 80);
+    // тени на всю комнату
+    const k = Math.max(RW, RD) * S * 0.75 + 0.5;
+    Object.assign(sun.shadow.camera, { left: -k, right: k, top: k, bottom: -k }); sun.shadow.camera.updateProjectionMatrix();
+    sun.position.set(RW * S * 0.3, RH * S * 2, RD * S * 1.2);
+    for (const e of b.items) {
+      const it = e.it;
+      const holder = new THREE.Group();
+      holder.position.set((e.O[0] - RW / 2) * S, e.O[1] * S, (e.O[2] - RD / 2) * S);
+      holder.rotation.y = (e.r * Math.PI) / 180;
+      group.add(holder);
+      const inner = new THREE.Group();
+      holder.add(inner);
+      if (e.m) {
+        inner.position.set((e.m.W / 2) * S, 0, (e.m.D / 2) * S);
+        root = inner; pre = `${it.id}:`; curItem = it.id;
+        drawModel(e.m, e.built);
+        // мойка, варочная, духовка — поверх модуля
+        curM = e.m; target = inner;
+        const tag = { id: `${it.id}:appl`, item: it.id, name: 'Техника', mat: 'appl', key: 'appl' };
+        const topY = (R.worktop.on && it.underTop ? e.m.H + R.worktop.T : e.m.H);
+        if (it.sink) { addBox(tag, [e.m.W / 2 - 250, topY - 180, e.m.D / 2 - 220, 500, 181, 420], steelMat, false); }
+        if (it.hob) { addBox(tag, [e.m.W / 2 - 280, topY, e.m.D / 2 - 250, 560, 6, 500], darkMat, false); }
+        if (it.oven) {
+          const P0 = e.m.rules.base === 'legs' ? e.m.rules.legH : e.m.rules.base === 'plinth' ? e.m.rules.plinth : 0;
+          const c0 = e.m.sections[0]?.comps[0]?.h || 150, y0 = P0 + 2 * e.m.rules.t + c0 + 4;
+          addBox(tag, [(e.m.W - 595) / 2, y0, e.m.D - 550, 595, Math.min(595, e.m.H - y0 - e.m.rules.t - 2), 550], darkMat, false);
+        }
+        root = group; pre = ''; curItem = null; target = group;
+      } else {
+        // техника и мебель «для плана» — коробка своего цвета
+        curM = { W: it.W, D: it.D, H: it.H };
+        inner.position.set((it.W / 2) * S, 0, (it.D / 2) * S);
+        target = inner;
+        const A = it.a, tag = { id: `${it.id}:appl`, item: it.id, name: it.name, mat: 'appl', key: 'appl' };
+        const col = opt.applColors?.[A] || '#dcdfe3';
+        if (A === 'bed160' || A === 'bed90') {
+          addBox(tag, [0, 0, 0, it.W, 350, it.D], applMat('#cbb79a'));
+          addBox(tag, [40, 350, 40, it.W - 80, 200, it.D - 80], applMat('#f4f2ee'));
+          addBox(tag, [0, 0, 0, it.W, it.H, 80], applMat('#cbb79a'));
+        } else if (A === 'sofa' || A === 'armchair') {
+          addBox(tag, [0, 0, 0, it.W, 420, it.D], applMat(col));
+          addBox(tag, [0, 0, 0, it.W, it.H, 220], applMat(col));
+          addBox(tag, [0, 0, 0, 180, 620, it.D], applMat(col));
+          addBox(tag, [it.W - 180, 0, 0, 180, 620, it.D], applMat(col));
+        } else if (A === 'bath') {
+          addBox(tag, [0, 0, 0, it.W, it.H, it.D], applMat('#fbfbfb'));
+          addBox(tag, [80, it.H - 400, 80, it.W - 160, 401, it.D - 160], applMat('#e6eef2'), false);
+        } else {
+          addBox(tag, [0, 0, 0, it.W, it.H, it.D], applMat(col));
+          if (A?.startsWith('fridge')) addBox(tag, [it.W - 60, it.H * 0.45, it.D, 20, 300, 25], steelMat, false);
+          if (A === 'washer' || A === 'dryer') addBox(tag, [it.W / 2 - 160, it.H - 560, it.D, 320, 320, 10], darkMat, false);
+          if (A === 'stove') addBox(tag, [20, it.H - 4, 20, it.W - 40, 6, it.D - 40], darkMat, false);
+          if (A === 'tvSet') addBox(tag, [20, 20, it.D, it.W - 40, it.H - 40, 2], darkMat, false);
+        }
+        target = group;
+      }
+    }
+    // общие детали помещения (столешница, цоколь, фасад посудомойки) — уже в координатах комнаты
+    curM = roomM; root = group; target = group;
+    for (const p of b.parts) if (!p.item || p.key0 === 'front') addBox(p, p.box, matFor(p));
+    if (!framed || lastSize !== `room|${RW}|${RD}|${RH}`) { frameRoom(R); framed = true; lastSize = `room|${RW}|${RD}|${RH}`; }
+    settle();
+  }
+  function frameRoom(R) {
+    const { W: RW, H: RH, D: RD } = R.room, r = Math.max(RW, RD) * S;
+    controls.target.set(0, RH * S * 0.32, -RD * S * 0.12);
+    camera.position.set(r * 0.55, RH * S * 1.6, RD * S * 0.5 + r * 1.45);
+    controls.update();
+    baseDist = camera.position.distanceTo(controls.target);
+    onZoom(1);
+  }
+
+  // ---------- Вид: разлёт деталей и прозрачность (ползунки) ----------
+  const look = { explode: 0, ghost: 0 };
+  function applyLook() {
+    const k = look.explode;
+    const c = new THREE.Vector3(0, curM ? curM.H * S * 0.5 : 1, 0);
+    if (!holo.on) for (const u of units) {
+      if (roomMode) { u.outer.position.set(0, 0, 0); continue; }
+      if (!k) { u.outer.position.set(0, 0, 0); continue; }
+      u.outer.position.copy(u.center.clone().sub(c).multiplyScalar(1.2 * k));
+    }
+    for (const mesh of meshes) {
+      const mt = mesh.userData.base || mesh.material;
+      if (!mt || mt === selMat || mt === holoMat) continue;
+      if (look.ghost > 0) {
+        if (mt.userData.op0 === undefined) mt.userData.op0 = mt.opacity;
+        mt.transparent = true; mt.opacity = Math.min(mt.userData.op0, 1 - 0.85 * look.ghost); mt.depthWrite = look.ghost < 0.3;
+      } else if (mt.userData.op0 !== undefined) { mt.opacity = mt.userData.op0; mt.transparent = mt.userData.op0 < 1; mt.depthWrite = mt.userData.op0 >= 1; delete mt.userData.op0; }
+    }
+  }
+
   let baseDist = 1, onZoom = () => {};
   function frame(m) {
     const r = Math.max(m.W, m.H, m.D) * S;
@@ -393,7 +557,7 @@ export function createView(host, { onPick, onHolo = () => {}, onMove = () => {} 
   renderer.domElement.addEventListener('pointerdown', (e) => { down = [e.clientX, e.clientY]; });
   renderer.domElement.addEventListener('pointerup', (e) => {
     if (!down || Math.hypot(e.clientX - down[0], e.clientY - down[1]) > 4) return;
-    if (countClick(e.clientX, e.clientY) || holo.on) return;
+    if ((!roomMode && countClick(e.clientX, e.clientY)) || holo.on) return;
     const rect = renderer.domElement.getBoundingClientRect();
     ptr.set(((e.clientX - rect.left) / rect.width) * 2 - 1, -((e.clientY - rect.top) / rect.height) * 2 + 1);
     ray.setFromCamera(ptr, camera);
@@ -413,8 +577,15 @@ export function createView(host, { onPick, onHolo = () => {}, onMove = () => {} 
     const p = hit?.object.userData.part;
     if (!p) return;
     select(null); onPick(null);
-    const u = units.find((x) => x.p === p);
+    const u = units.find((x) => x.p === p || (p.item && x.pre + x.p.key === p.id));
     if (u?.okey) return toggle([u.okey]);
+    if (roomMode) {
+      // в помещении: щелчок по корпусу модуля открывает все его двери и ящики
+      const pf = p.item ? `${p.item}:` : null;
+      if (u?.doors?.length) return toggle(u.doors);
+      if (pf) return toggle([...new Set(units.filter((x) => x.pre === pf && x.okey).map((x) => x.okey))]);
+      return;
+    }
     const y = hit.point.y / S;
     const x = hit.point.x / S + curM.W / 2;
     let keys = u?.doors || doorsAt(p.sec, y, x);
@@ -491,13 +662,13 @@ export function createView(host, { onPick, onHolo = () => {}, onMove = () => {} 
   // Готовые виды: спереди, сбоку, сверху, 3/4
   function viewPreset(v) {
     if (!curM) return;
-    const t = new THREE.Vector3(0, curM.H * S * 0.5, 0), dist = baseDist;
+    const t = new THREE.Vector3(0, curM.H * S * (roomMode ? 0.35 : 0.5), 0), dist = baseDist;
     controls.target.copy(t);
     if (v === 'front') camera.position.set(0, t.y, dist);
     else if (v === 'side') camera.position.set(dist, t.y, 0);
     else if (v === 'top') camera.position.set(0, t.y + dist, 0.001);
     else if (v === 'back') camera.position.set(0, t.y, -dist);
-    else return frame(curM);
+    else return roomMode ? frameRoom({ room: curM }) : frame(curM);
     controls.update();
   }
 
@@ -517,6 +688,10 @@ export function createView(host, { onPick, onHolo = () => {}, onMove = () => {} 
 
   return {
     update,
+    updateRoom,
+    setLook(o) { Object.assign(look, o); applyLook(); },
+    look: () => ({ ...look }),
+    isRoom: () => roomMode,
     select,
     setFronts(v) { fronts = v; },
     reframe: (m) => frame(m),

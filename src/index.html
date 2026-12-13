@@ -10,6 +10,7 @@
 <body>
 <header class="top">
   <input id="name" class="pname" aria-label="Название проекта">
+  <div id="crumb" class="crumb" hidden></div>
   <nav id="menu" aria-label="Меню работ">
     <button class="smp back" data-w="start" title="К выбору: эскиз или готовое изделие">← В начало</button>
     <details class="dd adv"><summary>Файл</summary><div class="ddm">
@@ -47,6 +48,7 @@
   <div class="split" data-side="l" role="separator" aria-orientation="vertical" title="Потяните, чтобы изменить ширину. Двойной щелчок — сброс."></div>
   <section class="stage">
     <div class="tabs" role="tablist">
+      <button role="tab" data-tab="room" aria-selected="false" title="Комната целиком: стены, окна, модули, техника">Помещение</button>
       <button role="tab" data-tab="asm" aria-selected="true">Сборка</button>
       <button role="tab" data-tab="parts" aria-selected="false" class="adv">Детали</button>
       <button role="tab" data-tab="design" aria-selected="false">Дизайнер</button>
@@ -75,6 +77,7 @@
       <div id="paintbar" class="paintbar" hidden></div>
       <div id="view" class="view"></div>
     </div>
+    <div id="room" class="pane rpane" hidden></div>
     <div id="design" class="pane dz" hidden></div>
     <div id="ws" class="pane ws" hidden></div>
     <div id="free" class="pane dz fz" hidden></div>

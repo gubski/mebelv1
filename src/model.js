@@ -95,6 +95,8 @@ export const SECTION_PRESETS = {
   threeDrawers: { name: 'Три ящика', make: () => [C(600, 'drawers', false, { front: 'drawer', drawers: 3 })] },
   pantry: { name: 'Пенал: полки и две двери', make: (f) => [C(700, 'none', false, { front: f }), C(350, 'none', false, { front: f, split: true }), C(350, 'none', false, { front: f }), C(350, 'none', false, { front: f })] },
   shelfDoorTop: { name: 'Открытая полка + дверь', make: (f) => [C(300, 'none', true, { front: 'open' }), C(600, 'none', false, { front: f })] },
+  ovenNiche: { name: 'Ниша под духовку + ящик', make: () => [C(150, 'drawers', true, { front: 'drawer', drawers: 1 }), C(600, 'none', false, { front: 'open' })] },
+  doorShelf: { name: 'Дверь, внутри полка', make: (f) => [C(330, 'none', false, { front: f }), C(330, 'none', false, { front: f })] },
 };
 
 export function presetSection(key, front = 'door', leaves = 2) {
@@ -137,9 +139,14 @@ export const PRODUCTS = {
   wallShelf: { cat: 'Гостиная', name: 'Полка навесная', type: 'cabinet', W: 900, H: 300, D: 250, rules: { base: 'none', back: 0 }, sections: [['openOne', 1], ['openOne', 1]], lim: { W: [300, 2000], H: [150, 600], D: [150, 350] } },
   kitchenBase: { cat: 'Кухня', name: 'Тумба кухонная', type: 'cabinet', W: 600, H: 850, D: 560, rules: { base: 'legs', legH: 100, top: 'countertop', topOverFront: 40 }, sections: [['shelfDoorTop', 1]], lim: { W: [150, 1200], H: [700, 950], D: [300, 700] } },
   kitchenDrawers: { cat: 'Кухня', name: 'Тумба кухонная с ящиками', type: 'cabinet', W: 600, H: 850, D: 560, rules: { base: 'legs', legH: 100, top: 'countertop', topOverFront: 40 }, sections: [['threeDrawers', 1]], lim: { W: [300, 1200], H: [700, 950], D: [450, 700] } },
+  island: { cat: 'Кухня', name: 'Остров кухонный', type: 'cabinet', W: 1800, H: 900, D: 600, rules: { base: 'legs', legH: 100, top: 'countertop', topOverFront: 40 }, sections: [['threeDrawers', 1], ['doorShelf', 2], ['threeDrawers', 1]], lim: { W: [900, 3000], H: [750, 1000], D: [500, 1200] } },
   sinkBase: { cat: 'Кухня', name: 'Тумба под мойку', type: 'cabinet', W: 800, H: 850, D: 560, rules: { base: 'legs', legH: 100, top: 'countertop', topOverFront: 40, back: 0 }, sections: [['oneDoor', 2]], lim: { W: [450, 1200], H: [700, 950], D: [450, 700] } },
   wall: { cat: 'Кухня', name: 'Шкаф навесной', type: 'cabinet', W: 800, H: 720, D: 320, rules: { base: 'none' }, sections: [['shelves', 2]], lim: { W: [150, 1200], H: [250, 1000], D: [200, 450] } },
   wallLift: { cat: 'Кухня', name: 'Навесной с подъёмной дверью', type: 'cabinet', W: 800, H: 360, D: 320, rules: { base: 'none' }, sections: [['oneDoor', 1]], tweak: door0('lift'), lim: { W: [300, 1200], H: [250, 600], D: [250, 450] } },
+  hobBase: { cat: 'Кухня', name: 'Тумба под варочную панель', type: 'cabinet', W: 600, H: 850, D: 560, rules: { base: 'legs', legH: 100, top: 'countertop', topOverFront: 40 }, sections: [['twoDrawers', 1]], lim: { W: [450, 900], H: [700, 950], D: [450, 700] } },
+  ovenBase: { cat: 'Кухня', name: 'Тумба под духовку', type: 'cabinet', W: 600, H: 850, D: 560, rules: { base: 'legs', legH: 100, top: 'countertop', topOverFront: 40, back: 0 }, sections: [['ovenNiche', 1]], lim: { W: [560, 650], H: [700, 950], D: [500, 700] } },
+  bottle: { cat: 'Кухня', name: 'Бутылочница', type: 'cabinet', W: 300, H: 850, D: 560, rules: { base: 'legs', legH: 100, top: 'countertop', topOverFront: 40 }, sections: [['doorShelf', 1]], lim: { W: [150, 400], H: [700, 950], D: [450, 700] } },
+  wallOpen: { cat: 'Кухня', name: 'Навесная открытая полка', type: 'cabinet', W: 600, H: 720, D: 320, rules: { base: 'none' }, sections: [['open', 1]], lim: { W: [200, 1200], H: [250, 1000], D: [150, 450] } },
   kitchenPencil: { cat: 'Кухня', name: 'Пенал кухонный', type: 'cabinet', W: 600, H: 2100, D: 560, rules: { base: 'legs', legH: 100 }, sections: [['pantry', 1]], lim: { W: [300, 800], H: [1600, 2500], D: [450, 700] } },
   bathSink: { cat: 'Ванная', name: 'Тумба под раковину', type: 'cabinet', W: 600, H: 800, D: 450, rules: { base: 'legs', legH: 100, back: 0 }, sections: [['oneDoor', 2]], lim: { W: [400, 1200], H: [600, 950], D: [350, 600] } },
   bathMirror: { cat: 'Ванная', name: 'Шкаф зеркальный навесной', type: 'cabinet', W: 600, H: 700, D: 160, rules: { base: 'none' }, sections: [['shelves', 2]], tweak: (m) => { m.sections.forEach((s) => s.comps.forEach((c) => { c.acc = ['mirror']; })); }, lim: { W: [300, 1200], H: [400, 900], D: [100, 250] } },

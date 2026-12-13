@@ -12,15 +12,23 @@ const R = Math.round;
 const n1 = (v) => (Math.round(v * 10) / 10).toLocaleString('ru-RU');
 const SECTIONS = { cut: 'Раскрой', draw: 'Чертежи', drill: 'Присадка', labels: 'Этикетки', room: 'Комната', style: 'Фасады и ручки' };
 
-export function createWorkshop(host, { get, commit, goto3d }) {
+// в «Мастерской» всего помещения — только то, что имеет смысл для набора модулей
+const ROOM_SECTIONS = ['cut', 'drill', 'labels'];
+export function createWorkshop(host, { get, commit, goto3d, setScope = () => {} }) {
   const st = { sec: 'cut', grain: false, drawView: 'front', drawFronts: true, drillRow: 0 };
-  host.innerHTML = `<nav class="ws-nav" role="tablist">${Object.entries(SECTIONS).map(([k, v]) => `<button role="tab" data-ws="${k}">${v}</button>`).join('')}
+  host.innerHTML = `<nav class="ws-nav" role="tablist"><span class="ws-scope seg" hidden><button data-wsscope="item">Модуль</button><button data-wsscope="room">Всё помещение</button></span>${Object.entries(SECTIONS).map(([k, v]) => `<button role="tab" data-ws="${k}">${v}</button>`).join('')}
     <button class="ws-print" data-wsa="print" title="Напечатать или сохранить в PDF текущий раздел">Печать / PDF</button></nav><div class="ws-body"></div>`;
   const body = host.querySelector('.ws-body');
 
   function render() {
+    const g = get();
+    const sc = host.querySelector('.ws-scope');
+    sc.hidden = !g.hasRoom;
+    sc.querySelectorAll('button').forEach((b) => b.setAttribute('aria-pressed', String((b.dataset.wsscope === 'room') === !!g.room)));
+    host.querySelectorAll('[data-ws]').forEach((b) => { b.hidden = !!g.room && !ROOM_SECTIONS.includes(b.dataset.ws); });
+    if (g.room && !ROOM_SECTIONS.includes(st.sec)) st.sec = 'cut';
     host.querySelectorAll('[data-ws]').forEach((b) => b.setAttribute('aria-selected', b.dataset.ws === st.sec));
-    const { m, built } = get();
+    const { m, built } = g;
     const r = { cut: renderCut, draw: renderDraw, drill: renderDrill, labels: renderLabels, room: renderRoom, style: renderStyle }[st.sec];
     body.innerHTML = r(m, built);
     body.dataset.sec = st.sec;
@@ -63,7 +71,7 @@ export function createWorkshop(host, { get, commit, goto3d }) {
 
   // ---------- 3. Присадка ----------
   function renderDrill(m, built) {
-    const holes = drillMap(m, built);
+    const holes = (get().drill || drillMap)(m, built);
     const rows = cutList(built.parts).map((row) => ({ row, h: holes.get(row.keys[0]) || [] }));
     st.drillRow = Math.min(st.drillRow, rows.length - 1);
     const { row, h } = rows[st.drillRow];
@@ -197,6 +205,7 @@ export function createWorkshop(host, { get, commit, goto3d }) {
     const b = e.target.closest('button,tr[data-wsr]');
     if (!b) return;
     if (b.dataset.ws) { st.sec = b.dataset.ws; render(); }
+    if (b.dataset.wsscope) setScope(b.dataset.wsscope);
     if (b.dataset.wsv) { st.drawView = b.dataset.wsv; render(); }
     if (b.dataset.wsr) { st.drillRow = +b.dataset.wsr; render(); }
     if (b.dataset.style) commit((m) => { m.style[b.dataset.style] = b.dataset.v; });

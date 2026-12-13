@@ -1,7 +1,7 @@
 import { cutList } from './rules.js';
 import { zipSync } from 'fflate';
 
-export const MAT_NAMES = { body: 'ЛДСП корпус', front: 'ЛДСП фасад', box: 'ЛДСП ящики', back: 'ХДФ' };
+export const MAT_NAMES = { body: 'ЛДСП корпус', front: 'ЛДСП фасад', box: 'ЛДСП ящики', back: 'ХДФ', top: 'Столешница' };
 const fmt = (v) => String(Math.round(v * 10) / 10).replace('.', ',');
 const edgeText = (e) => e.map((v) => (v ? String(v).replace('.', ',') : '-')).join(' / ');
 
