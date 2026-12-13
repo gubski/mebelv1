@@ -32,6 +32,46 @@ export function createView(host, { onPick, onHolo = () => {}, onMove = () => {} 
 
   const group = new THREE.Group();
   scene.add(group);
+  // Размеры на 3D: габариты ширина / высота / глубина, линии поверх деталей.
+  const dimsG = new THREE.Group();
+  scene.add(dimsG);
+  const dimMat = new THREE.LineBasicMaterial({ color: '#1f5fbf', depthTest: false, transparent: true, toneMapped: false });
+  function dimLabel(text, size) {
+    const c = document.createElement('canvas'), fs = 64;
+    const g = c.getContext('2d');
+    g.font = `600 ${fs}px system-ui, sans-serif`;
+    const w = Math.ceil(g.measureText(text).width) + 28;
+    c.width = w; c.height = fs + 24;
+    g.font = `600 ${fs}px system-ui, sans-serif`;
+    g.fillStyle = 'rgba(255,255,255,.92)'; g.fillRect(0, 0, c.width, c.height);
+    g.fillStyle = '#1f5fbf'; g.textBaseline = 'middle'; g.fillText(text, 14, c.height / 2 + 2);
+    const tex = new THREE.CanvasTexture(c);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, depthTest: false, transparent: true, toneMapped: false }));
+    sp.scale.set(size * c.width / c.height, size, 1);
+    sp.renderOrder = 11;
+    return sp;
+  }
+  function buildDims(m) {
+    for (const o of [...dimsG.children]) { o.geometry?.dispose(); o.material?.map?.dispose(); o.material !== dimMat && o.material?.dispose(); }
+    dimsG.clear();
+    if (!m) return;
+    const { W, H, D } = m, off = Math.max(80, Math.max(W, H) * 0.05), tk = off * 0.35, lab = Math.max(W, H, D) * 0.035 * S;
+    const V = (x, y, z) => new THREE.Vector3((x - W / 2) * S, y * S, (z - D / 2) * S);
+    const seg = (pts) => { const l = new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints(pts), dimMat); l.renderOrder = 10; dimsG.add(l); };
+    const put = (text, v) => { const sp = dimLabel(text, lab); sp.position.copy(v); dimsG.add(sp); };
+    // ширина — спереди внизу
+    const zw = D + off;
+    seg([V(0, 0, D), V(0, 0, zw + tk), V(W, 0, D), V(W, 0, zw + tk), V(0, 0, zw), V(W, 0, zw), V(-tk, 0, zw + tk), V(tk, 0, zw - tk), V(W - tk, 0, zw + tk), V(W + tk, 0, zw - tk)]);
+    put(`${Math.round(W)}`, V(W / 2, 0, zw + off * 0.6));
+    // высота — справа спереди
+    const xh = W + off;
+    seg([V(W, 0, D), V(xh + tk, 0, D), V(W, H, D), V(xh + tk, H, D), V(xh, 0, D), V(xh, H, D), V(xh - tk, -tk, D), V(xh + tk, tk, D), V(xh - tk, H - tk, D), V(xh + tk, H + tk, D)]);
+    put(`${Math.round(H)}`, V(xh + off * 0.9, H / 2, D));
+    // глубина — справа сверху
+    seg([V(W, H, 0), V(xh + tk, H, 0), V(xh, H, 0), V(xh, H, D), V(xh - tk, H, -tk), V(xh + tk, H, tk), V(xh - tk, H, D - tk), V(xh + tk, H, D + tk)]);
+    put(`${Math.round(D)}`, V(xh + off * 0.9, H + off * 0.3, D / 2));
+  }
   // root — куда кладутся детали текущего изделия; в помещении у каждого модуля свой держатель.
   // pre — приставка к ключам (id модуля), чтобы двери разных модулей открывались отдельно.
   let root = group, pre = '', curItem = null, roomMode = false;
@@ -147,6 +187,7 @@ export function createView(host, { onPick, onHolo = () => {}, onMove = () => {} 
     meshes = []; units = []; root = group; pre = ''; curItem = null; roomMode = false; target = group;
     shellOn(false);
     drawModel(m, built);
+    buildDims(m);
     const size = `${m.W}|${m.H}|${m.D}`;
     if (!framed || size !== lastSize) { frame(m); framed = true; lastSize = size; }
     settle();
@@ -503,8 +544,9 @@ export function createView(host, { onPick, onHolo = () => {}, onMove = () => {} 
   }
 
   // ---------- Вид: разлёт деталей и прозрачность (ползунки) ----------
-  const look = { explode: 0, ghost: 0 };
+  const look = { explode: 0, ghost: 0, dims: false };
   function applyLook() {
+    dimsG.visible = !!look.dims && !roomMode && !holo.on && !look.explode;
     const k = look.explode;
     const c = new THREE.Vector3(0, curM ? curM.H * S * 0.5 : 1, 0);
     if (!holo.on) for (const u of units) {

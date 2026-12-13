@@ -516,7 +516,7 @@ document.addEventListener('click', (e) => {
   if (a === 'to-room') setTab('room');
   if (a === 'leave-module') leaveModule();
   if (a === 'toast-close') hideToast();
-  if (a === 'look-reset') { view.setLook({ explode: 0, ghost: 0 }); document.querySelectorAll('[data-look]').forEach((x) => { x.value = 0; }); }
+  if (a === 'look-reset') { view.setLook({ explode: 0, ghost: 0, dims: false }); document.querySelectorAll('[data-look]').forEach((x) => { if (x.type === 'checkbox') x.checked = false; else x.value = 0; }); }
   if (a === 'step-prev') openSteps(stepAt - 1);
   if (a === 'step-next') { if (stepAt < issues.length - 1) openSteps(stepAt + 1); else { closeModal(); view.select(null); } }
 });
@@ -674,7 +674,7 @@ function rerenderFinish(target) {
 // живой предпросмотр цвета у ползунков RGB, без пересчёта модели
 document.addEventListener('input', (e) => {
   const el = e.target;
-  if (el.dataset.look) { view.setLook({ [el.dataset.look]: +el.value }); return; }
+  if (el.dataset.look) { view.setLook({ [el.dataset.look]: el.type === 'checkbox' ? el.checked : +el.value }); return; }
   if (el.dataset.kind !== 'ch' || !el.closest('.fin')) return;
   const lab = el.closest('.rgbl');
   lab.querySelectorAll('input').forEach((x) => { if (x !== el) x.value = el.value; });

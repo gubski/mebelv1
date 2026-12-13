@@ -659,6 +659,7 @@ h3.cl .hint{margin:0}
 .look-m label{display:grid;gap:4px;font-size:12.5px;color:var(--mut)}
 .look-m input[type=range]{width:100%}
 .look-m button{border:1px solid var(--line);justify-content:center}
+.look-m label.tog{display:flex;align-items:center;gap:8px;color:var(--ink);font-size:13px}
 
 /* ---------- Схема сборки ---------- */
 .as-wrap{display:grid;grid-template-columns:minmax(0,1fr) 340px;gap:16px;align-items:start}
