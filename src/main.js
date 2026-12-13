@@ -156,7 +156,7 @@ const roomUI = createRoomUI({
   host: $('#room'),
   get: () => ({ R: RM, b: RB, sel: roomSel, issues: roomIssues, openIds: [...openSet] }),
   commit: (fn) => commitRoom(fn),
-  onSelect: (id) => { roomSel = id; renderRoomSide(); roomUI.render(); },
+  onSelect: (id) => { roomSel = id; pickModule(id); renderRoomSide(); roomUI.render(); },
   onEdit: (id) => enterModule(id),
   notify: (what) => { if (what === 'panel') renderPanel(); else if (what === 'ws-room') { wsScope = 'room'; setTab('ws'); } else if (what) showNote(what); },
 });
@@ -168,9 +168,21 @@ function setTheme(dark) {
   view.setDark(dark); rview?.setDark(dark);
   try { localStorage.setItem(THEMEKEY, dark ? 'dark' : 'light'); } catch (e) { /* нет хранилища */ }
 }
-const rview = createView(roomUI.viewHost, { onPick: (p) => { roomSel = p?.item || null; renderRoomSide(); roomUI.render(); } });
+const rview = createView(roomUI.viewHost, {
+  onPick: (p) => { roomSel = p?.item || null; pickModule(roomSel); renderRoomSide(); roomUI.render(); },
+  roomDrag: { calc: roomUI.dragCalc, commit: roomUI.dragCommit },
+});
 try { if (localStorage.getItem(THEMEKEY) === 'dark') setTheme(true); } catch (e) { /* нет хранилища */ }
 roomUI.setView(rview);
+// Выбранный в помещении модуль сразу становится текущим изделием: на вкладках
+// «Дизайнер», «Сборка», «Мастерская» открыт он (как по кнопке «Изменить», только без перехода).
+function pickModule(id) {
+  const it = id && RM?.items.find((x) => x.id === id);
+  if (!it?.m || editing === id) return;
+  if (!editing) { try { localStorage.setItem(KEY, JSON.stringify(m)); } catch (e) { /* нет хранилища */ } }
+  editing = id; m = it.m; sel = []; wsScope = 'item';
+  recompute(); renderCrumb(); view.reframe(m);
+}
 function renderRoomSide() { renderPanel(); renderSpecs(); renderIssueBadge(); }
 function enterModule(id) {
   const it = RM?.items.find((x) => x.id === id);

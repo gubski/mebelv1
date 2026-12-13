@@ -475,3 +475,34 @@ export function roomAsProject(R0, b) {
 }
 
 export const roomDecorName = (v) => decorInfo(v)?.name || DECORS[v]?.name || v;
+
+// ---------- Перетаскивание мышью (план и 3D) ----------
+// Прилипание вдоль стены: к краям стены и соседей (±40 мм), шаг 10 мм; free — без прилипания.
+export function snapU(R0, it, u, free = false, wall = it.wall) {
+  const W = dimsOf(it).W, L = wallLen(R0, wall), cl = (v) => Math.max(0, Math.min(L - W, v));
+  if (free) return cl(Math.round(u));
+  const edges = [0, L - W];
+  for (const x of R0.items) if (x !== it && x.id !== it.id && x.wall === wall) { const [a, c] = spanOf(x); edges.push(c, a - W); }
+  for (const ed of edges) if (Math.abs(u - ed) < 40) return cl(ed);
+  return cl(Math.round(u / 10) * 10);
+}
+// Куда встанет элемент, если его центр (в плане) тянут в точку (x, z) комнаты.
+// У стены — к ближайшей стене (текущей отдаём небольшое предпочтение, чтобы у угла не прыгало),
+// свободно стоящий — куда угодно, но не в стену. Возвращает поля для Object.assign(it, …).
+export function dragPlace(R0, it, x, z, free = false) {
+  const { W: RW, D: RD } = R0.room, dm = dimsOf(it);
+  if (it.wall === 'free') {
+    const rot = ((it.rot || 0) % 360 + 360) % 360, sw = rot % 180 ? dm.D : dm.W, sd = rot % 180 ? dm.W : dm.D;
+    const fit = (v, s, L) => {
+      let c = free ? Math.round(v) : Math.round(v / 10) * 10;
+      if (!free) { if (Math.abs(c - s / 2) < 40) c = s / 2; if (Math.abs(c - (L - s / 2)) < 40) c = L - s / 2; }
+      return Math.max(s / 2, Math.min(L - s / 2, c));
+    };
+    return { wall: 'free', cx: fit(x, sw, RW), cz: fit(z, sd, RD), rot };
+  }
+  const dist = { b: z, f: RD - z, l: x, r: RW - x };
+  if (it.wall in dist) dist[it.wall] -= 150;
+  const wall = Object.keys(dist).sort((a, c) => dist[a] - dist[c])[0];
+  const along = { b: x, f: RW - x, l: RD - z, r: z }[wall];
+  return { wall, u: snapU(R0, it, along - dm.W / 2, free, wall) };
+}

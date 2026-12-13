@@ -1,7 +1,7 @@
 // Вкладка «Помещение»: план сверху, развёртки стен, 3D всей комнаты; слева — комната и каталог, справа — модули и проверка.
 // Помещение хранится отдельно от «текущего изделия»: модуль открывается в обычном редакторе кнопкой «Изменить».
 
-import { ROOM_TYPES, APPLIANCES, WALLS, OPENINGS, newRoom, itemFrom, nextSpot, addItem, freeSpot, dimsOf, itemName, wallLen, spanOf, placeOf, xfBox, KITCHEN } from './room.js';
+import { ROOM_TYPES, APPLIANCES, WALLS, OPENINGS, newRoom, itemFrom, nextSpot, addItem, freeSpot, dimsOf, itemName, wallLen, spanOf, placeOf, xfBox, KITCHEN, snapU, dragPlace } from './room.js';
 import { DECORS, newId, PRODUCTS } from './model.js';
 
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -31,7 +31,7 @@ export function createRoomUI({ host, get, commit, onEdit, onSelect, notify }) {
     host.querySelectorAll('[data-rw]').forEach((x) => x.setAttribute('aria-pressed', x.dataset.rw === st.wall));
     host.querySelector('.rt-3d').hidden = st.view !== '3d';
     host.querySelector('.rt-wall').hidden = st.view !== 'wall';
-    host.querySelector('.rt-hint').textContent = !RM ? '' : st.view === 'plan' ? 'Тяните модуль мышью вдоль стены; свободно стоящий — куда угодно. Щелчок — выбрать.' : st.view === '3d' ? 'Щелчок по модулю — выбрать, двойной — открыть его двери.' : '';
+    host.querySelector('.rt-hint').textContent = !RM ? '' : st.view === 'plan' ? 'Тяните модуль мышью вдоль стены; свободно стоящий — куда угодно. Щелчок — выбрать.' : st.view === '3d' ? 'Тяните модуль мышью по полу — он прилипнет к стене; Alt — без прилипания. Щелчок — выбрать (он же откроется в «Дизайнере»), двойной — открыть двери.' : '';
     viewHost.hidden = st.view !== '3d' || !RM;
     svgHost.hidden = st.view === '3d' && !!RM;
     if (!RM) { svgHost.innerHTML = chooserHtml(); return; }
@@ -366,17 +366,17 @@ export function createRoomUI({ host, get, commit, onEdit, onSelect, notify }) {
     if (!d.moved) { onSelect(d.it.id); return; }
     commit((RM) => { const it = item(RM, d.it.id); if (it.wall === 'free') { it.cx = d.cx0 + d.d[0]; it.cz = d.cz0 + d.d[1]; } else if (d.u !== undefined) it.u = d.u; });
   });
-  // прилипание: к краям стены и соседей (±40 мм), шаг 10 мм; Alt — без прилипания
-  function snapU(RM, it, u, free) {
-    const W = dimsOf(it).W, L = wallLen(RM, it.wall);
-    if (free) return Math.max(0, Math.min(L - W, R(u)));
-    const edges = [0, L - W];
-    for (const x of RM.items) if (x !== it && x.wall === it.wall) { const [a, c] = spanOf(x); edges.push(c, a - W); }
-    for (const ed of edges) if (Math.abs(u - ed) < 40) return Math.max(0, Math.min(L - W, ed));
-    return Math.max(0, Math.min(L - W, R(u / 10) * 10));
+  // 3D: модуль тянут мышью, (x, z) — где сейчас должен быть его центр в плане
+  function dragCalc(id, x, z, free) {
+    const { R: RM } = get(), it = item(RM, id);
+    if (!it) return null;
+    const np = dragPlace(RM, it, x, z, free), pl = placeOf(RM, { ...it, ...np });
+    const text = np.wall === 'free' ? `Свободно · центр ${R(np.cx)} × ${R(np.cz)} мм` : `${WALL_SHORT[np.wall]} стена · от левого края ${R(np.u)} мм`;
+    return { O: pl.O, r: pl.r, text };
   }
+  function dragCommit(id, x, z, free) { commit((RM) => { const it = item(RM, id); if (it) Object.assign(it, dragPlace(RM, it, x, z, free)); }); onSelect(id); }
   function onSelectSoft(id, g) { svgHost.querySelectorAll('.pl-it.on').forEach((x) => x.classList.remove('on')); g.querySelector('.pl-it')?.classList.add('on'); }
 
   host.addEventListener('click', onClick);
-  return { render, panelHtml, specsHtml, onClick, onChange, st, viewHost, setView(v) { view = v; } };
+  return { render, panelHtml, specsHtml, onClick, onChange, st, viewHost, dragCalc, dragCommit, setView(v) { view = v; } };
 }

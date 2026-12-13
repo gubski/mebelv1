@@ -5,7 +5,7 @@ import { handlePlace } from './drill.js';
 
 const S = 0.001; // мм → метры
 
-export function createView(host, { onPick, onHolo = () => {}, onMove = () => {} }) {
+export function createView(host, { onPick, onHolo = () => {}, onMove = () => {}, roomDrag = null }) {
   const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
   renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
   renderer.shadowMap.enabled = true;
@@ -425,6 +425,10 @@ export function createView(host, { onPick, onHolo = () => {}, onMove = () => {} 
   function shellOn(on) { shell.visible = on; floor.visible = !on || !holo.on; }
   const box = (w, h, d, mat) => { const g = new THREE.Mesh(new THREE.BoxGeometry(w * S, h * S, d * S), mat); g.castShadow = false; g.receiveShadow = true; return g; };
   let roomDims = null;
+  const holders = new Map(); // id элемента → { holder, c: центр в плане, R }
+  // стены стоят на WG мм за границей комнаты: иначе грань стены и задняя/боковая стенка шкафа
+  // в одной плоскости и мерцают (кажется, что шкаф «влез» в стену)
+  const WG = 2;
   // стена из кусков вокруг проёмов. wall: b, l, r (передняя не рисуется — оттуда смотрим)
   function drawWall(R, wall, len, ops, H, T) {
     const pieces = [], sorted = ops.filter((o) => o.wall === wall).sort((a, b) => a.u - b.u);
@@ -440,7 +444,7 @@ export function createView(host, { onPick, onHolo = () => {}, onMove = () => {} 
     if (u < len) pieces.push([u, 0, len - u, H]);
     const { W: RW, D: RD } = R.room;
     // (u, y) на стене → центр в сцене
-    const place = (mesh, [pu, py, pw, ph], depth, inset = 0) => {
+    const place = (mesh, [pu, py, pw, ph], depth, inset = -WG) => {
       const cu = pu + pw / 2, cy = py + ph / 2;
       if (wall === 'b') mesh.position.set((cu - RW / 2) * S, cy * S, (-depth / 2 + inset - RD / 2) * S);
       if (wall === 'l') { mesh.rotation.y = Math.PI / 2; mesh.position.set((-depth / 2 + inset - RW / 2) * S, cy * S, (RD - cu - RD / 2) * S); }
@@ -464,13 +468,17 @@ export function createView(host, { onPick, onHolo = () => {}, onMove = () => {} 
   // R — помещение, b — результат buildRoom; opt.walls — показывать стены
   function updateRoom(R, b, opt = {}) {
     group.clear(); shell.clear();
-    meshes = []; units = []; root = group; target = group; roomMode = true;
+    meshes = []; units = []; root = group; target = group; roomMode = true; holders.clear();
     const { W: RW, H: RH, D: RD } = R.room;
     const roomM = { W: RW, H: RH, D: RD };
     shellOn(true);
     // пол и стены
-    const fl = box(RW + 160, 20, RD + 160, floorMat); fl.position.set(0, -10 * S, 0); fl.receiveShadow = true; shell.add(fl);
-    if (opt.walls !== false) for (const w of ['b', 'l', 'r']) drawWall(R, w, w === 'b' ? RW : RD, R.openings, RH, 80);
+    const fl = box(RW + 160, 20, RD + 160, floorMat); fl.position.set(0, -11 * S, 0); fl.receiveShadow = true; shell.add(fl);
+    if (opt.walls !== false) {
+      for (const w of ['b', 'l', 'r']) drawWall(R, w, w === 'b' ? RW : RD, R.openings, RH, 80);
+      // углы — чтобы сверху не было щели между стенами
+      for (const sx of [-1, 1]) { const c = box(80 + WG, RH, 80 + WG, wallMat); c.position.set(sx * (RW / 2 + 40 + WG / 2) * S, RH / 2 * S, (-RD / 2 - 40 - WG / 2) * S); shell.add(c); }
+    }
     // тени на всю комнату
     const k = Math.max(RW, RD) * S * 0.75 + 0.5;
     Object.assign(sun.shadow.camera, { left: -k, right: k, top: k, bottom: -k }); sun.shadow.camera.updateProjectionMatrix();
@@ -481,6 +489,7 @@ export function createView(host, { onPick, onHolo = () => {}, onMove = () => {} 
       holder.position.set((e.O[0] - RW / 2) * S, e.O[1] * S, (e.O[2] - RD / 2) * S);
       holder.rotation.y = (e.r * Math.PI) / 180;
       group.add(holder);
+      holders.set(it.id, { holder, c: [e.box[0] + e.box[3] / 2, e.box[2] + e.box[5] / 2], R });
       const inner = new THREE.Group();
       holder.add(inner);
       if (e.m) {
@@ -699,6 +708,61 @@ export function createView(host, { onPick, onHolo = () => {}, onMove = () => {} 
     controls.enabled = true; tip.hidden = true; renderer.domElement.style.cursor = '';
     if (Math.abs(d.d) < 0.5) { d.unit.outer.position.set(0, 0, 0); return; }
     onMove({ kind: d.kind, si: d.si, ci: d.ci, d: d.d });
+  });
+
+  // ---------- Помещение: модуль тянется мышью по полу ----------
+  // Точка под курсором ищется на горизонтальной плоскости на высоте, где схватили; куда встанет
+  // модуль (стена, отступ, прилипание) решает roomDrag.calc — так же, как на плане.
+  let rd = null;
+  const cursorAt = (e, plane) => {
+    const rect = renderer.domElement.getBoundingClientRect();
+    ptr.set(((e.clientX - rect.left) / rect.width) * 2 - 1, -((e.clientY - rect.top) / rect.height) * 2 + 1);
+    ray.setFromCamera(ptr, camera);
+    return ray.ray.intersectPlane(plane, new THREE.Vector3());
+  };
+  host.addEventListener('pointerdown', (e) => {
+    if (!roomMode || !roomDrag || holo.on || moveOn || e.button !== 0 || e.target !== renderer.domElement) return;
+    const rect = renderer.domElement.getBoundingClientRect();
+    ptr.set(((e.clientX - rect.left) / rect.width) * 2 - 1, -((e.clientY - rect.top) / rect.height) * 2 + 1);
+    ray.setFromCamera(ptr, camera);
+    const hit = ray.intersectObjects(meshes, false)[0], id = hit?.object.userData.part?.item, h = id && holders.get(id);
+    if (!h) return;
+    controls.enabled = false; // тянем модуль, а не крутим камеру
+    const plane = new THREE.Plane(new THREE.Vector3(0, 1, 0), -hit.point.y);
+    rd = { id, h, plane, start: hit.point.clone(), sx: e.clientX, sy: e.clientY, moved: false, at: null, pos: h.holder.position.clone(), rot: h.holder.rotation.y };
+  }, true);
+  addEventListener('pointermove', (e) => {
+    if (!rd) return;
+    if (!rd.moved && Math.hypot(e.clientX - rd.sx, e.clientY - rd.sy) < 5) return;
+    const pt = cursorAt(e, rd.plane);
+    if (!pt) return;
+    rd.moved = true;
+    const x = rd.h.c[0] + (pt.x - rd.start.x) / S, z = rd.h.c[1] + (pt.z - rd.start.z) / S;
+    const r = roomDrag.calc(rd.id, x, z, e.altKey);
+    if (!r) return;
+    rd.at = [x, z, e.altKey];
+    const { W: RW, D: RD } = rd.h.R.room;
+    rd.h.holder.position.set((r.O[0] - RW / 2) * S, r.O[1] * S, (r.O[2] - RD / 2) * S);
+    rd.h.holder.rotation.y = (r.r * Math.PI) / 180;
+    renderer.domElement.style.cursor = 'grabbing';
+    const rect = renderer.domElement.getBoundingClientRect();
+    tip.hidden = false; tip.textContent = r.text;
+    tip.style.left = `${e.clientX - rect.left + 14}px`; tip.style.top = `${e.clientY - rect.top + 14}px`;
+  });
+  addEventListener('pointerup', () => {
+    if (!rd) return;
+    const d = rd; rd = null;
+    controls.enabled = true; tip.hidden = true; renderer.domElement.style.cursor = '';
+    if (d.moved && d.at) roomDrag.commit(d.id, ...d.at);
+  });
+  // курсор «рука» над модулями в помещении
+  renderer.domElement.addEventListener('pointermove', (e) => {
+    if (!roomMode || !roomDrag || rd || moveOn || holo.on || e.buttons) return;
+    const rect = renderer.domElement.getBoundingClientRect();
+    ptr.set(((e.clientX - rect.left) / rect.width) * 2 - 1, -((e.clientY - rect.top) / rect.height) * 2 + 1);
+    ray.setFromCamera(ptr, camera);
+    const id = ray.intersectObjects(meshes, false)[0]?.object.userData.part?.item;
+    renderer.domElement.style.cursor = id && holders.has(id) ? 'grab' : '';
   });
 
   // Готовые виды: спереди, сбоку, сверху, 3/4

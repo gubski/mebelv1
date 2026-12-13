@@ -120,3 +120,27 @@ test('стоимость: ведомость количеств для поме�
   assert.match(csv, /Цена за ед\./);
   assert.doesNotMatch(csv, /\d\.\d/, 'дробные — через запятую');
 });
+
+test('dragPlace: тянем модуль мышью — прилипает к ближайшей стене, не уходит в стену', async () => {
+  const { newRoom, addItem, dragPlace, placeOf, itemBox, ROOM_TYPES } = await import('../src/room.js');
+  const R = newRoom('office');
+  const c = Object.values(ROOM_TYPES.office.catalog).flat().find((x) => x.name === 'Шкаф книжный');
+  const { it } = addItem(R, c, 'b');
+  // за пределы слева по задней стене — упирается в 0
+  let p = dragPlace(R, it, 100, 100);
+  assert.equal(p.wall, 'b'); assert.equal(p.u, 0);
+  // к левой стене — переезжает на неё, поворот 90
+  p = dragPlace(R, it, 150, 1500);
+  assert.equal(p.wall, 'l');
+  Object.assign(it, p);
+  assert.equal(placeOf(R, it).r, 90);
+  const bx = itemBox(R, it);
+  assert.ok(bx[0] >= 0 && bx[2] >= 0 && bx[2] + bx[5] <= R.room.D, 'внутри комнаты');
+  // прилипание к краю стены (в пределах 40 мм)
+  p = dragPlace(R, it, R.room.W - 450 - 25, 50);
+  assert.equal(p.wall, 'b'); assert.equal(p.u, R.room.W - 900);
+  // свободно стоящий — не выходит за стены
+  Object.assign(it, { wall: 'free', cx: 1000, cz: 1000, rot: 0 });
+  p = dragPlace(R, it, -1000, 99999);
+  assert.equal(p.cx, 450); assert.equal(p.cz, R.room.D - 160);
+});
