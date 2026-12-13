@@ -174,8 +174,8 @@ body.simple details.dd.smp{display:block}
 body.simple .adv{display:none!important}
 body.simple .app{grid-template-columns:var(--lw,360px) 0 minmax(0,1fr) 0 var(--rw,300px)}
 body.simple .split{visibility:hidden;pointer-events:none}
-body.simple .tools:not(.rtools)>:not(.zoom):not(#paintbtn):not(#doorsbtn):not(#movebtn):not(.views),body.simple .zoom>:not([data-act=zoom-fit]){display:none}
-body.simple .tools:not(.rtools){justify-content:flex-end}
+body.simple .tools:not(.rtools):not(.cost-tools)>:not(.zoom):not(#paintbtn):not(#doorsbtn):not(#movebtn):not(.views),body.simple .zoom>:not([data-act=zoom-fit]){display:none}
+body.simple .tools:not(.rtools):not(.cost-tools){justify-content:flex-end}
 .mode{display:flex;border:1px solid var(--line);border-radius:9px;padding:2px;gap:2px;background:var(--soft)}
 .mode button{border:0;min-height:30px;background:transparent;color:var(--mut)}
 .mode button[aria-pressed=true]{background:#fff;color:var(--ink);box-shadow:0 1px 3px rgba(20,30,50,.15)}
@@ -624,3 +624,24 @@ h3.cl .hint{margin:0}
 .rrow .x{min-height:26px;width:26px}
 .ws-scope{margin:0 8px 0 0}
 .ws-scope[hidden]{display:none}
+
+/* ---------- Стоимость ---------- */
+.cost{overflow:auto}
+.cost-tools .sp{flex:1}
+.cost-tools input{min-height:30px}
+.cost-body{max-width:980px;padding:14px 18px 40px}
+.cost-body h2{margin:4px 0 4px;font-size:19px}
+.cost-body h3{margin:20px 0 6px;font-size:13px;text-transform:uppercase;letter-spacing:.04em;color:var(--mut)}
+.cost-t{width:100%;border-collapse:collapse;font-size:13.5px;table-layout:fixed}
+.cost-t .cq{width:90px}.cost-t .cu{width:56px}.cost-t .cn{width:42%}
+.cost-t td.nt{color:var(--mut);font-size:12px;text-align:left}
+.cost-t th{text-align:left;font-weight:600;font-size:12px;color:var(--mut);border-bottom:1px solid var(--line);padding:6px 8px}
+.cost-t td{border-bottom:1px solid var(--line);padding:7px 8px;vertical-align:top;overflow-wrap:anywhere}
+.cost-t td:nth-child(3),.cost-t th:nth-child(3){padding-left:14px;text-align:left}
+.cost-t .n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap;width:80px}
+.cost-t td.n{font-weight:600}
+@media print{
+  body.print-cost{overflow:visible;height:auto;display:block;background:#fff}
+  body.print-cost>*:not(.app),body.print-cost .app>*:not(.stage),body.print-cost .stage>*:not(#cost),body.print-cost .cost-tools{display:none!important}
+  body.print-cost .app,body.print-cost .stage,body.print-cost #cost{display:block!important;overflow:visible;height:auto;padding:0;border:0}
+}

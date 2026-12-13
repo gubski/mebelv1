@@ -8,6 +8,7 @@ import { createSketchUI } from './sketchui.js';
 import { check } from './checks.js';
 import { swatchUrl } from './textures.js';
 import { createWorkshop } from './workshop.js';
+import { createCost } from './costs.js';
 import { createDesigner } from './designer.js';
 import { createScratch } from './scratch.js';
 import { isB3D, readB3D, b3dToParts, materialColors, modelToB3D, packSide, unpackSide, toB64, fromB64 } from './basis.js';
@@ -129,6 +130,13 @@ const dz = createDesigner($('#design'), {
 });
 const fz = createScratch($('#free'), { get: () => ({ m, built }), commit: (fn) => commit(fn), getSel: () => sel, setSel: (k) => setSel(k), getIssues: () => issues });
 fz.setReplace((nm) => { m = nm; setTimeout(() => view.reframe(m)); });
+const cost = createCost($('#cost'), {
+  get: (scope) => {
+    if (scope === 'room' && RM && RB) return { parts: RB.parts, hardware: RB.hardware, rules: RM.rules, title: RM.name, hasRoom: true };
+    return { parts: built.parts, hardware: built.hardware, rules: m.rules, title: m.name, hasRoom: !!(RM && RB && RM.items.length) };
+  },
+  download: (n, d, t) => download(n, d, t),
+});
 const ws = createWorkshop($('#ws'), {
   get: () => {
     if (wsScope === 'room' && RM && RB) {
@@ -149,7 +157,7 @@ const roomUI = createRoomUI({
   commit: (fn) => commitRoom(fn),
   onSelect: (id) => { roomSel = id; renderRoomSide(); roomUI.render(); },
   onEdit: (id) => enterModule(id),
-  notify: (what) => { if (what === 'panel') renderPanel(); if (what === 'ws-room') { wsScope = 'room'; setTab('ws'); } },
+  notify: (what) => { if (what === 'panel') renderPanel(); else if (what === 'ws-room') { wsScope = 'room'; setTab('ws'); } else if (what) showNote(what); },
 });
 const rview = createView(roomUI.viewHost, { onPick: (p) => { roomSel = p?.item || null; renderRoomSide(); roomUI.render(); } });
 roomUI.setView(rview);
@@ -683,6 +691,7 @@ function render() {
   view.select(selParts().map((p) => p.id));
   if (tab === 'parts') renderParts();
   if (tab === 'ws') ws.render();
+  if (tab === 'cost') cost.render();
   if (tab === 'design') dz.render();
   if (tab === 'free') fz.render();
   if (tab === 'room') roomUI.render();
@@ -704,6 +713,8 @@ function setTab(t) {
   $('#asm').hidden = t !== 'asm';
   $('#parts').hidden = t !== 'parts';
   $('#ws').hidden = t !== 'ws';
+  $('#cost').hidden = t !== 'cost';
+  if (t === 'cost') cost.render();
   $('#design').hidden = t !== 'design';
   $('#free').hidden = t !== 'free';
   pview.setActive(t === 'parts');

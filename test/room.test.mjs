@@ -104,3 +104,19 @@ test('вытяжка встаёт над варочной', () => {
   assert.equal(it.u, hob.u);
   assert.equal(checkRoom(R, buildRoom(R)).filter((i) => i.id.startsWith('hob-up')).length, 0);
 });
+
+test('стоимость: ведомость количеств для помещения (листы, столешница, кромка, фурнитура)', async () => {
+  const { billOfMaterials, billCSV } = await import('../src/costs.js');
+  const R = newRoom('kitchen'); R.openings = [];
+  for (const n of ['Под мойку', 'Ящики', 'Под варочную']) addItem(R, cat('kitchen', n), 'b');
+  const b = buildRoom(R);
+  const bill = billOfMaterials(b.parts, b.hardware, R.rules);
+  const g = Object.fromEntries(bill.map((x) => [x.group, x.rows]));
+  assert.ok(g['Плитные материалы'].every((r) => r.qty >= 1 && r.unit === 'лист'));
+  assert.equal(g['Столешница'][0].qty, 2, '800+600+600 мм = 2 м');
+  assert.ok(g['Кромка'].length >= 1);
+  assert.ok(g['Фурнитура'].some((r) => /мойк/i.test(r.name)));
+  const csv = billCSV(bill, 'Кухня');
+  assert.match(csv, /Цена за ед\./);
+  assert.doesNotMatch(csv, /\d\.\d/, 'дробные — через запятую');
+});
