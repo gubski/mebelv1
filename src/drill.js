@@ -61,7 +61,9 @@ export function drillMap(m, built) {
     const ys = Array.from({ length: n }, (_, i) => (n === 1 ? dh / 2 : 100 + ((dh - 200) * i) / (n - 1)));
     const edgeX = dp.hinge === 'r' ? dx + dw : dx;
     for (const yy of ys) add(dp, { x: yy, y: dp.hinge === 'r' ? dw - 22.5 : 22.5, d: 35, depth: 12, face: 'B', side: 'внутренняя сторона', note: 'чашка петли' });
-    const vp = vert.filter((v) => v.box[1] <= dy + 1 && v.box[1] + v.box[4] >= dy + dh - 1)
+    // стойка, на которой висит дверь: ближайшая к кромке петель (боковина или перегородка; перегородка
+    // может быть чуть ниже двери — дверь накладывается на крышу), не дальше 60 мм от кромки
+    const vp = vert.filter((v) => v.box[1] <= dy + dh / 2 && v.box[1] + v.box[4] >= dy + dh / 2 && Math.abs(v.box[0] + v.box[3] / 2 - edgeX) < 60)
       .sort((a, b) => Math.abs(a.box[0] + a.box[3] / 2 - edgeX) - Math.abs(b.box[0] + b.box[3] / 2 - edgeX))[0];
     if (vp && dp.fold !== 2) { // у второй половины гармошки петли к первой половине, не к корпусу
       const side = vp.box[0] + vp.box[3] / 2 < edgeX ? 'правая сторона' : 'левая сторона';

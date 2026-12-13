@@ -688,3 +688,11 @@ body.dark .ws-bad{color:#ff8a80}
 body.dark .toast{border-color:#5a2a26}
 .themebtn{min-width:34px;padding:0 8px;display:inline-flex;align-items:center;justify-content:center}
 @media print{body.dark{--panel:#fff;--ink:#000;--bg:#fff;--line:#ccc;--mut:#555}}
+
+/* Фурнитура: список со справкой */
+.hw-row { border-top: 1px solid var(--line); padding: 4px 0; }
+.hw-row > summary { display: flex; justify-content: space-between; gap: 8px; cursor: pointer; font-size: 13px; padding: 3px 0; }
+.hw-row > summary b { white-space: nowrap; }
+.hw-row p { margin: 6px 0; font-size: 13px; }
+.hw-kv dt { color: var(--mut); }
+.hw-kv dd { text-align: left; }

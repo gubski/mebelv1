@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { textureFor, SURFACE } from './textures.js';
 import { handlePlace } from './drill.js';
+import { hardwarePlace } from './hardware.js';
 
 const S = 0.001; // мм → метры
 
@@ -160,9 +161,11 @@ export function createView(host, { onPick, onHolo = () => {}, onMove = () => {},
   function drawModel(m, built) {
     curM = m; built0 = built;
     const style = m.style?.front || 'flat';
+    const byKey = new Map();
     for (const p of built.parts) {
       if (p.mat === 'front' && fronts === 'hidden') continue;
       target = unitFor(p, m).inner;
+      byKey.set(p.key, target);
       const pp = pre ? { ...p, id: pre + p.key, item: curItem } : p;
       const isFrontPanel = p.name === 'Дверь' || p.name === 'Фасад ящика';
       if (!isFrontPanel || style === 'flat') addBox(pp, p.box, matFor(p));
@@ -172,7 +175,46 @@ export function createView(host, { onPick, onHolo = () => {}, onMove = () => {},
     }
     target = root;
     for (const e of built.extras) addExtra(m, e);
+    if (!roomMode) drawHardware(m, built, byKey);
   }
+  // Фурнитура в 3D: петли, направляющие, конфирматы, эксцентрики, шканты, полкодержатели.
+  // Петля и внутренняя шина направляющей лежат в держателе своей двери/ящика — открываются вместе с ними.
+  // Каждая штука — отдельная «деталь» для щелчка (userData.part.hw), в выделении показывается справка.
+  const HWM = {
+    steel: new THREE.MeshStandardMaterial({ color: '#b9bec6', metalness: 0.35, roughness: 0.35 }),
+    zinc: new THREE.MeshStandardMaterial({ color: '#d4c47a', metalness: 0.3, roughness: 0.4 }),
+    wood: new THREE.MeshStandardMaterial({ color: '#d9b27c', roughness: 0.8 }),
+    plastic: new THREE.MeshStandardMaterial({ color: '#f1f1ee', roughness: 0.6 }),
+    dark: new THREE.MeshStandardMaterial({ color: '#3a3d42', metalness: 0.5, roughness: 0.45 }),
+  };
+  for (const mt of Object.values(HWM)) mt.userData.keep = true;
+  let hwItems = [];
+  function drawHardware(m, built, byKey) {
+    hwItems = hardwarePlace(m, built);
+    hwItems.forEach((h, i) => {
+      const g = new THREE.Group(), part = { id: `hw:${i}`, key: `hw:${i}`, name: h.name, hw: h, mat: 'hw', group: 'Фурнитура' };
+      g.userData.hwGroup = true;
+      for (const pr of h.prims) {
+        let mesh;
+        if (pr.t === 'cyl') {
+          const a = P(...pr.a), b = P(...pr.b), len = Math.max(a.distanceTo(b), 1e-4);
+          mesh = new THREE.Mesh(new THREE.CylinderGeometry(pr.r * S, pr.r * S, len, 16), HWM[h.mat] || HWM.steel);
+          mesh.position.copy(a).add(b).multiplyScalar(0.5);
+          mesh.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), b.clone().sub(a).normalize());
+        } else {
+          const [x, y, z, w, hh, d] = pr.box;
+          mesh = new THREE.Mesh(new THREE.BoxGeometry(Math.max(w, 0.1) * S, Math.max(hh, 0.1) * S, Math.max(d, 0.1) * S), HWM[h.mat] || HWM.steel);
+          mesh.position.copy(P(x + w / 2, y + hh / 2, z + d / 2));
+        }
+        mesh.castShadow = true;
+        mesh.userData.part = part; mesh.userData.hw = true;
+        g.add(mesh); meshes.push(mesh);
+      }
+      (h.key && byKey.get(h.key) || root).add(g);
+      hwGroups.push(g);
+    });
+  }
+  let hwGroups = [];
   function settle() {
     if (selected) select(selected);
     if (holo.on) holoApply(true);
@@ -184,7 +226,7 @@ export function createView(host, { onPick, onHolo = () => {}, onMove = () => {},
   }
   function update(m, built) {
     group.clear();
-    meshes = []; units = []; root = group; pre = ''; curItem = null; roomMode = false; target = group;
+    meshes = []; units = []; root = group; pre = ''; curItem = null; roomMode = false; target = group; hwGroups = [];
     shellOn(false);
     drawModel(m, built);
     buildDims(m);
@@ -468,7 +510,7 @@ export function createView(host, { onPick, onHolo = () => {}, onMove = () => {},
   // R — помещение, b — результат buildRoom; opt.walls — показывать стены
   function updateRoom(R, b, opt = {}) {
     group.clear(); shell.clear();
-    meshes = []; units = []; root = group; target = group; roomMode = true; holders.clear();
+    meshes = []; units = []; root = group; target = group; roomMode = true; holders.clear(); hwGroups = [];
     const { W: RW, H: RH, D: RD } = R.room;
     const roomM = { W: RW, H: RH, D: RD };
     shellOn(true);
@@ -553,7 +595,7 @@ export function createView(host, { onPick, onHolo = () => {}, onMove = () => {},
   }
 
   // ---------- Вид: разлёт деталей и прозрачность (ползунки) ----------
-  const look = { explode: 0, ghost: 0, dims: false };
+  const look = { explode: 0, ghost: 0, dims: false, hw: true };
   function applyLook() {
     dimsG.visible = !!look.dims && !roomMode && !holo.on && !look.explode;
     const k = look.explode;
@@ -563,9 +605,10 @@ export function createView(host, { onPick, onHolo = () => {}, onMove = () => {},
       if (!k) { u.outer.position.set(0, 0, 0); continue; }
       u.outer.position.copy(u.center.clone().sub(c).multiplyScalar(1.2 * k));
     }
+    for (const g of hwGroups) g.visible = look.hw !== false && !look.explode; // при разлёте крепёж висел бы в воздухе
     for (const mesh of meshes) {
       const mt = mesh.userData.base || mesh.material;
-      if (!mt || mt === selMat || mt === holoMat) continue;
+      if (!mt || mt === selMat || mt === holoMat || mt.userData.keep) continue; // фурнитура при прозрачности остаётся видна
       if (look.ghost > 0) {
         if (mt.userData.op0 === undefined) mt.userData.op0 = mt.opacity;
         mt.transparent = true; mt.opacity = Math.min(mt.userData.op0, 1 - 0.85 * look.ghost); mt.depthWrite = look.ghost < 0.3;
@@ -800,6 +843,7 @@ export function createView(host, { onPick, onHolo = () => {}, onMove = () => {},
     setDark(on) { bgDay.set(on ? '#1a1e24' : '#eef0f3'); if (!holo.on && holo.t === 0) scene.background.copy(bgDay); },
     look: () => ({ ...look }),
     isRoom: () => roomMode,
+    hwList: () => hwItems,
     select,
     setFronts(v) { fronts = v; },
     reframe: (m) => frame(m),

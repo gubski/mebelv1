@@ -16,6 +16,7 @@ import { newRef, putSide, getSide } from './b3dstore.js';
 import { buildRoom, checkRoom, migrateRoom, roomAsProject, itemName } from './room.js';
 import { createRoomUI } from './roomui.js';
 import { drillMap } from './drill.js';
+import { hwInfo } from './hardware.js';
 import './style.css';
 
 const $ = (s) => document.querySelector(s);
@@ -204,12 +205,13 @@ function onPick(p, o = {}) {
     view.select(null);
     return;
   }
+  if (p?.hw) { sel = []; hwSel = p.hw; view.select(p.id); renderSpecs(); return; }
   if (!p) { if (!o.add) setSel([]); return; }
   if (o.add) setSel(sel.includes(p.key) ? sel.filter((k) => k !== p.key) : [...sel, p.key]);
   else setSel(sel.length === 1 && sel[0] === p.key ? [] : [p.key]);
 }
 const selParts = () => sel.map((k) => built.parts.find((p) => p.key === k)).filter(Boolean);
-function setSel(keys) { sel = keys; view.select(selParts().map((p) => p.id)); renderSpecs(); }
+function setSel(keys) { sel = keys; hwSel = null; view.select(selParts().map((p) => p.id)); renderSpecs(); }
 
 // ---------- Левая панель ----------
 const JOINTS = { confirmat: 'Конфирмат', cam: 'Эксцентрик + шкант (разборная)' };
@@ -538,7 +540,7 @@ document.addEventListener('click', (e) => {
   if (a === 'leave-module') leaveModule();
   if (a === 'toast-close') hideToast();
   if (a === 'theme') setTheme(!document.body.classList.contains('dark'));
-  if (a === 'look-reset') { view.setLook({ explode: 0, ghost: 0, dims: false }); document.querySelectorAll('[data-look]').forEach((x) => { if (x.type === 'checkbox') x.checked = false; else x.value = 0; }); }
+  if (a === 'look-reset') { view.setLook({ explode: 0, ghost: 0, dims: false, hw: true }); document.querySelectorAll('[data-look]').forEach((x) => { if (x.type === 'checkbox') x.checked = x.dataset.look === 'hw'; else x.value = 0; }); }
   if (a === 'step-prev') openSteps(stepAt - 1);
   if (a === 'step-next') { if (stepAt < issues.length - 1) openSteps(stepAt + 1); else { closeModal(); view.select(null); } }
 });
@@ -566,8 +568,9 @@ function renderSpecs() {
   <details class="blk"><summary>Материалы</summary>
     <dl class="kv">${Object.entries(s.area).map(([k, v]) => `<dt>${MAT_NAMES[k]}</dt><dd>${n1(v)} м²</dd>`).join('')}</dl>
   </details>
-  <details class="blk"><summary>Фурнитура</summary>
-    <dl class="kv">${Object.entries(built.hardware).map(([k, v]) => `<dt>${esc(k)}</dt><dd>${v}</dd>`).join('')}</dl>
+  <details class="blk" data-open="hw" ${openSet.has('hw') ? 'open' : ''}><summary>Фурнитура (${Object.keys(built.hardware).length} наименований)</summary>
+    <p class="hint">Нажмите на строку — что это, размеры, присадка, как ставить.</p>
+    ${Object.entries(built.hardware).sort((a, b) => a[0].localeCompare(b[0], 'ru')).map(([k, v]) => `<details class="hw-row"><summary><span>${esc(k)}</span><b>${v}</b></summary>${hwCard(k, null)}</details>`).join('')}
   </details>
   <details class="blk"><summary>Детали (${cl.length} позиций)</summary>
     <div class="tw"><table><thead><tr><th>Деталь</th><th>Д</th><th>Ш</th><th>Т</th><th>Шт</th></tr></thead>
@@ -576,7 +579,21 @@ function renderSpecs() {
 }
 
 // Выделение: одна деталь — размеры; несколько (Cmd/Ctrl + щелчок) — сводка, покраска и настройки дверей.
+// Справка по одной позиции фурнитуры (щелчок по ней в 3D или строка в списке «Фурнитура»)
+let hwSel = null;
+function hwCard(name, n) {
+  const i = hwInfo(name);
+  const row = (k, v) => (v ? `<dt>${k}</dt><dd>${esc(v)}</dd>` : '');
+  return `${i ? `<p>${esc(i.what)}</p><dl class="kv hw-kv">${row('Размер', i.size)}${row('Присадка', i.holes)}${row('Монтаж', i.how)}${row('Совет', i.tip)}</dl>` : '<p class="hint">Справки по этой позиции пока нет.</p>'}
+    ${n != null ? `<p class="hint">В изделии: ${n} шт.</p>` : ''}<div class="row2"><button data-act="hw-show" data-n="${esc(name)}">Показать все в 3D</button></div>`;
+}
+function hwSelHtml() {
+  const h = hwSel, n = built.hardware[h.name];
+  return `<section class="blk pick"><h3>Фурнитура: ${esc(h.label || h.name)}</h3><p class="hint">${esc(h.name)} · ${esc(h.where || '')}</p>${hwCard(h.name, n)}
+    <div class="row2"><button data-act="sel-clear">Снять выделение</button></div></section>`;
+}
 function selHtml() {
+  if (hwSel) return hwSelHtml();
   const ps = selParts();
   const tip = '<p class="hint">Cmd (Mac) или Ctrl (Windows) + щелчок — выбрать несколько деталей. Esc — снять выделение.</p>';
   if (!ps.length) return `<p class="hint pad">Нажмите на деталь в 3D, чтобы увидеть её размеры.<br>Cmd / Ctrl + щелчок — несколько деталей.</p>`;
@@ -853,6 +870,7 @@ document.addEventListener('click', (e) => {
   // у гармошки настройки хранятся у первой половины
   const sd = () => [...new Map(selParts().filter((p) => p.name === 'Дверь').map((p) => { const k = p.foldOf || p.key; return [k, built.parts.find((x) => x.key === k)]; })).values()];
   if (a === 'sel-clear') setSel([]);
+  if (a === 'hw-show') { const ids = view.hwList().map((h, i) => (h.name === el.dataset.n ? `hw:${i}` : null)).filter(Boolean); sel = []; view.select(ids); if (!ids.length) showNote('Эта фурнитура в 3D не рисуется (или выключена в меню «Вид»).'); }
   if (a === 'sel-paint') { const keys = [...sel]; commit((m) => { keys.forEach((k) => { m.paint[k] = el.dataset.c; }); }); }
   if (a === 'door-cfg') {
     const ps = [...sd(), ...selParts().filter((p) => el.dataset.f === 'handle' && p.name === 'Фасад ящика')];
