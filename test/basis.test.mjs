@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { newProduct, fromBasis, normalizeFree, exampleWardrobe } from '../src/model.js';
 import { solve } from '../src/layout.js';
 import { build, cutList } from '../src/rules.js';
-import { encodeTree, decodeTree, readB3D, writeB3D, b3dToParts, modelToB3D, placement, edgeMm, encodeRect, decodeContour } from '../src/basis.js';
+import { encodeTree, decodeTree, readB3D, writeB3D, b3dToParts, modelToB3D, placement, edgeMm, encodeRect, decodeContour, packSide, unpackSide } from '../src/basis.js';
 
 const built = (m) => { if (m.type === 'free') normalizeFree(m); solve(m); return build(m); };
 const sortBoxes = (bs) => bs.map((b) => b.map((v) => Math.round(v))).map(String).sort();
@@ -81,4 +81,42 @@ test('базис: паз под тонкую стенку и стык «на у�
   assert.equal(errs(mk([side, through])).length, 1, 'полка насквозь через бок — ошибка');
   const own = [{ ...side, src: undefined }, { ...back, src: undefined }];
   assert.equal(errs(mk(own)).length, 1, 'свои детали проверяются строго');
+});
+
+test('базис: двери уходят в группах «Фасад Лев./Пр.» и возвращаются дверями с теми же петлями; штанги — профилями', () => {
+  const m = exampleWardrobe();
+  const b = built(m);
+  const r = b3dToParts(readB3D(modelToB3D(m, b, { cutRows: cutList(b.parts) })));
+  const doors = b.parts.filter((p) => p.name === 'Дверь');
+  assert.equal(r.report.doors, doors.length);
+  const hinge = (ps) => ps.map((p) => `${p.box.map(Math.round).join()}:${p.hinge}`).sort();
+  assert.deepEqual(hinge(r.parts.filter((p) => p.role === 'door')), hinge(doors));
+  const rails = b.extras.filter((e) => e.type === 'rail');
+  assert.equal(r.report.profiles, rails.length);
+  assert.ok(Object.keys(r.hardware).some((k) => /Штанга/.test(k)));
+  assert.ok(r.parts.some((p) => p.b3d.group.some((g) => /^Секция 1#/.test(g))), 'детали разложены по секциям');
+});
+
+test('базис: всё остальное из файла (фурнитура, смета) возвращается на место; переставленная деталь — со сдвигом', () => {
+  // исходник «как из Базиса»: шкаф + фурнитура в виде объектов
+  const m0 = exampleWardrobe(); const b0 = built(m0);
+  const file0 = readB3D(modelToB3D(m0, b0, { cutRows: cutList(b0.parts) }));
+  const model = file0.doc.c.find((c) => c.n === 'Model');
+  const N = (n, t, v = null, c = []) => ({ n, t, v, c });
+  const hwObj = N('Obj', 0, null, [N('Type', 4, 3001), N('Name', 6, 'Петля\r1'), N('ID', 4, 9001), N('Trans', 0, null, ['X', 'Y', 'Z', 'Rx', 'Ry', 'Rz', 'Rw'].map((k, i) => N(k, 5, [100, 200, 300, 0, 0, 0, 1][i]))), N('FastID', 4, 12345)]);
+  model.c.find((c) => c.n === 'Obj' && c.c.some((x) => x.n === 'Name' && x.v === 'Корпус')).c.find((c) => c.n === 'Objs').c.push(hwObj);
+  file0.doc.c.find((c) => c.n === 'Estimate').v = new TextEncoder().encode('<Estimate><Materials><Material><Article>A1</Article></Material></Materials></Estimate>');
+  const r = b3dToParts(file0);
+  assert.equal(r.extras.length, 2 + 1, 'две штанги и петля');
+  const side = unpackSide(packSide(r));
+  const m = fromBasis(r); const b = built(m);
+  // переставим одну полку на 64 мм вверх
+  const sh = m.free.find((p) => p.ax === 'y' && p.name === 'Полка'); sh.box[1] += 64; const b2 = built(m);
+  const r2 = b3dToParts(readB3D(modelToB3D(m, b2, { side })));
+  assert.match(r2.estimate, /A1/);
+  assert.equal(r2.extras.length, 3);
+  assert.ok(r2.hardware['Петля'] === 1);
+  const moved = r2.parts.find((p) => p.art === sh.art && Math.abs(p.box[1] - sh.box[1]) < 0.01);
+  assert.ok(moved, 'полка на новом месте');
+  assert.equal(r2.parts.length, r.parts.length);
 });

@@ -10,7 +10,8 @@ import { swatchUrl } from './textures.js';
 import { createWorkshop } from './workshop.js';
 import { createDesigner } from './designer.js';
 import { createScratch } from './scratch.js';
-import { isB3D, readB3D, b3dToParts, materialColors, modelToB3D } from './basis.js';
+import { isB3D, readB3D, b3dToParts, materialColors, modelToB3D, packSide, unpackSide, toB64, fromB64 } from './basis.js';
+import { newRef, putSide, getSide } from './b3dstore.js';
 import './style.css';
 
 const $ = (s) => document.querySelector(s);
@@ -49,7 +50,9 @@ function commit(fn) {
   render();
   // новая ошибка после правки — сразу говорим об этом
   const fresh = issues.filter((x) => x.level === 'error' && !knownErr?.has(x.id));
-  if (fresh.length && modal.hidden && tab !== 'free') showToast(fresh[0]); // в «С нуля» детали часто временно пересекаются — только подсветка else if (!issues.some((x) => x.level === 'error')) hideToast();
+  // в «С нуля» детали часто временно пересекаются — там только подсветка
+  if (fresh.length && modal.hidden && tab !== 'free') showToast(fresh[0]);
+  else if (!issues.some((x) => x.level === 'error')) hideToast();
   knownErr = new Set(issues.filter((x) => x.level === 'error').map((x) => x.id));
 }
 function step(from, to) {
@@ -349,6 +352,7 @@ function renderIssueBadge() {
   b.hidden = !issues.length;
   b.className = `issbtn ${e ? 'error' : 'warn'}`;
   b.textContent = issueCount();
+  const dot = document.querySelector('.mnav-dot'); if (dot) dot.hidden = !issues.length;
 }
 const toast = $('#toast');
 function showToast(x) {
@@ -829,7 +833,8 @@ function exportAs(kind) {
   if (kind === 'csv') download(`${safe()}_раскрой.csv`, toCSV(m, built), 'text/csv');
   if (kind === 'obj') download(`${safe()}.obj`, toOBJ(m, built));
   if (kind === 'dxf') download(`${safe()}_детали.dxf`, toDXF(m, built), 'application/dxf');
-  if (kind === 'json') download(`${safe()}.mebel.json`, JSON.stringify(m, null, 1), 'application/json');
+  // проект из Базиса: фурнитура, штанги и смета исходного файла едут внутри проекта (сжатыми)
+  if (kind === 'json') getSide(m.b3dRef).then((raw) => download(`${safe()}.mebel.json`, JSON.stringify(raw ? { ...m, b3dSide: toB64(raw) } : m), 'application/json'));
   if (kind === 'b3d') exportBasis();
   if (kind === 'png') fetch(view.snapshot()).then((r) => r.blob()).then((b) => download(`${safe()}.png`, b));
 }
@@ -860,6 +865,7 @@ $('#file').addEventListener('change', async (e) => {
   try {
     const data = JSON.parse(await f.text());
     if (!data.rules) throw new Error('не тот формат');
+    if (data.b3dSide) { if (!data.b3dRef) data.b3dRef = newRef(); await putSide(data.b3dRef, fromB64(data.b3dSide)); delete data.b3dSide; }
     commit(() => { m = migrate(data); });
     view.reframe(m);
   } catch (err) { alertBox(`Не удалось открыть файл: ${err.message}`); }
@@ -871,6 +877,7 @@ async function openBasis(f) {
     const r = b3dToParts(readB3D(new Uint8Array(await f.arrayBuffer())));
     if (!r.parts.length) throw new Error('в модели нет панелей');
     r.colors = materialColors(r.parts);
+    r.ref = newRef(); await putSide(r.ref, packSide(r));
     closeStart(); commit(() => { m = fromBasis(r); });
     sel = []; view.reframe(m); setTab('asm');
     const rp = r.report, arts = new Set(r.parts.map((p) => p.art).filter(Boolean)).size;
@@ -898,7 +905,9 @@ async function thumbPng() {
   } catch (e) { return undefined; }
 }
 async function exportBasis() {
-  const bytes = modelToB3D(m, built, { thumbnail: await thumbPng(), cutRows: cutList(built.parts) });
+  const raw = await getSide(m.b3dRef);
+  if (m.b3dRef && !raw) showNote('Фурнитура и штанги из исходного файла Базиса не найдены в этом браузере — в файл уйдут только детали. Откройте исходный .b3d заново, чтобы перенести всё.');
+  const bytes = modelToB3D(m, built, { thumbnail: await thumbPng(), cutRows: cutList(built.parts), side: raw ? unpackSide(raw) : null });
   download(`${safe()}.b3d`, new Blob([bytes], { type: 'application/octet-stream' }));
 }
 
@@ -952,3 +961,20 @@ document.querySelectorAll('[data-mode]').forEach((b) => { b.onclick = () => setM
 setMode(simple() ? 'simple' : 'full');
 if (simple()) openStart();
 knownErr = new Set(issues.filter((x) => x.level === 'error').map((x) => x.id));
+
+// ---------- Телефон: внизу «Настройки · Модель · Итог», на экране один раздел ----------
+const phone = matchMedia('(max-width:720px)');
+function setMv(v) {
+  document.body.classList.remove('mv-panel', 'mv-stage', 'mv-specs');
+  document.body.classList.add(`mv-${v}`);
+  document.querySelectorAll('.mnav [data-mv]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.mv === v)));
+  if (v === 'stage') requestAnimationFrame(() => window.dispatchEvent(new Event('resize')));
+}
+setMv('stage');
+document.querySelector('.mnav')?.addEventListener('click', (e) => { const b = e.target.closest('[data-mv]'); if (b) setMv(b.dataset.mv); });
+// «Разобрать по шагам» и замечания живут в «Итоге»; переход к вкладке или к 3D — в «Модель»
+document.addEventListener('click', (e) => {
+  if (!phone.matches) return;
+  if (e.target.closest('[data-act="iss-steps"]')) setMv('specs');
+  else if (e.target.closest('[data-act="goto-free"], [data-w="spec"]')) setMv(e.target.closest('[data-w="spec"]') ? 'specs' : 'stage');
+}, true);

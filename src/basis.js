@@ -129,6 +129,11 @@ export function writeB3D({ header, doc }) {
 }
 
 // ---------- Узлы: помощники ----------
+// двоичные куски храним в проекте как base64 (проект сохраняется в JSON)
+export const toB64 = (u8) => { let s = ''; for (let i = 0; i < u8.length; i += 0x8000) s += String.fromCharCode.apply(null, u8.subarray(i, i + 0x8000)); return btoa(s); };
+export const fromB64 = (b) => Uint8Array.from(atob(b), (c) => c.charCodeAt(0));
+const packNode = (n) => toB64(encodeTree(n));
+const unpackNode = (b) => decodeTree(fromB64(b)).root;
 const kid = (n, k) => n?.c.find((c) => c.n === k);
 const val = (n, k, d) => { const c = kid(n, k); return c ? c.v : d; };
 const N = (n, t, v = null, c = []) => ({ n, t, v, c });
@@ -165,6 +170,7 @@ export function decodeContour(u8) {
     const t = u8[p++];
     if (t === 0x10) out.push({ k: 'L', x1: d(), y1: d(), x2: d(), y2: d() });
     else if (t === 0x12) { const cx = d(), cy = d(), x1 = d(), y1 = d(), x2 = d(), y2 = d(); out.push({ k: 'A', cx, cy, x1, y1, x2, y2, dir: u8[p++] }); }
+    else if (t === 0x11) out.push({ k: 'C', cx: d(), cy: d(), r: d() });
     else { out.push({ k: '?', t }); break; }
   }
   return out;
@@ -183,6 +189,19 @@ export function edgeMm(sign, mat) {
   return m ? +m[1].replace(',', '.') : 0.4;
 }
 
+// ---------- Остальное из файла Базиса (фурнитура, штанги, стены, смета) ----------
+// Его бывает много (у кухни — десятки МБ), поэтому оно хранится не в проекте, а отдельно, сжатым.
+export function packSide({ extras = [], estimate = '' }) {
+  return zlibSync(encodeTree(obj('Side', [str('Estimate', estimate), ...extras.map((x) => obj('X', [str('L', x.layer ?? ''), str('P', (x.path || []).join('\n')), x.node]))])), { level: 6 });
+}
+export function unpackSide(u8) {
+  const root = decodeTree(unzlibSync(u8)).root;
+  return {
+    estimate: val(root, 'Estimate', ''),
+    extras: root.c.filter((c) => c.n === 'X').map((x) => ({ layer: val(x, 'L', ''), path: val(x, 'P', '') ? val(x, 'P').split('\n') : [], node: kid(x, 'Obj') })),
+  };
+}
+
 // ---------- Импорт: файл Базиса → изделие «С нуля» ----------
 const COLOR_WORDS = [[/бел/i, 'white'], [/сер|графит|камень|бетон/i, 'grey'], [/черн/i, 'black'], [/венге/i, 'wenge'], [/орех/i, 'walnut'], [/крафт/i, 'craft'], [/дуб|сонома/i, 'sonoma'], [/беж|кашемир|ангора/i, 'beige'], [/шалфей|олив|зел/i, 'sage'], [/син/i, 'navy']];
 const PALETTE = ['white', 'sonoma', 'grey', 'beige', 'walnut', 'sage', 'navy', 'craft', 'wenge', 'black'];
@@ -193,19 +212,40 @@ export function b3dToParts(file) {
   if (!model) throw new Error('в файле нет модели');
   const parts = [], hw = {}, rep = { panels: 0, shaped: 0, rotated: 0, doors: 0, hardware: 0, profiles: 0 };
   const addHw = (name, n = 1) => { hw[name] = (hw[name] || 0) + n; };
-  (function walk(o, T, path) {
+  const extras = [];
+  const hasPanel = (o) => o.c.some((c) => (c.n === 'Obj' && val(c, 'Type') === 4002) || ((c.n === 'Obj' || c.n === 'Objs') && hasPanel(c)));
+  const countHw = (o) => {
     if (o.n === 'Obj') {
-      T = compose(T, transOf(o));
+      const type = val(o, 'Type'), first = String(val(o, 'Name', '') || '').split('\r')[0].trim();
+      if (type === 3001) { addHw(first || 'Фурнитура'); rep.hardware++; }
+      else if (type === 2004) { const mt = String(val(o, 'Mat', '') || '').split('\r')[0]; addHw(`${first || 'Профиль'}: ${mt || 'профиль'}, ${Math.round(Math.abs(val(o, 'Thickness', 0)))} мм`); rep.profiles++; }
+    }
+    for (const c of o.c) if (c.n === 'Obj' || c.n === 'Objs') countHw(c);
+  };
+  (function walk(o, T, path, layer) {
+    if (o.n === 'Obj') {
       const type = val(o, 'Type'), name = String(val(o, 'Name', '') || '');
       const first = name.split('\r')[0].trim();
+      // фурнитура, штанги, профили, стены — всё без панелей внутри: храним как есть, в мировых координатах
+      if (type !== 4002 && type !== 1002 && !(type === 1001 && !path.length) && !hasPanel(o)) {
+        countHw(o);
+        const W = compose(T, transOf(o)), copy = { ...o, c: o.c.filter((c) => c.n !== 'Trans') };
+        const tr = obj('Trans', [dbl('X', W.p[0]), dbl('Y', W.p[1]), dbl('Z', W.p[2]), dbl('Rx', W.q[0]), dbl('Ry', W.q[1]), dbl('Rz', W.q[2]), dbl('Rw', W.q[3])]);
+        const at = Math.max(0, copy.c.findIndex((c) => c.n === 'ID') + 1);
+        copy.c.splice(at, 0, tr);
+        extras.push({ layer, path: path.filter((g) => g.type === 1005).map((g) => `${g.name}#${g.id}`), node: copy });
+        return;
+      }
+      T = compose(T, transOf(o));
       if (type === 4002) { parts.push(panelOf(o, T, path, rep)); rep.panels++; }
-      else if (type === 3001) { addHw(first || 'Фурнитура'); rep.hardware++; }
-      else if (type === 2004) { const mt = String(val(o, 'Mat', '') || '').split('\r')[0]; addHw(`${first || 'Профиль'}: ${mt || 'профиль'}, ${Math.round(val(o, 'Thickness', 0))} мм`); rep.profiles++; }
-      path = [...path, { type, name: first }];
+      if (type === 1002) layer = first;
+      path = [...path, { type, name: first, id: val(o, 'ID') }];
     }
-    for (const c of o.c) if (c.n === 'Obj' || c.n === 'Objs' || c.n === 'Model') walk(c, T, path);
-  })(model, { p: [0, 0, 0], q: [0, 0, 0, 1] }, []);
-  return { name: val(art, 'Name') || val(art, 'Code') || 'Изделие из Базиса', parts, hardware: hw, report: rep, version: `${val(doc, 'VersionMajor', '?')}.${val(doc, 'VersionMinor', '?')}`, app: val(doc, 'AppVersion', '') };
+    for (const c of o.c) if (c.n === 'Obj' || c.n === 'Objs' || c.n === 'Model') walk(c, T, path, layer);
+  })(model, { p: [0, 0, 0], q: [0, 0, 0, 1] }, [], '');
+  const estimate = val(doc, 'Estimate');
+  return { name: val(art, 'Name') || val(art, 'Code') || 'Изделие из Базиса', parts, hardware: hw, report: rep, extras,
+    estimate: estimate instanceof Uint8Array ? new TextDecoder().decode(estimate) : '', article: { name: val(art, 'Name', ''), code: val(art, 'Code', '') }, version: `${val(doc, 'VersionMajor', '?')}.${val(doc, 'VersionMinor', '?')}`, app: val(doc, 'AppVersion', '') };
 }
 function panelOf(o, T, path, rep) {
   const th = +val(o, 'Thick', 0) || 16;
@@ -245,7 +285,17 @@ function panelOf(o, T, path, rep) {
   const role = doorGroup && hinge && ax === 'z' ? 'door' : 'panel';
   if (role === 'door') rep.doors++;
   const mat = role === 'door' || /^фасад/i.test(name) || /фасад/i.test(layer) ? 'front' : (th <= 6 || /двп|хдф|hdf/i.test(matName)) && /зад|з\.ст/i.test(name) ? 'back' : th <= 6 ? 'back' : 'body';
-  return { src: 'b3d', name, mat, ax, box, edges, edgeMat, role, hinge: role === 'door' ? hinge : undefined, art: String(val(o, 'ArtPos', '') || ''), matName, shaped: shaped || undefined, T: th };
+  // всё, что знает Базис о детали (контур с вырезами, пазы, текстура, облицовка, кромки как есть),
+  // — чтобы при экспорте вернуть деталь без потерь, если её размер не меняли
+  const keepNames = ['Color', 'Params', 'TexDir', 'TexAngle', 'Butts', 'Cuts', 'Plastics'];
+  const keep = keepNames.map((k) => kid(o, k)).filter(Boolean);
+  const b3d = {
+    T: { p: T.p.map((v) => +v.toFixed(6)), q: T.q }, box0: [...box], ax0: ax, edges0: [...edges], th,
+    contour: toB64(val(o, 'Contour')), keep: packNode(obj('Keep', keep)),
+    group: path.filter((g) => g.type === 1005).map((g) => `${g.name}#${g.id}`), layer, mat: String(val(o, 'Mat', '') || ''),
+  };
+  const cuts = kid(o, 'Cuts')?.c.length || 0;
+  return { src: 'b3d', name, mat, ax, box, edges, edgeMat, role, hinge: role === 'door' ? hinge : undefined, art: String(val(o, 'ArtPos', '') || ''), matName, shaped: shaped || undefined, cuts: cuts || undefined, texDir: val(o, 'TexDir'), T: th, b3d };
 }
 export function materialColors(parts) {
   const area = {};
@@ -278,35 +328,99 @@ function edgeElems(pl) {
   const lng = pl.a >= pl.b ? [0, 2] : [1, 3], sht = pl.a >= pl.b ? [1, 3] : [0, 2];
   return [...lng.sort((i, j) => front(j) - front(i)), ...sht.sort((i, j) => front(j) - front(i))];
 }
-export function modelToB3D(m, built, { thumbnail, cutRows } = {}) {
-  let id = 200;
+const near = (a, b, e = 0.05) => a.length === b.length && a.every((v, i) => Math.abs(v - b[i]) <= e);
+// Номера элементов контура для кромок Д1, Д2, Ш1, Ш2 у прямоугольного контура в мировых координатах
+function edgeOrderRaw(el, T) {
+  if (el.length !== 4 || el.some((e) => e.k !== 'L')) return null;
+  const len = el.map((e) => Math.hypot(e.x2 - e.x1, e.y2 - e.y1));
+  const mid = el.map((e) => apply(T, [(e.x1 + e.x2) / 2, (e.y1 + e.y2) / 2, 0]));
+  const front = (i) => mid[i][2] * 1e4 + mid[i][1];
+  const idx = [0, 1, 2, 3].sort((a, b) => len[b] - len[a]);
+  return [...idx.slice(0, 2).sort((i, j) => front(j) - front(i)), ...idx.slice(2).sort((i, j) => front(j) - front(i))];
+}
+const DOOR_GROUP = { l: 'Фасад Лев.Нак.без пр.', r: 'Фасад Пр.Нак.без пр.' };
+
+// Изделие → файл Базиса. Детали из Базиса, которые не меняли по размеру, уходят как были
+// (фигурный контур, пазы, текстура, облицовка, кромки); переставленные — со сдвигом.
+// Двери — в группах «Фасад Лев./Пр.», ящики и секции — своими группами, штанги — профилями,
+// фурнитура и прочее из исходного файла — обратно на свои места.
+export function modelToB3D(m, built, { thumbnail, cutRows, side } = {}) {
+  let id = 100000;
   const artOf = new Map();
   (cutRows || []).forEach((r, i) => r.keys.forEach((k) => artOf.set(k, String(i + 1))));
   const mats = new Set();
+  // модель из Базиса при открытии сдвинули к нулю — возвращаем на исходное место
+  const G = (m.b3dShift || [0, 0, 0]).map((v) => -v);
+  const trans = (p, q) => obj('Trans', [dbl('X', p[0]), dbl('Y', p[1]), dbl('Z', p[2]), dbl('Rx', q[0]), dbl('Ry', q[1]), dbl('Rz', q[2]), dbl('Rw', q[3])]);
+  const ident = () => trans([0, 0, 0], [0, 0, 0, 1]);
+  const butt = (mat, sign, elem) => obj('Butt', [str('Mat', mat), dbl('Thick', 0), int('Elem', elem), str('Sign', sign), dbl('Overhung', 50), dbl('Allowance', 0), bool('Clip', false)]);
+  const genButts = (p, order) => p.edges.map((e, i) => {
+    if (!e || order?.[i] == null) return null;
+    const [em, sg] = (p.edgeMat?.[i] || '').split('\n');
+    return butt(em || `Кромка ПВХ ${p.decorName} ${fmtMm(e)} мм`, sg || `${fmtMm(e)}/${Math.round(p.T + 5)}`, order[i]);
+  }).filter(Boolean);
   const panel = (p) => {
-    const ax = thinAxis(p), pl = placement(p.box, ax);
+    const ax = thinAxis(p), b = p.b3d;
     const matName = p.matName || (p.mat === 'back' ? `ХДФ ${p.decorName} ${fmtMm(p.T)}` : `ЛДСП ${p.decorName} ${fmtMm(p.T)}`);
     mats.add(matName);
-    const order = edgeElems(pl);
-    const butts = p.edges.map((e, i) => {
-      if (!e) return null;
-      const [em, sg] = (p.edgeMat?.[i] || '').split('\n');
-      return obj('Butt', [str('Mat', em || `Кромка ПВХ ${p.decorName} ${fmtMm(e)} мм`), dbl('Thick', 0), int('Elem', order[i]), str('Sign', sg || `${fmtMm(e)}/${Math.round(p.T + 5)}`), dbl('Overhung', 50), dbl('Allowance', 0), bool('Clip', false)]);
-    }).filter(Boolean);
-    return obj('Obj', [
-      int('Type', 4002), str('Name', p.label || p.name), str('ArtPos', p.art || artOf.get(p.key) || ''), int('ID', id++),
-      obj('Trans', [dbl('X', pl.p[0]), dbl('Y', pl.p[1]), dbl('Z', pl.p[2]), dbl('Rx', pl.q[0]), dbl('Ry', pl.q[1]), dbl('Rz', pl.q[2]), dbl('Rw', pl.q[3])]),
-      str('Mat', matName), dbl('Thick', pl.T), bin('Contour', encodeRect(pl.a, pl.b)), obj('Butts', butts),
-    ]);
+    const mat = b && b.mat && b.mat.split('\r')[0] === matName ? b.mat : matName;
+    const head = [int('Type', 4002), str('Name', p.label || p.name), str('ArtPos', p.art || artOf.get(p.key) || ''), int('ID', id++)];
+    const keep = b ? unpackNode(b.keep).c : [];
+    const pick = (...ks) => keep.filter((n) => ks.includes(n.n));
+    // деталь из Базиса того же размера — как была, только сдвинута
+    if (b && ax === b.ax0 && near(p.box.slice(3), b.box0.slice(3))) {
+      const d = [0, 1, 2].map((i) => p.box[i] - b.box0[i]);
+      const el = decodeContour(fromB64(b.contour));
+      const order = edgeOrderRaw(el, b.T);
+      const same = near(p.edges, b.edges0, 1e-6);
+      const butts = same || !order ? pick('Butts') : [obj('Butts', genButts(p, order))];
+      return obj('Obj', [...head, ...pick('Color'), trans(b.T.p.map((v, i) => v + d[i] + G[i]), b.T.q), ...pick('Params'), str('Mat', mat), dbl('Thick', b.th), ...pick('TexDir', 'TexAngle'), bin('Contour', fromB64(b.contour)), ...butts, ...pick('Cuts', 'Plastics')]);
+    }
+    // своя деталь или изменённая по размеру — прямоугольник (пазы и вырезы не переносятся)
+    const pl = placement(p.box, ax);
+    return obj('Obj', [...head, ...pick('Color'), trans(pl.p.map((v, i) => v + G[i]), pl.q), str('Mat', mat), dbl('Thick', pl.T), ...pick('TexDir', 'TexAngle'), bin('Contour', encodeRect(pl.a, pl.b)), obj('Butts', genButts(p, edgeElems(pl))), ...pick('Plastics')]);
   };
-  const ident = () => obj('Trans', [dbl('X', 0), dbl('Y', 0), dbl('Z', 0), dbl('Rx', 0), dbl('Ry', 0), dbl('Rz', 0), dbl('Rw', 1)]);
+  // штанга как профиль Базиса: круг Ø25, вытянут вдоль X
+  const railObj = (e) => {
+    const o = new Out(); o.u32(1); o.byte(0x11); o.f64(0); o.f64(0); o.f64(12.5);
+    return obj('Obj', [int('Type', 2004), str('Name', 'Штанга'), int('ID', id++), trans([e.x0 + G[0], e.y + G[1], e.z + G[2]], [0, S, 0, S]), str('Mat', 'Труба круглая D25 мм хром'), dbl('MtWidth', 25), dbl('Thickness', e.x1 - e.x0), bin('Contour', o.result()), obj('ClipPlanes', [])]);
+  };
+
+  // слои и группы
+  const layers = new Map();
+  const tree = () => ({ groups: new Map(), objs: [] });
+  const place = (layer, path, node) => {
+    if (!layers.has(layer)) layers.set(layer, tree());
+    let g = layers.get(layer);
+    for (const k of path) { if (!g.groups.has(k)) g.groups.set(k, tree()); g = g.groups.get(k); }
+    g.objs.push(node);
+  };
+  const ownPath = (p) => {
+    if (p.name === 'Дверь' || p.name === 'Дверь-купе' || p.mech) return [`${p.name === 'Дверь-купе' ? 'Дверь-купе' : DOOR_GROUP[p.hinge === 'r' ? 'r' : 'l']}#${p.key}`];
+    const sec = /^s(\d+)-/.exec(p.key || ''), dr = /-[di](\d+)(?:-|$)/.exec(p.key || '');
+    const path = sec ? [`Секция ${+sec[1] + 1}#s${sec[1]}`] : [];
+    if (dr) path.push(`Ящик ${+dr[1] + 1}#${p.key.slice(0, dr.index + dr[0].length)}`);
+    return path;
+  };
   const parts = built.parts.filter((p) => p.box && p.box.slice(3).every((v) => v > 0.05));
-  const layer = (name, color, list) => obj('Obj', [int('Type', 1002), str('Name', name), int('ID', id++), int('Color', color), ident(), obj('Objs', list.map(panel))]);
+  for (const p of parts) {
+    const layer = p.b3d ? p.b3d.layer : p.mat === 'front' ? 'Фасад' : 'Корпус'; // '' — прямо в модели, без слоя
+    place(layer, p.b3d ? p.b3d.group : ownPath(p), panel(p));
+  }
+  for (const e of built.extras || []) if (e.type === 'rail') place('Корпус', e.sec != null ? [`Секция ${e.sec + 1}#s${e.sec}`] : [], railObj(e));
+  for (const x of side?.extras || []) {
+    const n = x.node; // фурнитура и прочее — на своих исходных местах
+    place(x.layer ?? 'Корпус', x.path || [], n);
+  }
+  const emit = (g) => [...g.objs, ...[...g.groups].map(([k, sub]) => obj('Obj', [int('Type', 1005), str('Name', k.split('#')[0]), int('ID', id++), ident(), dbl('JointLength', 0), obj('Objs', emit(sub))]))];
+  const order = ['Корпус', 'Фасад', ...[...layers.keys()].filter((k) => k && k !== 'Корпус' && k !== 'Фасад')].filter((k) => layers.has(k));
+  const layerObj = (name) => obj('Obj', [int('Type', 1002), str('Name', name), int('ID', id++), int('Color', name === 'Фасад' ? 16711680 : 0), ident(), obj('Objs', emit(layers.get(name)))]);
   const frame = obj('Obj', [int('Type', 1001), str('Name', 'Габаритная рамка'), int('ID', id++), int('Color', 15780518), ident(), dbl('Width', m.W), dbl('Height', m.H), dbl('Depth', m.D), dbl('GridSize', 0), dbl('LDistance', 200)]);
-  const model = obj('Model', [frame, layer('Корпус', 0, parts.filter((p) => p.mat !== 'front')), layer('Фасад', 16711680, parts.filter((p) => p.mat === 'front'))]);
-  const name = m.name || 'Изделие';
+  const model = obj('Model', [frame, ...order.map(layerObj), ...(layers.has('') ? emit(layers.get('')) : [])]);
+  const name = m.name || 'Изделие', code = m.b3dArticle?.code || name;
   const hwXml = Object.entries(built.hardware || {}).map(([k, n]) => `<Material><ParentID_GR>0</ParentID_GR><ParentGroupName/><Article/><Name>${xml(k)}</Name><CountByCalcul>0</CountByCalcul><CountByAttend>0</CountByAttend><CountHand>${n}</CountHand><CountAdditional>0</CountAdditional><OutputNorm>0</OutputNorm><ClassLabel/><PriceEstimate>0</PriceEstimate><OrderCount>1</OrderCount><CountByRounding>${n}</CountByRounding><PriceRounding>0</PriceRounding><Note/><Sync_External/><Measure>шт</Measure><Price>0</Price><Coef>1</Coef><ModeRound>-1</ModeRound><WeightByCalcul>0</WeightByCalcul></Material>`).join('');
-  const estimate = `<Estimate><Order><OrderCount>1</OrderCount><OrderName/><ProductName>${xml(name)}</ProductName><ProductArticle>${xml(name)}</ProductArticle><CustomerName/><CreatorName/></Order><Materials>${hwXml}</Materials><Operations></Operations><Costs></Costs><OutForms></OutForms></Estimate>`;
+  // смета: из исходного файла Базиса (с артикулами и ценами), иначе — наша фурнитура
+  const estimate = side?.estimate || `<Estimate><Order><OrderCount>1</OrderCount><OrderName/><ProductName>${xml(name)}</ProductName><ProductArticle>${xml(code)}</ProductArticle><CustomerName/><CreatorName/></Order><Materials>${hwXml}</Materials><Operations></Operations><Costs></Costs><OutForms></OutForms></Estimate>`;
   const camera = obj('Camera', [dbl('AngleX', 20), dbl('AngleY', -20), dbl('MoveX', 0), dbl('MoveY', 0), dbl('Scale', 0.0004), obj('FixedPos', [dbl('x', 0), dbl('y', 0), dbl('z', 0)]), dbl('PerspAspect', 5), obj('NavPos', [dbl('x', 0), dbl('y', 0), dbl('z', 0)]), dbl('NavAngleOfView', 60), obj('NavRot', [dbl('x', 0.17101007166283436), dbl('y', -0.1710100716628344), dbl('z', -0.030153689607045835), dbl('q', 0.9698463103929543)])]);
   const doc = obj('Document', [
     int('VersionMajor', 11), int('VersionMinor', 14), bin('Estimate', utf8(estimate)), obj('FurnList', []), model,
@@ -315,7 +429,7 @@ export function modelToB3D(m, built, { thumbnail, cutRows } = {}) {
   ]);
   const header = obj('Header', [
     int('Version', 14), bin('Thumbnail', thumbnail || TINY_PNG),
-    obj('Article', [str('Name', name), int('ID', 5), str('Code', name), dbl('LDistance', 0), dbl('LDistance.Min', 0), dbl('LDistance.Max', 0), bool('Furniture', true), int('FileType', 1),
+    obj('Article', [str('Name', name), int('ID', 5), str('Code', code), dbl('LDistance', 0), dbl('LDistance.Min', 0), dbl('LDistance.Max', 0), bool('Furniture', true), int('FileType', 1),
       obj('ExtraInfo', [obj('Drawings', [obj('Materials', [...mats].map((s) => obj(null, [str('Name', s)])))])]), obj('RotationList', [])]),
   ]);
   return writeB3D({ header, doc });

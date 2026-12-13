@@ -118,6 +118,7 @@ export function createDesigner(host, { get, commit, show3d, gotoFree = () => {} 
       host.innerHTML = `<div class="dz-main">
           <div class="dz-bar">
             <b>Вид спереди</b><span class="hint">Щёлкните деталь — справа всё о ней · тяните мышью: полку вверх-вниз, бок влево-вправо · колесо мыши — крупнее, пустое место — сдвинуть вид · Alt — без прилипания</span>
+            <span class="seg"><button data-dfa="zin" aria-label="Крупнее">+</button><button data-dfa="zout" aria-label="Мельче">−</button></span>
             <button data-dfa="fit" ${st.zoom > 1 ? '' : 'disabled'}>Вписать</button>
             <span class="lbl">Фасады</span><span class="seg">${Object.entries(FRONTS_VIEW).map(([k, v]) => `<button data-dfa="fronts" data-v="${k}" aria-pressed="${st.fronts === k}">${v}</button>`).join('')}</span>
           </div>
@@ -301,6 +302,7 @@ export function createDesigner(host, { get, commit, show3d, gotoFree = () => {} 
       if (v === 'fronts') st.fronts = fa.dataset.v;
       if (v === 'none') st.fid = null;
       if (v === 'fit') { st.zoom = 1; st.center = null; drawFree(); return; }
+      if (v === 'zin' || v === 'zout') { st.zoom = Math.max(1, Math.min(16, (st.zoom || 1) * (v === 'zin' ? 1.5 : 1 / 1.5))); drawFree(); return; }
       if (v === 'free') { gotoFree(st.fid); return; }
       render(); return;
     }

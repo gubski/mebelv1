@@ -385,6 +385,7 @@ function buildFree(m) {
     if (fp.art) o.art = fp.art;
     if (fp.edgeMat) o.edgeMat = fp.edgeMat;
     if (fp.shaped) o.shaped = true;
+    if (fp.b3d) o.b3d = fp.b3d;
     part(o);
     if (fp.matName) c.parts[c.parts.length - 1].decorName = fp.matName;
   }

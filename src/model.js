@@ -237,9 +237,12 @@ export function fromBasis(r) {
   const m = newProduct('free', { empty: true });
   const colors = r.colors || {};
   m.name = r.name;
-  m.free = r.parts.map((p) => { const fp = freePart({ ...p }); delete fp.T; if (colors[p.matName]) m.paint[fp.id] = colors[p.matName]; return fp; });
+  m.free = r.parts.map((p) => { const fp = freePart(JSON.parse(JSON.stringify(p))); delete fp.T; if (colors[p.matName]) m.paint[fp.id] = colors[p.matName]; return fp; });
   m.hwFree = Object.entries(r.hardware).map(([name, n]) => ({ name, n }));
   m.basisHw = true;
+  // всё остальное из файла Базиса — для экспорта обратно без потерь
+  if (r.ref) m.b3dRef = r.ref; // фурнитура, штанги и смета из файла — в отдельном хранилище (b3dstore.js)
+  if (r.article) m.b3dArticle = r.article;
   const ts = {};
   r.parts.forEach((p) => { ts[p.T] = (ts[p.T] || 0) + 1; });
   m.rules.t = +Object.entries(ts).sort((a, b) => b[1] - a[1])[0]?.[0] || 18;
@@ -253,6 +256,8 @@ export function normalizeFree(m) {
   const lo = [0, 1, 2].map((i) => Math.min(...fs.map((p) => p.box[i])));
   const dx = -lo[0], dy = lo[1] < 0 ? -lo[1] : 0, dz = -lo[2];
   if (dx || dy || dz) fs.forEach((p) => { p.box[0] += dx; p.box[1] += dy; p.box[2] += dz; });
+  // штанги, фурнитура и прочее из Базиса сдвигаются вместе с деталями
+  if ((dx || dy || dz) && (m.b3dRef || fs.some((p) => p.b3d))) { const sh = m.b3dShift || [0, 0, 0]; m.b3dShift = [sh[0] + dx, sh[1] + dy, sh[2] + dz]; }
   m.W = Math.max(...fs.map((p) => p.box[0] + p.box[3]));
   m.H = Math.max(...fs.map((p) => p.box[1] + p.box[4]));
   m.D = Math.max(...fs.map((p) => p.box[2] + p.box[5]));
