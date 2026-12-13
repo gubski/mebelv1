@@ -74,3 +74,17 @@ test('раскрой: деловые остатки не пересекаютс�
   assert.equal(nestGroups(parts, { sheetL: 2800, sheetW: 2070, trim: 10 })[0].unplaced.length, 0);
   assert.equal(nestGroups(parts, { sheetL: 2800, sheetW: 2070, trim: 50 })[0].unplaced.length, 1, 'обрезка 50 мм — уже не влезает');
 });
+
+test('штрихкод Code 128: таблица, контрольная сумма, SVG', async () => {
+  const { C128, code128Values, code128Svg } = await import('../src/barcode.js');
+  assert.equal(C128.length, 107);
+  C128.forEach((p, i) => assert.equal([...p].reduce((s, c) => s + +c, 0), i === 106 ? 13 : 11, `символ ${i}`));
+  assert.equal(new Set(C128).size, 107, 'все узоры разные');
+  // «PJJ123C»: 104 + 1·48 + 2·42 + 3·42 + 4·17 + 5·18 + 6·19 + 7·35 = 879; 879 mod 103 = 55
+  const v = code128Values('PJJ123C');
+  assert.equal(v[0], 104);
+  assert.equal(v.at(-2), 55);
+  assert.equal(v.at(-1), 106);
+  assert.match(code128Svg('P3-12'), /<path d="M10 0h2v30h-2z/);
+  assert.throws(() => code128Values('Полка'));
+});

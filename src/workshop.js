@@ -4,6 +4,7 @@
 import { FRONT_STYLES, HANDLES } from './model.js';
 import { cutList } from './rules.js';
 import { nestGroups } from './nesting.js';
+import { code128Svg } from './barcode.js';
 import { drillMap } from './drill.js';
 import { MAT_NAMES } from './export.js';
 
@@ -124,9 +125,9 @@ export function createWorkshop(host, { get, commit, goto3d, setScope = () => {},
         <div class="ln">${esc(r.name)}</div>
         <div class="ls">${R(r.L)} × ${R(r.Wd)} × ${r.T}</div>
         <div class="lm">${esc(MAT_NAMES[r.mat])} · ${esc(r.decorName)}</div>
-        <div class="le">${edgeIcon(r)}<span>поз. ${ri + 1}</span></div></div>`;
+        <div class="le">${edgeIcon(r)}<span>поз. ${ri + 1}</span><span class="lbw">${code128Svg(`P${ri + 1}-${k}`, { h: 24 })}<i>P${ri + 1}-${k}</i></span></div></div>`;
     }));
-    return `<div class="ws-head"><h2>Этикетки на детали</h2><p class="hint">${total} этикеток, по одной на каждую деталь. Печать: A4, 3 × 8 на листе (самоклейка 70 × 37 мм). Справа на этикетке — схема кромки: красная — ${m.rules.edgeVisible} мм, синяя — ${m.rules.edgeHidden} мм.</p></div>
+    return `<div class="ws-head"><h2>Этикетки на детали</h2><p class="hint">${total} этикеток, по одной на каждую деталь. Печать: A4, 3 × 8 на листе (самоклейка 70 × 37 мм). Внизу — штрихкод «позиция-номер» (Code 128, читается любым сканером). Справа — схема кромки: красная — ${m.rules.edgeVisible} мм, синяя — ${m.rules.edgeHidden} мм.</p></div>
       <div class="labels">${labels.join('')}</div>`;
   }
   const edgeIcon = (r) => {
