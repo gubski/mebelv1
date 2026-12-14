@@ -25,6 +25,7 @@
     "files": [
       "main.cjs",
       "preload.cjs",
+      "libfs.cjs",
       "app/**"
     ],
     "win": {
@@ -59,13 +60,6 @@
       "category": "public.app-category.graphics-design",
       "icon": "build/icon.png",
       "identity": null
-    },
-    "linux": {
-      "target": [
-        "AppImage"
-      ],
-      "category": "Graphics",
-      "icon": "build/icon.png"
     },
     "publish": null
   },

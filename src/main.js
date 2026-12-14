@@ -9,6 +9,7 @@ import { check } from './checks.js';
 import { swatchUrl, registerLibTexture, forgetLibTexture } from './textures.js';
 import { createLibrary } from './libui.js';
 import { loadModel } from './libload.js';
+import { fileBlob } from './library.js';
 import { createWorkshop } from './workshop.js';
 import { createCost } from './costs.js';
 import { createDesigner } from './designer.js';
@@ -190,7 +191,7 @@ function syncLibTextures(list) {
     libTexLoaded.set(k, sig);
     jobs.push(new Promise((ok) => {
       const img = new Image(); img.onload = () => { registerLibTexture(k, { img, tile: e.tile, name: e.name }); ok(); }; img.onerror = ok;
-      img.src = URL.createObjectURL(e.files[0].blob);
+      fileBlob(e, e.files[0]).then((bl) => { img.src = URL.createObjectURL(bl); }, ok);
     }));
   }
   for (const k of [...libTexLoaded.keys()]) if (!keep.has(k)) { libTexLoaded.delete(k); delete LIB_TEX_NAMES[k]; forgetLibTexture(k); }

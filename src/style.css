@@ -729,3 +729,6 @@ body.dark .toast{border-color:#5a2a26}
 .lib-ins .danger{color:#b42318}
 .nt{color:var(--mut)}
 @media (max-width:900px){.lib-rest{grid-template-columns:1fr}.lib-ins{position:static}}
+.lib-folder{display:flex;flex-wrap:wrap;gap:6px 8px;align-items:center;padding:10px 12px;border:1px solid var(--line);border-radius:var(--r);background:var(--panel)}
+.lib-folder>span:first-child{flex:1 1 100%;font-size:13px;word-break:break-all}
+.lib-folder .hint{flex:1 1 100%;margin:0}

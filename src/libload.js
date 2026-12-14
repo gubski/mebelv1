@@ -9,7 +9,7 @@ import { FBXLoader } from 'three/examples/jsm/loaders/FBXLoader.js';
 import { ColladaLoader } from 'three/examples/jsm/loaders/ColladaLoader.js';
 import { TDSLoader } from 'three/examples/jsm/loaders/TDSLoader.js';
 import { STLLoader } from 'three/examples/jsm/loaders/STLLoader.js';
-import { extOf, baseName, guessUnit } from './library.js';
+import { extOf, baseName, guessUnit, fileBlob } from './library.js';
 
 // files: [{ name, blob }] → плоский список (zip распакован)
 export async function expandFiles(files) {
@@ -80,11 +80,13 @@ export function normalize(raw, fix = {}) {
 const cache = new Map(); // id записи + поправки → готовая группа (для 3D копируем clone())
 export async function loadModel(entry) {
   const k = `${entry.id}|${entry.unit}|${entry.rx}|${entry.ry}`;
-  if (!cache.has(k)) cache.set(k, parseRaw(entry.files).then((raw) => normalize(raw, entry)));
+  if (!cache.has(k)) cache.set(k, withBlobs(entry).then(parseRaw).then((raw) => normalize(raw, entry)));
   return cache.get(k);
 }
-// первый разбор нового файла: угадываем единицы и размеры
-export async function inspectModel(files, fix = {}) { return normalize(await parseRaw(files), fix); }
+// файлы записи с содержимым (из папки библиотеки читаются при первом обращении)
+const withBlobs = async (e) => Promise.all(e.files.map(async (f) => ({ name: f.name, blob: await fileBlob(e, f) })));
+// разбор файла: угадываем единицы и размеры. entry — запись или { files } с blob.
+export async function inspectModel(entry, fix = {}) { return normalize(await parseRaw(await withBlobs(entry)), fix); }
 
 // Картинка-превью 3D-модели (вид 3/4), dataURL 256×256
 let thumbR = null;

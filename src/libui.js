@@ -2,7 +2,7 @@
 // которые пользователь скачал (BIMobject и т. п.) и положил сюда. Хранятся на этом компьютере.
 import { PRODUCTS, CATEGORIES, DECORS, TEXTURES } from './model.js';
 import { HW_INFO } from './hardware.js';
-import { LIB_CATS, SOURCES, MODEL_EXT, AUX_EXT, IMG_EXT, UNITS, classify, niceName, guessCat, newEntry, filterLib, libAll, libPut, libDel, fmtSize } from './library.js';
+import { LIB_CATS, SOURCES, MODEL_EXT, AUX_EXT, IMG_EXT, UNITS, classify, niceName, guessCat, newEntry, filterLib, libAll, libPut, libDel, fmtSize, fileBlob, libIsFolder, libRoot, libOpen, libChoose } from './library.js';
 import { inspectModel, modelThumb, imageInfo } from './libload.js';
 
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -10,8 +10,39 @@ const R = Math.round;
 
 export function createLibrary(host, { onNew, onToRoom, onTexture, onChanged, swatch, hasRoom }) {
   const st = { side: 'rest', q: '', cat: '', kind: '', sel: null, busy: '', err: '' };
-  let list = [];
-  const ready = libAll().then((l) => { list = l; onChanged(list); });
+  let list = [], root = '', bad = [];
+  // загрузка; в настольной версии — заодно описываем то, что положили в папку руками
+  async function load() {
+    try { list = await libAll(); } catch (err) { list = []; st.err = `Библиотека не открылась: ${err.message || err}`; }
+    try { if (libIsFolder()) { root = await libRoot(); await adoptFresh(); } } catch (err) { st.err = String(err.message || err); }
+    st.busy = '';
+    onChanged(list); render();
+  }
+  async function adoptFresh() {
+    bad = [];
+    for (const e of list.filter((x) => x.fresh)) {
+      const label = e.dir || e.loose, cl = classify(e.files);
+      try {
+        st.busy = `Новое в папке: ${label}…`; render();
+        if (!cl.kind) throw new Error(cl.why);
+        const size = e.files.reduce((a, f) => a + (f.size || 0), 0);
+        let ne;
+        if (cl.kind === 'model') {
+          const r = await inspectModel(e);
+          ne = newEntry({ kind: 'model', name: niceName(label), cat: guessCat(`${label} ${cl.main}`), size, dims: r.dims, unit: r.unit, thumb: modelThumb(r.obj) });
+        } else {
+          const f0 = e.files.find((f) => f.name === cl.main), im = await imageInfo(await fileBlob(e, f0));
+          ne = newEntry({ kind: 'texture', name: niceName(label), cat: 'Декор', size, thumb: im.thumb, tile: [600, R((600 * im.h) / im.w)] });
+          if (e.files[0] !== f0) e.files = [f0, ...e.files.filter((f) => f !== f0)];
+        }
+        Object.assign(ne, { files: e.files, dir: e.dir, loose: e.loose, fresh: true });
+        await libPut(ne);
+        list[list.indexOf(e)] = ne;
+      } catch (err) { bad.push({ label, why: err.message || String(err) }); list = list.filter((x) => x !== e); }
+    }
+    st.busy = '';
+  }
+  const ready = load();
   const cur = () => list.find((e) => e.id === st.sel) || null;
 
   // ---------- «Свои» ----------
@@ -55,7 +86,8 @@ export function createLibrary(host, { onNew, onToRoom, onTexture, onChanged, swa
         <div class="lib-row"><label>Кусок на картинке: ширина, мм<input type="number" min="10" data-lt="0" value="${R(e.tile[0])}"></label><label>высота, мм<input type="number" min="10" data-lt="1" value="${R(e.tile[1])}"></label></div>
         <p class="hint">Укажите, сколько миллиметров настоящего материала на картинке — тогда рисунок на мебели будет в натуральную величину. Волокна идут вдоль высоты картинки.</p>
         <div class="lib-row"><button class="primary" data-lact="body">На корпус</button><button class="primary" data-lact="front">На фасады</button></div>`}
-      <p class="hint">${fmtSize(e.size)} · добавлено ${esc(e.added)} · файлы: ${esc(e.files.map((x) => x.name).join(', '))}</p>
+      <p class="hint">${fmtSize(e.size)} · добавлено ${esc(e.added)} · файлы: ${esc(e.files.map((x) => x.name).join(', '))}${e.dir ? ` · папка «${esc(e.dir)}»` : ''}</p>
+      ${e.dir && libIsFolder() ? '<button data-lact="show">Показать в папке</button>' : ''}
       <button class="danger" data-lact="del">Удалить из библиотеки</button>
     </div>`;
   }
@@ -63,6 +95,11 @@ export function createLibrary(host, { onNew, onToRoom, onTexture, onChanged, swa
     const shown = filterLib(list, st);
     return `<div class="lib-rest">
       <div class="lib-left">
+        ${libIsFolder() ? `<div class="lib-folder"><span>Папка библиотеки: <b>${esc(root)}</b></span>
+          <button data-lact="open">Открыть папку</button><button data-lact="reload" title="Перечитать папку: подхватить файлы, положенные туда вручную">Обновить</button><button data-lact="choose">Другая папка…</button>
+          <span class="hint">Можно класть файлы и папки прямо туда (одна модель — одна папка), потом нажать «Обновить». Удалённое отсюда попадает в Корзину.</span></div>`
+        : '<p class="hint">В браузере библиотека хранится внутри браузера. В настольной программе это обычная папка на диске: её можно открыть, скопировать на другой компьютер, класть туда файлы руками.</p>'}
+        ${bad.length ? `<div class="lib-err">Не прочитаны: ${bad.map((b) => `<b>${esc(b.label)}</b> — ${esc(b.why)}`).join('; ')}</div>` : ''}
         <div class="lib-drop" data-ldrop>
           <b>Перетащите сюда скачанные файлы</b> или <button data-lact="pick">выберите на компьютере</button>
           <span class="hint">Модели: ${MODEL_EXT.map((x) => x.toUpperCase()).join(', ')} (OBJ — вместе с MTL и картинками, можно одним ZIP). Текстуры: ${IMG_EXT.map((x) => x.toUpperCase()).join(', ')}.</span>
@@ -103,7 +140,7 @@ export function createLibrary(host, { onNew, onToRoom, onTexture, onChanged, swa
     try {
       if (cl.kind === 'model') {
         st.busy = `Читаю ${cl.main}…`; render();
-        const r = await inspectModel(stored);
+        const r = await inspectModel({ files: stored });
         const e = newEntry({ kind: 'model', name: niceName(cl.main), cat: guessCat(cl.main), files: stored, size, dims: r.dims, unit: r.unit, thumb: modelThumb(r.obj) });
         await libPut(e); list.push(e); st.sel = e.id;
       } else {
@@ -124,7 +161,7 @@ export function createLibrary(host, { onNew, onToRoom, onTexture, onChanged, swa
   async function save(e, remodel = false) {
     if (remodel) {
       st.busy = 'Пересчитываю…'; render();
-      try { const r = await inspectModel(e.files, e); e.dims = r.dims; e.thumb = modelThumb(r.obj); } catch (err) { st.err = String(err.message || err); }
+      try { const r = await inspectModel(e, e); e.dims = r.dims; e.thumb = modelThumb(r.obj); } catch (err) { st.err = String(err.message || err); }
       st.busy = '';
     }
     await libPut(e); onChanged(list); render();
@@ -141,11 +178,15 @@ export function createLibrary(host, { onNew, onToRoom, onTexture, onChanged, swa
     if (t.dataset.lrot && e) { e[t.dataset.lrot] = ((e[t.dataset.lrot] || 0) + 90) % 360; await save(e, true); return; }
     const a = t.dataset.lact;
     if (a === 'pick') { host.querySelector('[data-lfile]').click(); return; }
+    if (a === 'open') { libOpen(); return; }
+    if (a === 'reload') { st.sel = null; await load(); return; }
+    if (a === 'choose') { const r = await libChoose(); if (r) { st.sel = null; await load(); } return; }
     if (!e) return;
+    if (a === 'show') { libOpen(e.dir); return; }
     if (a === 'room') onToRoom(e);
     if (a === 'body' || a === 'front') onTexture(e, a);
     if (a === 'del' && confirm(`Удалить «${e.name}» из библиотеки? В помещениях вместо модели останется коробка.`)) {
-      await libDel(e.id); list = list.filter((x) => x !== e); st.sel = null; onChanged(list); render();
+      await libDel(e); list = list.filter((x) => x !== e); st.sel = null; onChanged(list); render();
     }
   });
   host.addEventListener('change', async (ev) => {
@@ -162,5 +203,5 @@ export function createLibrary(host, { onNew, onToRoom, onTexture, onChanged, swa
   host.addEventListener('dragleave', () => host.querySelector('[data-ldrop]')?.classList.remove('over'));
   host.addEventListener('drop', (ev) => { ev.preventDefault(); importFiles(ev.dataTransfer.files); });
 
-  return { render, ready, list: () => list, st, importFiles };
+  return { render, ready, list: () => list, st, importFiles, reload: load };
 }

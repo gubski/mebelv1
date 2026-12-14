@@ -2,11 +2,13 @@
 // Интернет не нужен. Всё, что приложение «скачивает» (раскрой, DXF, проект…), сохраняется через обычное окно «Сохранить как».
 const { app, BrowserWindow, Menu, dialog, shell, session } = require('electron');
 const path = require('path'), fs = require('fs');
+const libfs = require('./libfs.cjs');
 
 const NAME = 'Мебель 3D';
 app.setName(NAME);
 // никаких фоновых обновлений Chromium из интернета — программа работает без сети
 app.commandLine.appendSwitch('disable-component-update');
+app.commandLine.appendSwitch('disable-background-networking');
 if (!app.requestSingleInstanceLock()) app.quit(); // второе окно не открываем — показываем первое
 
 let win = null;
@@ -51,6 +53,7 @@ function buildMenu() {
     { label: 'Файл', submenu: [
       { label: 'Открыть проект…', accelerator: 'CmdOrCtrl+O', click: () => run("document.getElementById('file')?.click()") },
       { label: 'Папка с сохранёнными файлами', click: () => shell.openPath(saveDir()) },
+      { label: 'Папка библиотеки (Загрузки)', click: () => shell.openPath(libfs.root()) },
       { type: 'separator' },
       mac ? { role: 'close', label: 'Закрыть окно' } : { role: 'quit', label: 'Выход' },
     ] },
@@ -74,6 +77,6 @@ function buildMenu() {
 }
 
 app.on('second-instance', () => { if (win) { if (win.isMinimized()) win.restore(); win.focus(); } });
-app.whenReady().then(() => { hookDownloads(); buildMenu(); createWindow(); });
+app.whenReady().then(() => { libfs.register(); hookDownloads(); buildMenu(); createWindow(); });
 app.on('window-all-closed', () => { if (process.platform !== 'darwin') app.quit(); });
 app.on('activate', () => { if (!BrowserWindow.getAllWindows().length) createWindow(); });

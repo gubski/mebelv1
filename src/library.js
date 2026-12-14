@@ -67,12 +67,16 @@ export function newEntry(o) {
 // Поиск и фильтр
 export function filterLib(list, { q = '', cat = '', kind = '' } = {}) {
   const s = q.trim().toLowerCase();
-  return list.filter((e) => (!cat || e.cat === cat) && (!kind || e.kind === kind) && (!s || `${e.name} ${e.maker} ${e.source} ${e.cat}`.toLowerCase().includes(s)))
-    .sort((a, b) => (b.added || '').localeCompare(a.added || '') || a.name.localeCompare(b.name));
+  return list.filter((e) => !e.fresh && (!cat || e.cat === cat) && (!kind || e.kind === kind) && (!s || `${e.name || ''} ${e.maker || ''} ${e.source || ''} ${e.cat || ''}`.toLowerCase().includes(s)))
+    .sort((a, b) => (b.added || '').localeCompare(a.added || '') || String(a.name || '').localeCompare(String(b.name || '')));
 }
 
-// ---------- Хранилище (IndexedDB). В Node (тестах) — просто память. ----------
+// ---------- Хранилище ----------
+// Настольная версия: обычная папка на диске (window.desktop.lib, см. desktop/libfs.cjs) — по папке на запись,
+// описание в info.json, файлы читаются только когда нужны. Браузер: IndexedDB. Node (тесты): память.
 const mem = new Map();
+const DL = () => (typeof window !== 'undefined' && window.desktop?.lib) || null;
+export const libIsFolder = () => !!DL();
 let dbp = null;
 function db() {
   if (typeof indexedDB === 'undefined') return null;
@@ -87,7 +91,44 @@ const tx = async (mode, fn) => {
   const d = await db();
   return new Promise((ok, no) => { const t = d.transaction('items', mode), r = fn(t.objectStore('items')); t.oncomplete = () => ok(r?.result); t.onerror = () => no(t.error); });
 };
-export async function libAll() { if (!db()) return [...mem.values()]; return tx('readonly', (s) => s.getAll()); }
-export async function libPut(e) { if (!db()) { mem.set(e.id, e); return; } await tx('readwrite', (s) => s.put(e)); }
-export async function libDel(id) { if (!db()) { mem.delete(id); return; } await tx('readwrite', (s) => s.delete(id)); }
+const idbAll = async () => (db() ? tx('readonly', (s) => s.getAll()) : [...mem.values()]);
+const idbDel = async (id) => { if (db()) await tx('readwrite', (s) => s.delete(id)); else mem.delete(id); };
+// описание записи без самих файлов (то, что пишется в info.json)
+export const metaOf = (e) => { const { dir, fresh, loose, ...m } = e; return { ...m, files: e.files.map((f) => ({ name: f.name, size: f.size ?? f.blob?.size ?? 0 })) }; };
+
+// Все записи. Папки и файлы без info.json (положены руками) приходят с fresh: true — их описывает libui.
+export async function libAll() {
+  const D = DL();
+  if (!D) return idbAll();
+  // переезд: то, что раньше хранилось внутри программы, переносим в папку
+  for (const e of await idbAll().catch(() => [])) {
+    try { await libPut(e); await idbDel(e.id); } catch (err) { /* останется на следующий раз */ }
+  }
+  return (await D.list()).map((e) => (e.fresh ? { ...e, id: `f:${e.dir || e.loose}` } : e));
+}
+export async function libPut(e) {
+  const D = DL();
+  if (!D) { if (db()) await tx('readwrite', (s) => s.put(e)); else mem.set(e.id, e); return; }
+  const meta = metaOf(e);
+  if (e.loose) { e.dir = await D.adopt(e.loose, meta); delete e.loose; delete e.fresh; return; }
+  if (e.dir && !e.files.some((f) => f.blob && !f.onDisk)) { await D.save(e.dir, meta); delete e.fresh; return; }
+  const files = await Promise.all(e.files.map(async (f) => ({ name: f.name, data: new Uint8Array(await (await fileBlob(e, f)).arrayBuffer()) })));
+  e.dir = await D.create(meta, files);
+  e.files.forEach((f) => { f.onDisk = true; });
+}
+export async function libDel(x) {
+  const e = typeof x === 'string' ? { id: x } : x, D = DL();
+  if (D && e.dir) await D.remove(e.dir); else await idbDel(e.id);
+}
+// содержимое файла записи (в папке — читается с диска при первом обращении)
+export async function fileBlob(e, f) {
+  if (f.blob) return f.blob;
+  const D = DL();
+  if (!D) throw new Error(`Нет файла ${f.name}`);
+  f.blob = new Blob([await D.read(e.dir || '', e.dir ? f.name : e.loose)]); f.onDisk = true;
+  return f.blob;
+}
+export const libRoot = () => DL()?.root();
+export const libOpen = (dir) => DL()?.open(dir);
+export const libChoose = () => DL()?.choose();
 export const fmtSize = (b) => (b > 1048576 ? `${(b / 1048576).toFixed(1).replace('.', ',')} МБ` : `${Math.max(1, Math.round(b / 1024))} КБ`);
