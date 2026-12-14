@@ -22,12 +22,13 @@ export function hingesFor(h) {
 
 export function decorInfo(v) {
   if (!v) return null;
-  const { c: d } = splitFinish(v), t = effTex(v), def = DECORS[d]?.tex || null;
+  const { c: d } = splitFinish(v), t = effTex(v), def = DECORS[d]?.lib || DECORS[d]?.tex || null;
   let base = null;
   if (DECORS[d]) base = { key: d, name: DECORS[d].name, color: DECORS[d].color };
   else if (/^#[0-9a-f]{6}$/i.test(d)) base = { key: d, name: `Цвет ${d.toUpperCase()}`, color: d };
   if (!base) return null;
-  if (t && t === def) return { ...base, texture: t }; // своя текстура декора — название не меняется
+  // своя текстура декора — название не меняется; фото декора уже цветное — основа белая
+  if (t && t === def) return { ...base, texture: t, ...(t === DECORS[d]?.lib ? { color: '#ffffff' } : {}) };
   if (!t && def) return { ...base, key: `${base.key}|none`, name: `${base.name}, гладкий` };
   return t ? { key: `${base.key}|${t}`, name: `${base.name}, ${texName(t).toLowerCase()}`, color: base.color, texture: t } : base;
 }

@@ -1,6 +1,7 @@
-import { exampleWardrobe, newProduct, migrate, compartment, newId, presetSection, TEXTURES, splitFinish, joinFinish, effTex, LIB_TEX_NAMES, DOOR_SYSTEMS, DOOR_MECH, HANDLE_DIRS, DECORS, FILLS, FRONTS, BASES, TOPS, PRODUCTS, SECTION_PRESETS, DEFAULT_RULES, DEFAULT_TABLE, DEFAULT_FREE, productOptions, normalizeFree, fromBasis } from './model.js';
+import { exampleWardrobe, newProduct, migrate, compartment, newId, presetSection, TEXTURES, splitFinish, joinFinish, effTex, LIB_TEX_NAMES, DOOR_SYSTEMS, DOOR_MECH, HANDLE_DIRS, DECORS, BRAND_DECORS, linkDecorPhotos, FILLS, FRONTS, BASES, TOPS, PRODUCTS, SECTION_PRESETS, DEFAULT_RULES, DEFAULT_TABLE, DEFAULT_FREE, productOptions, normalizeFree, fromBasis } from './model.js';
 import { solve, setSectionWidth, setCompHeight } from './layout.js';
 import { build, cutList, sameParts, decorInfo, slideCount } from './rules.js';
+import { decorPal } from './decorpal.js';
 import { createView } from './view3d.js';
 import { createPartView, EDGE_COLORS } from './partview.js';
 import { download, setDownloadError, toCSV, toOBJ, toDXF, MAT_NAMES } from './export.js';
@@ -181,6 +182,7 @@ const rview = createView(roomUI.viewHost, {
 
 // ---------- Загрузки (библиотека моделей и текстур) ----------
 const libTexLoaded = new Map(); // 'lib:id' → подпись (имя + размер куска), чтобы не грузить картинку повторно
+const libTexOk = new Set();
 function syncLibTextures(list) {
   const keep = new Set();
   const jobs = [];
@@ -190,13 +192,19 @@ function syncLibTextures(list) {
     if (libTexLoaded.get(k) === sig) continue;
     libTexLoaded.set(k, sig);
     jobs.push(new Promise((ok) => {
-      const img = new Image(); img.onload = () => { registerLibTexture(k, { img, tile: e.tile, name: e.name }); ok(); }; img.onerror = ok;
+      const img = new Image(); img.onload = () => { registerLibTexture(k, { img, tile: e.tile, name: e.name }); libTexOk.add(k); ok(); }; img.onerror = () => { libTexOk.delete(k); ok(); };
       fileBlob(e, e.files[0]).then((bl) => { img.src = URL.createObjectURL(bl); }, ok);
     }));
   }
-  for (const k of [...libTexLoaded.keys()]) if (!keep.has(k)) { libTexLoaded.delete(k); delete LIB_TEX_NAMES[k]; forgetLibTexture(k); }
+  for (const k of [...libTexLoaded.keys()]) if (!keep.has(k)) { libTexLoaded.delete(k); libTexOk.delete(k); delete LIB_TEX_NAMES[k]; forgetLibTexture(k); }
   for (const k of [...swCache.keys()]) if (k.startsWith('lib:')) swCache.delete(k);
-  Promise.all(jobs).then(() => { if (jobs.length || keep.size !== libTexLoaded.size) { recompute(); render(); } });
+  Promise.all(jobs).then(() => {
+    // фото декора EGGER (в имени файла есть код, например H3157) сразу становится его текстурой;
+    // только если картинка открылась — иначе декор остался бы белым
+    const before = BRAND_DECORS.map((c) => DECORS[c].lib || '').join();
+    linkDecorPhotos(list.filter((x) => libTexOk.has(`lib:${x.id}`)));
+    if (jobs.length || keep.size !== libTexLoaded.size || before !== BRAND_DECORS.map((c) => DECORS[c].lib || '').join()) { recompute(); render(); }
+  });
 }
 const lib = createLibrary($('#lib'), {
   onNew: (k) => openWizard(k),
@@ -357,7 +365,7 @@ const simple = () => ui.mode !== 'full';
 const openSet = new Set(ui.open || []);
 const more = (id, title, body) => `<details class="more" data-open="${id}" ${openSet.has(id) ? 'open' : ''}><summary>${title}</summary><div class="more-in">${body}</div></details>`;
 const decorName = (v) => decorInfo(v)?.name || '';
-const swatches = (k, cur) => `<div class="pal">${Object.entries(DECORS).map(([dk, d]) => `<button class="swb ${cur === dk ? 'on' : ''}" data-act="decor-b" data-k="${k}" data-c="${dk}" title="${esc(d.name)}" aria-label="${esc(d.name)}" aria-pressed="${cur === dk}" style="background:${d.color}"></button>`).join('')}</div><span class="hint">${esc(DECORS[cur]?.name || '')}</span>`;
+const swatches = (k, cur) => `${decorPal(cur, (dk) => `data-act="decor-b" data-k="${k}" data-c="${dk}"`)}<span class="hint">${esc(DECORS[cur]?.name || '')}</span>`;
 const presetNames = () => Object.fromEntries(Object.entries(SECTION_PRESETS).map(([k, v]) => [k, v.name]));
 
 // у изделия «с нуля» габариты считаются по деталям — здесь только показываем
@@ -642,7 +650,7 @@ function selHtml() {
   const head = one
     ? `<h3>Выбрано: ${esc(one.name)}</h3><p>${n1(one.L)} × ${n1(one.Wd)} × ${one.T} мм · ${MAT_NAMES[one.mat]} · ${esc(one.decorName)}<br>Кромка: ${one.edges.map((e) => (e ? mm(e) : '–')).join(' / ')}${one.note ? `<br><b>Примечание:</b> ${esc(one.note)}` : ''}</p>${simple() ? '' : `<button data-act="show-part" data-k="${esc(one.key)}">Открыть во вкладке «Детали»</button>`}`
     : `<h3>Выбрано деталей: ${ps.length}</h3><p>${Object.entries(counts).map(([k, v]) => `${esc(k)} × ${v}`).join(', ')}<br>Площадь: ${n1(area)} м²</p>`;
-  const paintRow = `<div class="sel-paint"><span class="hint">Покрасить ${one ? 'деталь' : 'выбранные'}:</span><div class="pal">${Object.entries(DECORS).map(([k, d]) => `<button class="swb" data-act="sel-paint" data-c="${k}" title="${esc(d.name)}" aria-label="${esc(d.name)}" style="background:${d.color}"></button>`).join('')}</div></div>`;
+  const paintRow = `<div class="sel-paint"><span class="hint">Покрасить ${one ? 'деталь' : 'выбранные'}:</span>${decorPal(null, (k) => `data-act="sel-paint" data-c="${k}"`)}</div>`;
   return `<section class="blk pick">${head}${doorHtml(ps)}${paintRow}
     <div class="row2"><button data-act="sel-clear">Снять выделение</button></div>${one ? tip : ''}</section>`;
 }
@@ -712,8 +720,7 @@ function finishPicker(target, cur = finCurrent(target)) {
   const { c } = splitFinish(cur), t = effTex(cur), hex = hexOf(c);
   const rgb = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
   return `<div class="fin" data-fin="${target}">
-    <div class="pal">${Object.entries(DECORS).map(([k, d]) => `<button class="swb ${c === k ? 'on' : ''}" data-kind="base" data-c="${k}" title="${esc(d.name)}" aria-label="${esc(d.name)}" aria-pressed="${c === k}" style="background:${d.color}"></button>`).join('')}
-      <button class="rgbtog ${rgbOpen.has(target) ? 'on' : ''} ${/^#/.test(c) ? 'cur' : ''}" data-kind="rgbtog" aria-pressed="${rgbOpen.has(target)}" title="Любой цвет"><span style="background:${hex}"></span>RGB</button></div>
+    ${decorPal(c, (k) => `data-kind="base" data-c="${k}"`, `<button class="rgbtog ${rgbOpen.has(target) ? 'on' : ''} ${/^#/.test(c) ? 'cur' : ''}" data-kind="rgbtog" aria-pressed="${rgbOpen.has(target)}" title="Любой цвет"><span style="background:${hex}"></span>RGB</button>`)}
     ${rgbOpen.has(target) ? `<div class="rgb">
       <input type="color" data-kind="hex" value="${hex}" aria-label="Выбрать цвет">
       ${['R', 'G', 'B'].map((n, i) => `<label class="rgbl">${n}<input type="range" min="0" max="255" value="${rgb[i]}" data-kind="ch" data-i="${i}" aria-label="${n}"><input type="number" min="0" max="255" value="${rgb[i]}" data-kind="ch" data-i="${i}" aria-label="${n}, число"></label>`).join('')}

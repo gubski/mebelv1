@@ -114,6 +114,10 @@ export async function imageInfo(blob) {
     const c = document.createElement('canvas'), k = 160 / Math.max(img.width, img.height);
     c.width = Math.round(img.width * k); c.height = Math.round(img.height * k);
     c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
-    return { w: img.width, h: img.height, thumb: c.toDataURL('image/jpeg', 0.85) };
+    // средний цвет (для кнопки декора и для однотонных декоров)
+    const px = c.getContext('2d').getImageData(0, 0, c.width, c.height).data, sum = [0, 0, 0];
+    for (let i = 0; i < px.length; i += 4) { sum[0] += px[i]; sum[1] += px[i + 1]; sum[2] += px[i + 2]; }
+    const n = px.length / 4, avg = `#${sum.map((v) => Math.round(v / n).toString(16).padStart(2, '0')).join('')}`;
+    return { w: img.width, h: img.height, avg, thumb: c.toDataURL('image/jpeg', 0.85) };
   } finally { URL.revokeObjectURL(url); }
 }

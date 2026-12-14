@@ -1,8 +1,9 @@
 // Вкладка «Помещение»: план сверху, развёртки стен, 3D всей комнаты; слева — комната и каталог, справа — модули и проверка.
 // Помещение хранится отдельно от «текущего изделия»: модуль открывается в обычном редакторе кнопкой «Изменить».
 
-import { ROOM_TYPES, APPLIANCES, WALLS, OPENINGS, newRoom, itemFrom, nextSpot, addItem, freeSpot, dimsOf, itemName, wallLen, spanOf, placeOf, xfBox, KITCHEN, snapU, moveItem } from './room.js';
+import { ROOM_TYPES, APPLIANCES, WALLS, OPENINGS, newRoom, itemFrom, nextSpot, addItem, freeSpot, dimsOf, itemName, wallLen, spanOf, placeOf, xfBox, KITCHEN, snapU, moveItem, roomFloor, eggerFloors } from './room.js';
 import { DECORS, newId, PRODUCTS } from './model.js';
+import { decorPal } from './decorpal.js';
 
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const R = Math.round;
@@ -37,7 +38,7 @@ export function createRoomUI({ host, get, commit, onEdit, onSelect, notify }) {
     svgHost.hidden = st.view === '3d' && !!RM;
     if (!RM) { svgHost.innerHTML = chooserHtml(); return; }
     const cb = host.querySelector('[data-rrule="collide"]'); if (cb) cb.checked = RM.rules?.collide !== false;
-    if (st.view === '3d') { view.updateRoom(RM, b, { walls: st.walls, sel }); view.select(sel ? b.parts.filter((p) => p.item === sel).map((p) => p.id).concat([`${sel}:appl`]) : null); return; }
+    if (st.view === '3d') { view.updateRoom(RM, b, { walls: st.walls, sel, floor: roomFloor(RM) }); view.select(sel ? b.parts.filter((p) => p.item === sel).map((p) => p.id).concat([`${sel}:appl`]) : null); return; }
     svgHost.innerHTML = st.view === 'plan' ? planSvg(RM, b, sel) : wallSvg(RM, b, st.wall, sel);
   }
   const chooserHtml = () => `<div class="rchoose"><h2>Какое помещение планируем?</h2>
@@ -182,7 +183,12 @@ export function createRoomUI({ host, get, commit, onEdit, onSelect, notify }) {
       <div class="hrow"><h2>${esc(T.name)}: комната</h2><span class="hint">мм</span></div>
       <label class="kindsel">Вид помещения<select data-rset="type">${Object.entries(ROOM_TYPES).map(([k, t]) => `<option value="${k}" ${k === RM.roomType ? 'selected' : ''}>${esc(t.name)}</option>`).join('')}</select></label>
       <div class="dims"><label>Ширина<input type="number" data-rdim="W" value="${R(RM.room.W)}"></label><label>Глубина<input type="number" data-rdim="D" value="${R(RM.room.D)}"></label><label>Потолок<input type="number" data-rdim="H" value="${R(RM.room.H)}"></label></div>
-      <p class="hint">Ширина — задняя стена (вверху плана), глубина — левая и правая стены.</p></section>`;
+      <p class="hint">Ширина — задняя стена (вверху плана), глубина — левая и правая стены.</p>
+      <label class="kindsel">Пол<select data-rset="floor">
+        <option value="auto" ${(RM.floor || 'auto') === 'auto' ? 'selected' : ''}>Под мебель (пол EGGER к декору)</option>
+        <option value="plain" ${RM.floor === 'plain' ? 'selected' : ''}>Обычный (${RM.roomType === 'bath' ? 'плитка' : 'паркет'})</option>
+        <optgroup label="Полы EGGER">${Object.values(eggerFloors()).map((f) => `<option value="${f.code}" ${RM.floor === f.code ? 'selected' : ''}>${esc(f.name)}</option>`).join('')}</optgroup></select></label>
+      <p class="hint">Сейчас: ${esc(roomFloor(RM).name)}</p></section>`;
     const ops = `<details class="blk" data-open="r-ops" ${openSet().has('r-ops') ? 'open' : ''}><summary>Окна и двери (${RM.openings.length})</summary>
       ${RM.openings.map((o, i) => `<div class="rop"><select data-rop="kind" data-i="${i}">${Object.entries(OPENINGS).map(([k, v]) => `<option value="${k}" ${k === o.kind ? 'selected' : ''}>${v}</option>`).join('')}</select>
         <select data-rop="wall" data-i="${i}">${Object.entries(WALLS).map(([k, v]) => `<option value="${k}" ${k === o.wall ? 'selected' : ''}>${esc(v.replace(' стена', ''))}</option>`).join('')}</select>
@@ -202,7 +208,7 @@ export function createRoomUI({ host, get, commit, onEdit, onSelect, notify }) {
       <label class="tog"><input type="checkbox" data-rset="plinth" ${RM.plinth.on ? 'checked' : ''}> Общий цоколь (планка спереди, ${RM.plinth.h} мм)</label></section>` : '';
     const colors = `<section class="blk"><h2>Цвет всех модулей</h2>
       ${['body', 'front', 'top'].filter((k) => k !== 'top' || RM.worktop.on).map((k) => `<h3 class="cl">${{ body: 'Корпус', front: 'Фасады', top: 'Столешница' }[k]} <span class="hint">${esc(DECORS[RM.decor[k]]?.name || RM.decor[k])}</span></h3>
-        <div class="pal">${Object.entries(DECORS).map(([dk, d]) => `<button class="swb ${RM.decor[k] === dk ? 'on' : ''}" data-rdec="${k}" data-c="${dk}" title="${esc(d.name)}" aria-label="${esc(d.name)}" style="background:${d.color}"></button>`).join('')}</div>`).join('')}
+        ${decorPal(RM.decor[k], (dk) => `data-rdec="${k}" data-c="${dk}"`)}`).join('')}
       <p class="hint">Меняет цвет у всех модулей сразу. Свой цвет у отдельного модуля — «Изменить» и вкладка «Сборка».</p></section>`;
     return room + cat + kit + colors + ops;
   }
@@ -316,6 +322,7 @@ export function createRoomUI({ host, get, commit, onEdit, onSelect, notify }) {
       if (k === 'type') { RM.roomType = el.value; if (!RM.items.length) { const T = ROOM_TYPES[el.value]; RM.room = { W: T.W, D: T.D, H: T.H }; RM.name = T.name; RM.worktop.on = RM.plinth.on = !!T.worktop; } }
       if (k === 'worktop') { RM.worktop.on = el.checked; applyWorktop(RM); }
       if (k === 'plinth') RM.plinth.on = el.checked;
+      if (k === 'floor') RM.floor = el.value;
       if (k === 'topT') { RM.worktop.T = +el.value; applyWorktop(RM); }
       if (k === 'topOver' && Number.isFinite(v)) RM.worktop.over = v;
     });

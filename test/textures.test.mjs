@@ -79,3 +79,38 @@ test('нет мерцающих граней в заполненных поме�
     assert.deepEqual(zfight(buildRoom(R).parts), [], t);
   }
 });
+
+test('декоры EGGER: код, свой рисунок, пол того же рисунка, фото по коду в имени файла', async () => {
+  const { BRAND_DECORS, BASE_DECORS, linkDecorPhotos, decorCodeIn } = await import('../src/model.js');
+  const { roomFloor, eggerFloors } = await import('../src/room.js');
+  assert.ok(BRAND_DECORS.length >= 40);
+  assert.ok(!BASE_DECORS.includes('H3157'));
+  for (const k of BRAND_DECORS) {
+    const d = DECORS[k];
+    assert.match(d.color, /^#[0-9a-f]{6}$/); assert.ok(PAINTERS[d.tex], k);
+    for (const f of d.floors) assert.ok(PAINTERS[f[3]], f[0]);
+  }
+  assert.equal(decorInfo('H3157').name, 'H3157 ST12 Vicenza Oak');
+  assert.equal(decorInfo('H3157').texture, 'oak');
+  assert.equal(decorInfo('H1307').texture, 'walnut');
+  assert.equal(decorInfo('F229').texture, 'marble');
+  // пол: по фасадам, явный выбор, обычный
+  const R = newRoom('kitchen');
+  assert.equal(roomFloor(R).tex, 'parquet'); // белые фасады — обычный паркет
+  R.decor.front = 'H1318';
+  assert.equal(roomFloor(R).code, 'EDF200');
+  R.decor.front = 'F186';
+  assert.equal(roomFloor(R).tex, 'tiles');
+  R.floor = 'EL2431'; assert.equal(roomFloor(R).name, 'EL2431 Light Bayford Oak');
+  R.floor = 'plain'; assert.equal(roomFloor(R).code, null);
+  assert.ok(Object.keys(eggerFloors()).length >= 40);
+  // фото из «Загрузок»
+  assert.equal(decorCodeIn('egger_H3157_ST12.jpg'), 'H3157');
+  assert.equal(decorCodeIn('IMG_20231234.jpg'), null);
+  assert.deepEqual(linkDecorPhotos([{ id: 'x1', kind: 'texture', name: 'Vicenza', files: [{ name: 'H3157_ST12.jpg' }] }, { id: 'x2', kind: 'model', name: 'H1318 стол', files: [] }]), ['H3157']);
+  assert.equal(effTex('H3157'), 'lib:x1');
+  assert.equal(decorInfo('H3157').color, '#ffffff'); // фото уже цветное
+  assert.equal(effTex('H3157|oak'), 'oak');
+  linkDecorPhotos([]);
+  assert.equal(effTex('H3157'), 'oak');
+});

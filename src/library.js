@@ -3,14 +3,15 @@
 // в файл приложения и в проект не попадает: проект хранит только ссылку «lib:<id>».
 // «Свои» (Home) — то, что знает сама программа: изделия, декоры, фурнитура. «Из сети» (Rest) — импорт.
 
-export const LIB_CATS = ['Шкафы и стеллажи', 'Столы', 'Стулья и кресла', 'Диваны', 'Кровати', 'Кухня и техника', 'Сантехника', 'Освещение', 'Декор', 'Фурнитура', 'Прочее'];
+export const LIB_CATS = ['Шкафы и стеллажи', 'Столы', 'Стулья и кресла', 'Диваны', 'Кровати', 'Кухня и техника', 'Сантехника', 'Освещение', 'Декор', 'Кромка', 'Фурнитура', 'Прочее'];
 export const MODEL_EXT = ['glb', 'gltf', 'obj', 'fbx', 'dae', '3ds', 'stl', 'zip'];
 export const AUX_EXT = ['mtl', 'bin', 'jpg', 'jpeg', 'png', 'webp', 'tga', 'bmp'];
 export const IMG_EXT = ['jpg', 'jpeg', 'png', 'webp'];
 // Откуда брать (только ссылки: файлы скачиваются в обычном браузере, вход и условия — на стороне сайта)
 export const SOURCES = [
   { name: 'BIMobject', url: 'https://www.bimobject.com/en-us/categories/furniture', what: 'Модели мебели и техники от производителей', formats: 'FBX, OBJ, 3DS, SKP, RFA, IFC', note: 'Нужен бесплатный вход. Обычно разрешено использовать в своих проектах, но не распространять дальше.' },
-  { name: 'Сайт производителя декоров', url: '', what: 'Сканы декоров ЛДСП (Egger, Kronospan, Lamarty…)', formats: 'JPG, PNG', note: 'Используйте как текстуру: укажите настоящий размер куска в мм.' },
+  { name: 'EGGER', url: 'https://www.egger.com', what: 'Фото декоров ЛДСП EGGER: найдите код (H3157, F186…) и скачайте изображение декора', formats: 'JPG', note: 'Оставьте код в имени файла — фото само привяжется к декору. Может понадобиться бесплатная регистрация.' },
+  { name: 'Сайт производителя декоров', url: '', what: 'Сканы декоров ЛДСП (Kronospan, Lamarty…)', formats: 'JPG, PNG', note: 'Используйте как текстуру: укажите настоящий размер куска в мм.' },
   { name: 'Свои файлы', url: '', what: 'Модели из SketchUp/3ds Max/Blender, сохранённые в FBX, OBJ, glTF', formats: 'GLB, FBX, OBJ, DAE, 3DS, STL', note: '' },
 ];
 // Что программа не умеет читать — подсказка, во что пересохранить
@@ -41,6 +42,23 @@ export function guessUnit(maxSide) {
 export const UNITS = { 1000: 'метры', 10: 'сантиметры', 25.4: 'дюймы', 1: 'миллиметры' };
 
 // Красивое имя из имени файла: «IKEA_PAX_wardrobe-200.fbx» → «IKEA PAX wardrobe 200»
+// Фото декора: код (H3157, F186, U999, W1100), настоящий размер куска в мм и что это.
+// Размер берётся из имени («_1300x2800_», «_400x430_Rapport»), иначе по пропорциям картинки:
+// 1300 × 2800 — снимок всей плиты EGGER, 1 : 1,414 — образец A3, очень узкая полоса — кромка.
+export const photoCode = (s) => { const m = /(?:^|[^A-Z0-9])([FHUW]\d{3,4})(?![0-9])/i.exec(String(s || '')); return m ? m[1].toUpperCase() : null; };
+export function texMeta(file, w, h) {
+  const base = baseName(file).replace(/\.[^.]+$/, ''), code = photoCode(base), long = Math.max(w, h) / Math.max(1, Math.min(w, h));
+  const sz = /(\d{3,4})\s*x\s*(\d{3,4})/i.exec(base);
+  let tile, src;
+  if (long > 5) return { code: null, cat: 'Кромка', tile: [600, Math.round((600 * h) / w)], src: 'edge', name: niceName(base) };
+  if (sz) { const a = +sz[1], b = +sz[2]; tile = w <= h ? [Math.min(a, b), Math.max(a, b)] : [Math.max(a, b), Math.min(a, b)]; src = 'name'; }
+  else if (Math.abs(long - 2800 / 1300) < 0.03) { tile = w <= h ? [1300, 2800] : [2800, 1300]; src = 'board'; }
+  else if (Math.abs(long - Math.SQRT2) < 0.02) { tile = w <= h ? [297, 420] : [420, 297]; src = 'a3'; }
+  else { tile = [600, Math.round((600 * h) / w)]; src = 'guess'; }
+  // «H1210_1300x2800_10DE_fur» → «H1210»; «U702 TM - Cashmere Grey» → «U702 TM Cashmere Grey»
+  const name = base.replace(/[_ ]\d{3,4}x\d{3,4}.*$/i, '').replace(/_(A3|ST\d+_endlos|endlos|\d+dpi).*$/i, '').replace(/[_]+/g, ' ').replace(/\s+-\s+/g, ' ').replace(/\s+/g, ' ').trim();
+  return { code, cat: 'Декор', tile, src, name: name || niceName(base) };
+}
 export const niceName = (file) => baseName(file).replace(/\.[^.]+$/, '').replace(/[_-]+/g, ' ').replace(/\s+/g, ' ').trim() || 'Модель';
 
 // Категория по словам в имени (рус./англ.)

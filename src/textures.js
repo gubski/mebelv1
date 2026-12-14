@@ -18,7 +18,7 @@ export const SURFACE = {
   walnut: { roughness: 0.68, metalness: 0 }, wenge: { roughness: 0.7, metalness: 0 }, board: { roughness: 0.75, metalness: 0 },
   concrete: { roughness: 0.95, metalness: 0 }, marble: { roughness: 0.25, metalness: 0 }, stone: { roughness: 0.85, metalness: 0 },
   linen: { roughness: 0.95, metalness: 0 }, metal: { roughness: 0.35, metalness: 0.75 }, gloss: { roughness: 0.12, metalness: 0 }, matte: { roughness: 1, metalness: 0 },
-  parquet: { roughness: 0.7, metalness: 0 }, plaster: { roughness: 0.95, metalness: 0 },
+  parquet: { roughness: 0.7, metalness: 0 }, plaster: { roughness: 0.95, metalness: 0 }, tiles: { roughness: 0.6, metalness: 0 },
 };
 const LO = 256;
 const small = typeof matchMedia === 'function' && matchMedia('(max-width: 720px)').matches;
@@ -152,7 +152,7 @@ function libSet(key) {
   const o = libTex.get(key);
   if (!o) return null;
   const t = new THREE.Texture(o.img);
-  t.colorSpace = THREE.SRGBColorSpace; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 16; t.needsUpdate = true;
+  t.colorSpace = THREE.SRGBColorSpace; t.wrapS = t.wrapT = THREE.MirroredRepeatWrapping; t.anisotropy = 16; // фото не бесшовное: зеркальный повтор без видимого шва t.needsUpdate = true;
   return { map: t, normalMap: null, roughnessMap: null, bump: 0, tile: o.tile || [600, 600] };
 }
 // Общий набор карт материала (один на всё изделие). UV деталей задаются в долях TILE — см. boxUV.

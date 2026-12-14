@@ -7,7 +7,7 @@
 // если стоять к ней лицом. Модуль стоит спиной к стене; его ось x идёт вдоль стены слева направо.
 // Свободно стоящие (остров, кровать, диван): wall 'free', центр cx, cz и поворот rot (0/90/180/270).
 
-import { PRODUCTS, newProduct, newId, DECORS, migrate } from './model.js';
+import { PRODUCTS, newProduct, newId, DECORS, BRAND_DECORS, migrate } from './model.js';
 import { solve } from './layout.js';
 import { build, decorInfo, summarize, overlap } from './rules.js';
 import { check } from './checks.js';
@@ -101,6 +101,20 @@ export const ROOM_TYPES = {
 export const WALLS = { b: 'Задняя стена', l: 'Левая стена', r: 'Правая стена', f: 'Передняя стена' };
 export const OPENINGS = { window: 'Окно', door: 'Дверь', arch: 'Проём' };
 export const wallLen = (R0, w) => (w === 'b' || w === 'f' ? R0.room.W : R0.room.D);
+
+// Пол помещения: R.floor = 'auto' (по умолчанию: пол EGGER того же рисунка, что фасады или корпус, иначе обычный),
+// 'plain' (обычный паркет, в ванной — плитка) или код пола EGGER (EL2064, EDF200…).
+export function eggerFloors() {
+  const out = {};
+  for (const k of BRAND_DECORS) for (const [code, name, color, tex] of DECORS[k].floors || []) if (!out[code]) out[code] = { code, name: `${code} ${name}`, color, tex, decor: k };
+  return out;
+}
+export function roomFloor(R0) {
+  const f = R0.floor || 'auto', all = eggerFloors();
+  if (all[f]) return all[f];
+  if (f === 'auto') for (const v of [R0.decor?.front, R0.decor?.body]) { const fl = DECORS[String(v || '').split('|')[0]]?.floors?.[0]; if (fl) return all[fl[0]]; }
+  return R0.roomType === 'bath' ? { code: null, name: 'Плитка', color: '#e4e1dc', tex: 'tiles' } : { code: null, name: 'Паркет', color: '#e6d3b3', tex: 'parquet' };
+}
 
 export const KITCHEN = { baseH: 850, topT: 38, topOver: 40, legH: 100, upperY: 1450, plinthSet: 50 };
 

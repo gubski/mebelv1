@@ -98,6 +98,16 @@ export const PAINTERS = {
       return joint ? { c: o.c * k * 0.55, h: 0, r: 0.95 } : { c: o.c * k, h: o.h, r: o.r };
     };
   },
+  // плитка 600×600 (кусок — 2×2 плитки): у каждой свой камень и оттенок, между ними шов
+  tiles: (q) => {
+    const st = PAINTERS.stone(q);
+    return (x, y) => {
+      const cx = Math.min(1, Math.floor(x * 2)), cy = Math.min(1, Math.floor(y * 2)), fx = x * 2 - cx, fy = y * 2 - cy, id = cx + cy * 2;
+      const o = st(fr(fx * 0.5 + hash(id) * 0.5), fr(fy * 0.5 + hash(id + 3) * 0.5)), k = 0.95 + 0.08 * hash(id + 11);
+      const joint = fx < 0.002 || fx > 0.998 || fy < 0.002 || fy > 0.998;
+      return joint ? { c: 0.6, h: 0, r: 0.95 } : { c: o.c * k, h: 0.6 + 0.2 * (o.h - 0.5), r: Math.min(0.9, o.r) };
+    };
+  },
   // штукатурка, окрашенная матовой краской
   plaster: (q) => (x, y) => {
     const v = fbm(q, x, y, 8, 8, 5), f = fbm(q, x, y, 64, 64, 3);
@@ -108,10 +118,10 @@ export const PAINTERS = {
 export const TILE = {
   wood: [600, 2400], oak: [700, 2400], walnut: [700, 2400], wenge: [600, 2400], board: [500, 500],
   concrete: [1200, 1200], marble: [1600, 1600], stone: [900, 900], linen: [300, 300], metal: [600, 2400],
-  parquet: [950, 1900], plaster: [1500, 1500],
+  parquet: [950, 1900], plaster: [1500, 1500], tiles: [1200, 1200],
 };
 // сила рельефа по материалу
-export const BUMP = { wood: 0.35, oak: 0.9, walnut: 0.35, wenge: 0.45, board: 0.12, concrete: 0.8, marble: 0.05, stone: 0.5, linen: 0.6, metal: 0.25, parquet: 0.7, plaster: 0.25 };
+export const BUMP = { wood: 0.35, oak: 0.9, walnut: 0.35, wenge: 0.45, board: 0.12, concrete: 0.8, marble: 0.05, stone: 0.5, linen: 0.6, metal: 0.25, parquet: 0.7, plaster: 0.25, tiles: 0.5 };
 
 export const painterOf = (kind) => (PAINTERS[kind] ? PAINTERS[kind](mk(tnoise(kind.length * 977 + kind.charCodeAt(0) * 31))) : null);
 

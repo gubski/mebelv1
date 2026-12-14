@@ -44,6 +44,7 @@ function list() {
     if (hidden(d.name)) continue;
     if (d.isDirectory()) {
       const files = filesOf(path.join(r, d.name));
+      if (!files.length) continue; // пустая папка (например, после разбора набора картинок)
       let info = null;
       try { info = JSON.parse(fs.readFileSync(path.join(r, d.name, INFO), 'utf8')); } catch { /* новая папка без описания */ }
       out.push(info ? { ...info, dir: d.name, files } : { fresh: true, dir: d.name, files });
@@ -66,10 +67,13 @@ function register() {
   });
   ipcMain.handle('lib:save', (e, dir, info) => { fs.writeFileSync(inside(dir, INFO), JSON.stringify(info, null, 2)); return dir; });
   // файл, положенный прямо в библиотеку, — переносим в свою папку и описываем
+  // loose может быть и файлом внутри папки (набор картинок «папка/файл.jpg») — каждая картинка получает свою папку
   ipcMain.handle('lib:adopt', (e, loose, info) => {
     const dir = uniqueDir(info.name);
     fs.mkdirSync(inside(dir));
-    fs.renameSync(inside(loose), inside(dir, loose));
+    fs.renameSync(inside(loose), inside(dir, path.basename(loose)));
+    const parent = path.dirname(inside(loose));
+    if (parent !== root()) { try { if (!fs.readdirSync(parent).length) fs.rmdirSync(parent); } catch { /* не пусто — оставляем */ } }
     fs.writeFileSync(inside(dir, INFO), JSON.stringify(info, null, 2));
     return dir;
   });

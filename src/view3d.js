@@ -534,8 +534,9 @@ export function createView(host, { onPick, onHolo = () => {}, onMove = () => {},
     const g = new THREE.Mesh(geo, mat); g.castShadow = false; g.receiveShadow = true; return g;
   };
   // пол — паркетная доска (в ванной — камень), стены — окрашенная штукатурка
-  function shellMaps(R) {
-    const fk = R.roomType === 'bath' ? 'stone' : 'parquet';
+  function shellMaps(R, fl) {
+    const fk = fl?.tex || (R.roomType === 'bath' ? 'tiles' : 'parquet');
+    floorMat.color.set(fl?.color || '#e6d3b3');
     for (const [mt, k] of [[floorMat, fk], [wallMat, 'plaster']]) {
       const ts = texSet(k);
       mt.map = ts.map; mt.normalMap = real ? ts.normalMap : null; mt.normalScale.set(ts.bump, ts.bump);
@@ -596,7 +597,7 @@ export function createView(host, { onPick, onHolo = () => {}, onMove = () => {},
     const roomM = { W: RW, H: RH, D: RD };
     shellOn(true);
     // пол и стены
-    const fk = shellMaps(R);
+    const fk = shellMaps(R, opt.floor);
     const fl = box(RW + 160, 20, RD + 160, floorMat, { kind: fk, grain: 2 }); fl.position.set(0, -11 * S, 0); fl.receiveShadow = true; shell.add(fl);
     if (opt.walls !== false) {
       for (const w of ['b', 'l', 'r']) drawWall(R, w, w === 'b' ? RW : RD, R.openings, RH, 80);

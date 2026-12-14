@@ -1,6 +1,7 @@
 // Описание изделия (проект). Все размеры в миллиметрах.
 // Корпусное изделие = корпус + секции слева направо; секция = отсеки снизу вверх, разделённые полками.
 // Стол = столешница + опоры + царга (отдельный набор правил).
+import { EGGER, EGGER_NAMES } from './egger.js';
 
 export const DECORS = {
   white: { name: 'Белый', color: '#f2f1ed' },
@@ -15,6 +16,37 @@ export const DECORS = {
   navy: { name: 'Тёмно-синий', color: '#2f3d55' },
 };
 
+// Декоры EGGER (коды как у поставщика): ключ — код, например «H3157». brand — показываются отдельной группой.
+// lib — фото декора из «Загрузок», если пользователь его положил (имя файла с кодом), см. linkDecorPhotos.
+for (const e of EGGER) DECORS[e.code] = { name: `${e.code} ${e.st} ${e.name}`, color: e.color, sw: e.sw, tex: e.tex, brand: 'EGGER', code: e.code, floors: e.floors };
+export const BASE_DECORS = Object.keys(DECORS).filter((k) => !DECORS[k].brand);
+export const BRAND_DECORS = Object.keys(DECORS).filter((k) => DECORS[k].brand).sort((a, b) => a[0].localeCompare(b[0]) || parseInt(a.slice(1), 10) - parseInt(b.slice(1), 10));
+// Фото декоров из «Загрузок»: код (H3157, F186, U999, W1100) в названии или имени файла.
+export const decorCodeIn = (s) => { const m = /(?:^|[^A-Z0-9])([FHUW]\d{3,4})(?![0-9])/i.exec(String(s || '')); return m ? m[1].toUpperCase() : null; };
+const plainCode = (c) => /^[UW]/.test(c); // U… и W… — однотонные: фото нужно только ради цвета
+// Связывает фото с декорами: у известного декора фото становится его текстурой (lib); по фото с новым кодом
+// появляется новый декор EGGER (dyn). Однотонные берут из фото только цвет. Кромки (cat «Кромка») не берутся.
+export function linkDecorPhotos(entries) {
+  for (const k of [...BRAND_DECORS]) { if (DECORS[k].dyn) { delete DECORS[k]; BRAND_DECORS.splice(BRAND_DECORS.indexOf(k), 1); } else delete DECORS[k].lib; }
+  const rank = { name: 0, board: 0, a3: 1, guess: 2 };
+  const photos = (entries || []).filter((e) => e.kind === 'texture' && e.cat !== 'Кромка')
+    .map((e) => ({ e, code: decorCodeIn(e.name) || (e.files || []).map((f) => decorCodeIn(f.name)).find(Boolean) }))
+    .filter((x) => x.code).sort((a, b) => (rank[a.e.src] ?? 2) - (rank[b.e.src] ?? 2));
+  const linked = [];
+  for (const { e, code } of photos) {
+    const d = DECORS[code];
+    if (d && !d.brand) continue;
+    if (d) { if (!d.lib && !d.dyn && !plainCode(code)) { d.lib = `lib:${e.id}`; linked.push(code); } continue; }
+    const name = EGGER_NAMES[code] ? `${code} ${EGGER_NAMES[code]}` : e.name || code, avg = /^#[0-9a-f]{6}$/i.test(e.avg || '') ? e.avg : '#cccccc';
+    DECORS[code] = plainCode(code)
+      ? { name, color: avg, sw: avg, brand: 'EGGER', code, floors: [], dyn: true }
+      : { name, color: avg, sw: avg, brand: 'EGGER', code, floors: [], dyn: true, lib: `lib:${e.id}` };
+    BRAND_DECORS.push(code); linked.push(code);
+  }
+  BRAND_DECORS.sort((a, b) => a[0].localeCompare(b[0]) || parseInt(a.slice(1), 10) - parseInt(b.slice(1), 10));
+  return linked;
+}
+
 // Текстуры поверх любого цвета. Хранятся в покраске как «цвет|текстура», например «#a0522d|wood» или «sonoma|wood».
 export const TEXTURES = {
   none: 'Гладкая (без текстуры)', wood: 'Дерево', oak: 'Дуб (крупная пора)', walnut: 'Орех (волокно)', wenge: 'Венге (полосы)', concrete: 'Бетон', marble: 'Мрамор',
@@ -28,7 +60,7 @@ export const splitFinish = (v) => { const [c, t] = String(v || '').split('|'); r
 // У древесных декоров (DECORS.tex) своя текстура по умолчанию; «c|none» — явно гладкий.
 export const joinFinish = (c, t) => (t && (t !== 'none' || DECORS[c]?.tex) ? `${c}|${t}` : c);
 // Текстура, которая на самом деле видна: выбранная, иначе текстура декора по умолчанию.
-export const effTex = (v) => { const [c, t] = String(v || '').split('|'); return t === 'none' ? null : splitFinish(v).t || DECORS[c]?.tex || null; };
+export const effTex = (v) => { const [c, t] = String(v || '').split('|'); return t === 'none' ? null : splitFinish(v).t || DECORS[c]?.lib || DECORS[c]?.tex || null; };
 
 // Вид фасадов и ручек (вкладка «Мастерская»). По умолчанию — как раньше: гладкие, ручка не выбрана.
 export const FRONT_STYLES = {

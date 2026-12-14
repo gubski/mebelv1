@@ -1,8 +1,8 @@
 // Вкладка «Загрузки»: «Свои» (Home) — что знает сама программа; «Из сети» (Rest) — модели и текстуры,
 // которые пользователь скачал (BIMobject и т. п.) и положил сюда. Хранятся на этом компьютере.
-import { PRODUCTS, CATEGORIES, DECORS, TEXTURES } from './model.js';
+import { PRODUCTS, CATEGORIES, DECORS, TEXTURES, BASE_DECORS, BRAND_DECORS, decorCodeIn } from './model.js';
 import { HW_INFO } from './hardware.js';
-import { LIB_CATS, SOURCES, MODEL_EXT, AUX_EXT, IMG_EXT, UNITS, classify, niceName, guessCat, newEntry, filterLib, libAll, libPut, libDel, fmtSize, fileBlob, libIsFolder, libRoot, libOpen, libChoose } from './library.js';
+import { texMeta, LIB_CATS, SOURCES, MODEL_EXT, AUX_EXT, IMG_EXT, UNITS, classify, niceName, guessCat, newEntry, filterLib, libAll, libPut, libDel, fmtSize, fileBlob, libIsFolder, libRoot, libOpen, libChoose } from './library.js';
 import { inspectModel, modelThumb, imageInfo } from './libload.js';
 
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -30,9 +30,23 @@ export function createLibrary(host, { onNew, onToRoom, onTexture, onChanged, swa
         if (cl.kind === 'model') {
           const r = await inspectModel(e);
           ne = newEntry({ kind: 'model', name: niceName(label), cat: guessCat(`${label} ${cl.main}`), size, dims: r.dims, unit: r.unit, thumb: modelThumb(r.obj) });
+        } else if (e.dir && e.files.length > 1) {
+          // папка с набором картинок (например, «Egger Wood_Texture Images»): каждая — своя запись в своей папке
+          let i = 0;
+          for (const f of e.files) {
+            st.busy = `Набор картинок «${label}»: ${++i} из ${e.files.length}…`; render();
+            try {
+              const im = await imageInfo(await fileBlob(e, f)), tm = texMeta(f.name, im.w, im.h);
+              const pe = newEntry({ kind: 'texture', name: tm.name, cat: tm.cat, size: f.size || 0, thumb: im.thumb, tile: tm.tile, src: tm.src, avg: im.avg, files: [{ name: f.name, size: f.size }], loose: `${e.dir}/${f.name}`, fresh: true });
+              delete f.blob;
+              await libPut(pe); list.push(pe);
+            } catch (err) { bad.push({ label: `${label}/${f.name}`, why: err.message || String(err) }); }
+          }
+          list = list.filter((x) => x !== e);
+          continue;
         } else {
-          const f0 = e.files.find((f) => f.name === cl.main), im = await imageInfo(await fileBlob(e, f0));
-          ne = newEntry({ kind: 'texture', name: niceName(label), cat: 'Декор', size, thumb: im.thumb, tile: [600, R((600 * im.h) / im.w)] });
+          const f0 = e.files.find((f) => f.name === cl.main), im = await imageInfo(await fileBlob(e, f0)), tm = texMeta(f0.name, im.w, im.h);
+          ne = newEntry({ kind: 'texture', name: e.dir ? niceName(label) : tm.name, cat: tm.cat, size, thumb: im.thumb, tile: tm.tile, src: tm.src, avg: im.avg });
           if (e.files[0] !== f0) e.files = [f0, ...e.files.filter((f) => f !== f0)];
         }
         Object.assign(ne, { files: e.files, dir: e.dir, loose: e.loose, fresh: true });
@@ -52,8 +66,11 @@ export function createLibrary(host, { onNew, onToRoom, onTexture, onChanged, swa
       <p class="hint">Это данные самой программы: изделия собираются по правилам, декоры и фурнитура считаются в спецификации. Работают без интернета.</p>
       <h3>Изделия <small>${Object.keys(PRODUCTS).length}</small></h3>
       ${prods.map(([c, l]) => `<h4>${esc(c)}</h4><div class="lib-grid">${l.map(([k, p]) => `<button class="lib-card" data-lnew="${k}" title="Создать «${esc(p.name)}»"><span class="lib-ic">▦</span><b>${esc(p.name)}</b><span>Создать</span></button>`).join('')}</div>`).join('')}
-      <h3>Декоры <small>${Object.keys(DECORS).length} цветов × ${Object.keys(TEXTURES).length - 1} текстур</small></h3>
-      <div class="lib-dec">${Object.entries(DECORS).map(([, d]) => `<span class="lib-sw" style="background:${d.color}" title="${esc(d.name)}"></span><span class="lib-dn">${esc(d.name)}</span>`).join('')}</div>
+      <h3>Декоры <small>${BASE_DECORS.length} цветов × ${Object.keys(TEXTURES).length - 1} текстур</small></h3>
+      <div class="lib-dec">${BASE_DECORS.map((k) => DECORS[k]).map((d) => `<span class="lib-sw" style="background:${d.color}" title="${esc(d.name)}"></span><span class="lib-dn">${esc(d.name)}</span>`).join('')}</div>
+      <h3>Декоры EGGER <small>${BRAND_DECORS.length} с кодами, к каждому — пол того же рисунка</small></h3>
+      <p class="hint">Цвет и рисунок — приблизительные (по буклету). Чтобы был настоящий вид, скачайте фото декора с egger.com и бросьте его в «Из сети»: если в имени файла есть код (например, H3157), фото само станет текстурой этого декора (отмечен точкой ●).</p>
+      <div class="lib-dec">${BRAND_DECORS.map((k) => DECORS[k]).map((d) => `<span class="lib-sw" style="background:${d.sw || d.color}" title="${esc(d.name)}"></span><span class="lib-dn">${esc(d.name)}${d.lib ? ' ●' : ''}</span>`).join('')}</div>
       <div class="lib-dec">${Object.entries(TEXTURES).filter(([k]) => k !== 'none').map(([k, n]) => `<img class="lib-sw" src="${swatch(k, '#d8bf96')}" alt=""><span class="lib-dn">${esc(n)}</span>`).join('')}</div>
       <h3>Фурнитура <small>${HW_INFO.length} видов со справкой</small></h3>
       <table class="lib-hw"><tbody>${HW_INFO.map(([n, i]) => `<tr><td><b>${esc(n)}</b></td><td>${esc(i.what)}</td><td class="nt">${esc(i.size)}</td></tr>`).join('')}</tbody></table>
@@ -85,6 +102,7 @@ export function createLibrary(host, { onNew, onToRoom, onTexture, onChanged, swa
       : `
         <div class="lib-row"><label>Кусок на картинке: ширина, мм<input type="number" min="10" data-lt="0" value="${R(e.tile[0])}"></label><label>высота, мм<input type="number" min="10" data-lt="1" value="${R(e.tile[1])}"></label></div>
         <p class="hint">Укажите, сколько миллиметров настоящего материала на картинке — тогда рисунок на мебели будет в натуральную величину. Волокна идут вдоль высоты картинки.</p>
+        ${(() => { const c = decorCodeIn(e.name) || e.files.map((f) => decorCodeIn(f.name)).find(Boolean); return c ? `<p class="hint">Это фото декора <b>${esc(DECORS[c]?.name || c)}</b>: ${/^[UW]/.test(c) ? 'однотонный — из фото берётся только цвет' : 'оно само используется, когда выбран этот декор'}. Декор — в палитре «EGGER».</p>` : '<p class="hint">Совет: если это декор EGGER, впишите его код в название (например, «H3157») — фото привяжется к декору.</p>'; })()}
         <div class="lib-row"><button class="primary" data-lact="body">На корпус</button><button class="primary" data-lact="front">На фасады</button></div>`}
       <p class="hint">${fmtSize(e.size)} · добавлено ${esc(e.added)} · файлы: ${esc(e.files.map((x) => x.name).join(', '))}${e.dir ? ` · папка «${esc(e.dir)}»` : ''}</p>
       ${e.dir && libIsFolder() ? '<button data-lact="show">Показать в папке</button>' : ''}
@@ -147,8 +165,8 @@ export function createLibrary(host, { onNew, onToRoom, onTexture, onChanged, swa
         // каждая картинка — отдельная текстура
         for (const f of stored) {
           st.busy = `Читаю ${f.name}…`; render();
-          const im = await imageInfo(f.blob);
-          const e = newEntry({ kind: 'texture', name: niceName(f.name), cat: 'Декор', files: [f], size: f.blob.size, thumb: im.thumb, tile: [600, R((600 * im.h) / im.w)] });
+          const im = await imageInfo(f.blob), tm = texMeta(f.name, im.w, im.h);
+          const e = newEntry({ kind: 'texture', name: tm.name, cat: tm.cat, files: [f], size: f.blob.size, thumb: im.thumb, tile: tm.tile, src: tm.src, avg: im.avg });
           await libPut(e); list.push(e); st.sel = e.id;
         }
       }
