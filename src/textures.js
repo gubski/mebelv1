@@ -152,7 +152,7 @@ function libSet(key) {
   const o = libTex.get(key);
   if (!o) return null;
   const t = new THREE.Texture(o.img);
-  t.colorSpace = THREE.SRGBColorSpace; t.wrapS = t.wrapT = THREE.MirroredRepeatWrapping; t.anisotropy = 16; // фото не бесшовное: зеркальный повтор без видимого шва t.needsUpdate = true;
+  t.colorSpace = THREE.SRGBColorSpace; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 16; t.needsUpdate = true;
   return { map: t, normalMap: null, roughnessMap: null, bump: 0, tile: o.tile || [600, 600] };
 }
 // Общий набор карт материала (один на всё изделие). UV деталей задаются в долях TILE — см. boxUV.
