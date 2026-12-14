@@ -1,0 +1,93 @@
+// Библиотека: 3D-модели и текстуры, которые пользователь сам скачал из интернета (BIMobject и т. п.)
+// и положил в программу. Хранится на этом компьютере (IndexedDB браузера / настольной программы),
+// в файл приложения и в проект не попадает: проект хранит только ссылку «lib:<id>».
+// «Свои» (Home) — то, что знает сама программа: изделия, декоры, фурнитура. «Из сети» (Rest) — импорт.
+
+export const LIB_CATS = ['Шкафы и стеллажи', 'Столы', 'Стулья и кресла', 'Диваны', 'Кровати', 'Кухня и техника', 'Сантехника', 'Освещение', 'Декор', 'Фурнитура', 'Прочее'];
+export const MODEL_EXT = ['glb', 'gltf', 'obj', 'fbx', 'dae', '3ds', 'stl', 'zip'];
+export const AUX_EXT = ['mtl', 'bin', 'jpg', 'jpeg', 'png', 'webp', 'tga', 'bmp'];
+export const IMG_EXT = ['jpg', 'jpeg', 'png', 'webp'];
+// Откуда брать (только ссылки: файлы скачиваются в обычном браузере, вход и условия — на стороне сайта)
+export const SOURCES = [
+  { name: 'BIMobject', url: 'https://www.bimobject.com/en-us/categories/furniture', what: 'Модели мебели и техники от производителей', formats: 'FBX, OBJ, 3DS, SKP, RFA, IFC', note: 'Нужен бесплатный вход. Обычно разрешено использовать в своих проектах, но не распространять дальше.' },
+  { name: 'Сайт производителя декоров', url: '', what: 'Сканы декоров ЛДСП (Egger, Kronospan, Lamarty…)', formats: 'JPG, PNG', note: 'Используйте как текстуру: укажите настоящий размер куска в мм.' },
+  { name: 'Свои файлы', url: '', what: 'Модели из SketchUp/3ds Max/Blender, сохранённые в FBX, OBJ, glTF', formats: 'GLB, FBX, OBJ, DAE, 3DS, STL', note: '' },
+];
+// Что программа не умеет читать — подсказка, во что пересохранить
+export const NOT_SUPPORTED = { skp: 'SketchUp: «Файл → Экспорт → 3D-модель» в FBX, OBJ или DAE', rfa: 'Revit-семейство: откройте в Revit и экспортируйте в FBX', rvt: 'Revit: экспорт в FBX', ifc: 'IFC пока не читается — скачайте FBX или OBJ', dwg: 'DWG: скачайте вместо него FBX, OBJ или 3DS', pln: 'ArchiCAD: экспорт в OBJ/3DS', max: '3ds Max: экспорт в FBX', blend: 'Blender: экспорт в glTF (.glb)' };
+
+export const extOf = (name) => (String(name).toLowerCase().match(/\.([a-z0-9]+)$/) || [])[1] || '';
+export const baseName = (p) => String(p).split(/[\\/]/).pop();
+
+// Что за набор файлов: модель, текстура или непонятно. files — [{ name }].
+export function classify(files) {
+  const exts = files.map((f) => extOf(f.name));
+  const main = ['glb', 'gltf', 'fbx', 'obj', 'dae', '3ds', 'stl', 'zip'].find((e) => exts.includes(e));
+  if (main) return { kind: 'model', main: files[exts.indexOf(main)].name };
+  const bad = exts.find((e) => NOT_SUPPORTED[e]);
+  if (bad) return { kind: null, why: NOT_SUPPORTED[bad] };
+  if (exts.length && exts.every((e) => IMG_EXT.includes(e))) return { kind: 'texture', main: files[0].name };
+  return { kind: null, why: 'Этот формат не читается. Подходят: GLB, glTF, FBX, OBJ (+MTL), DAE, 3DS, STL, ZIP с ними; картинки JPG/PNG/WebP — как текстуры.' };
+}
+
+// В каких единицах модель: по самой большой стороне (мебель — от 0,2 до 4 м). Возвращает множитель до мм.
+export function guessUnit(maxSide) {
+  if (!(maxSide > 0)) return 1;
+  if (maxSide < 8) return 1000;   // метры
+  if (maxSide < 450) return 10;   // сантиметры
+  if (maxSide > 40000) return 0.1; // десятые доли мм — редко
+  return 1;                        // миллиметры
+}
+export const UNITS = { 1000: 'метры', 10: 'сантиметры', 25.4: 'дюймы', 1: 'миллиметры' };
+
+// Красивое имя из имени файла: «IKEA_PAX_wardrobe-200.fbx» → «IKEA PAX wardrobe 200»
+export const niceName = (file) => baseName(file).replace(/\.[^.]+$/, '').replace(/[_-]+/g, ' ').replace(/\s+/g, ' ').trim() || 'Модель';
+
+// Категория по словам в имени (рус./англ.)
+const CAT_WORDS = [
+  ['Шкафы и стеллажи', /wardrobe|cabinet|closet|shelf|shelv|bookcase|шкаф|стеллаж|полк|комод|dresser|chest/i],
+  ['Столы', /table|desk|стол/i], ['Стулья и кресла', /chair|stool|armchair|стул|кресл|табурет/i],
+  ['Диваны', /sofa|couch|диван/i], ['Кровати', /bed|кроват/i],
+  ['Кухня и техника', /kitchen|fridge|oven|hob|dishwash|washer|кухн|холодил|духов|плит|посудом|стирал/i],
+  ['Сантехника', /sink|basin|bath|shower|wc|toilet|раковин|ванн|душ|смесител/i],
+  ['Освещение', /lamp|light|pendant|светил|ламп|люстр/i], ['Фурнитура', /hinge|handle|runner|slide|петл|ручк|направляющ/i],
+];
+export const guessCat = (name) => (CAT_WORDS.find(([, r]) => r.test(name)) || ['Прочее'])[0];
+
+// Новая запись библиотеки
+let n = 0;
+export function newEntry(o) {
+  return {
+    id: `l${Date.now().toString(36)}${(n++).toString(36)}`, kind: 'model', name: 'Без названия', cat: 'Прочее',
+    maker: '', source: '', license: '', added: new Date().toISOString().slice(0, 10),
+    files: [], size: 0, thumb: '', dims: null, unit: 1, rx: 0, ry: 0, tile: [600, 600], ...o,
+  };
+}
+
+// Поиск и фильтр
+export function filterLib(list, { q = '', cat = '', kind = '' } = {}) {
+  const s = q.trim().toLowerCase();
+  return list.filter((e) => (!cat || e.cat === cat) && (!kind || e.kind === kind) && (!s || `${e.name} ${e.maker} ${e.source} ${e.cat}`.toLowerCase().includes(s)))
+    .sort((a, b) => (b.added || '').localeCompare(a.added || '') || a.name.localeCompare(b.name));
+}
+
+// ---------- Хранилище (IndexedDB). В Node (тестах) — просто память. ----------
+const mem = new Map();
+let dbp = null;
+function db() {
+  if (typeof indexedDB === 'undefined') return null;
+  if (!dbp) dbp = new Promise((ok, no) => {
+    const r = indexedDB.open('mebel3d-lib', 1);
+    r.onupgradeneeded = () => r.result.createObjectStore('items', { keyPath: 'id' });
+    r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error);
+  });
+  return dbp;
+}
+const tx = async (mode, fn) => {
+  const d = await db();
+  return new Promise((ok, no) => { const t = d.transaction('items', mode), r = fn(t.objectStore('items')); t.oncomplete = () => ok(r?.result); t.onerror = () => no(t.error); });
+};
+export async function libAll() { if (!db()) return [...mem.values()]; return tx('readonly', (s) => s.getAll()); }
+export async function libPut(e) { if (!db()) { mem.set(e.id, e); return; } await tx('readwrite', (s) => s.put(e)); }
+export async function libDel(id) { if (!db()) { mem.delete(id); return; } await tx('readwrite', (s) => s.delete(id)); }
+export const fmtSize = (b) => (b > 1048576 ? `${(b / 1048576).toFixed(1).replace('.', ',')} МБ` : `${Math.max(1, Math.round(b / 1024))} КБ`);

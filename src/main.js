@@ -1,4 +1,4 @@
-import { exampleWardrobe, newProduct, migrate, compartment, newId, presetSection, TEXTURES, splitFinish, joinFinish, DOOR_SYSTEMS, DOOR_MECH, HANDLE_DIRS, DECORS, FILLS, FRONTS, BASES, TOPS, PRODUCTS, SECTION_PRESETS, DEFAULT_RULES, DEFAULT_TABLE, DEFAULT_FREE, productOptions, normalizeFree, fromBasis } from './model.js';
+import { exampleWardrobe, newProduct, migrate, compartment, newId, presetSection, TEXTURES, splitFinish, joinFinish, LIB_TEX_NAMES, DOOR_SYSTEMS, DOOR_MECH, HANDLE_DIRS, DECORS, FILLS, FRONTS, BASES, TOPS, PRODUCTS, SECTION_PRESETS, DEFAULT_RULES, DEFAULT_TABLE, DEFAULT_FREE, productOptions, normalizeFree, fromBasis } from './model.js';
 import { solve, setSectionWidth, setCompHeight } from './layout.js';
 import { build, cutList, sameParts, decorInfo, slideCount } from './rules.js';
 import { createView } from './view3d.js';
@@ -6,14 +6,16 @@ import { createPartView, EDGE_COLORS } from './partview.js';
 import { download, setDownloadError, toCSV, toOBJ, toDXF, MAT_NAMES } from './export.js';
 import { createSketchUI } from './sketchui.js';
 import { check } from './checks.js';
-import { swatchUrl } from './textures.js';
+import { swatchUrl, registerLibTexture, forgetLibTexture } from './textures.js';
+import { createLibrary } from './libui.js';
+import { loadModel } from './libload.js';
 import { createWorkshop } from './workshop.js';
 import { createCost } from './costs.js';
 import { createDesigner } from './designer.js';
 import { createScratch } from './scratch.js';
 import { isB3D, readB3D, b3dToParts, materialColors, modelToB3D, packSide, unpackSide, toB64, fromB64 } from './basis.js';
 import { newRef, putSide, getSide } from './b3dstore.js';
-import { buildRoom, checkRoom, migrateRoom, roomAsProject, itemName } from './room.js';
+import { buildRoom, checkRoom, migrateRoom, roomAsProject, itemName, newRoom, addItem } from './room.js';
 import { createRoomUI } from './roomui.js';
 import { drillMap } from './drill.js';
 import { hwInfo } from './hardware.js';
@@ -172,6 +174,39 @@ function setTheme(dark) {
 const rview = createView(roomUI.viewHost, {
   onPick: (p) => { roomSel = p?.item || null; pickModule(roomSel); renderRoomSide(); roomUI.render(); },
   roomDrag: { calc: roomUI.dragCalc, commit: roomUI.dragCommit },
+  // модели из библиотеки «Загрузки» (файл на этом компьютере)
+  libModel: (id) => lib.ready.then(() => { const e = lib.list().find((x) => x.id === id); return e ? loadModel(e) : null; }),
+});
+
+// ---------- Загрузки (библиотека моделей и текстур) ----------
+const libTexLoaded = new Map(); // 'lib:id' → подпись (имя + размер куска), чтобы не грузить картинку повторно
+function syncLibTextures(list) {
+  const keep = new Set();
+  const jobs = [];
+  for (const e of list.filter((x) => x.kind === 'texture')) {
+    const k = `lib:${e.id}`, sig = `${e.name}|${e.tile.join('x')}`;
+    keep.add(k); LIB_TEX_NAMES[k] = e.name;
+    if (libTexLoaded.get(k) === sig) continue;
+    libTexLoaded.set(k, sig);
+    jobs.push(new Promise((ok) => {
+      const img = new Image(); img.onload = () => { registerLibTexture(k, { img, tile: e.tile, name: e.name }); ok(); }; img.onerror = ok;
+      img.src = URL.createObjectURL(e.files[0].blob);
+    }));
+  }
+  for (const k of [...libTexLoaded.keys()]) if (!keep.has(k)) { libTexLoaded.delete(k); delete LIB_TEX_NAMES[k]; forgetLibTexture(k); }
+  for (const k of [...swCache.keys()]) if (k.startsWith('lib:')) swCache.delete(k);
+  Promise.all(jobs).then(() => { if (jobs.length || keep.size !== libTexLoaded.size) { recompute(); render(); } });
+}
+const lib = createLibrary($('#lib'), {
+  onNew: (k) => openWizard(k),
+  onToRoom: (e) => {
+    if (!RM) commitRoom(() => ({ replace: newRoom('living') }));
+    commitRoom((R) => { const r = addItem(R, { lib: e.id, name: e.name, W: e.dims?.[0], H: e.dims?.[1], D: e.dims?.[2] }, roomUI.st.to || 'b'); roomSel = r.it.id; });
+    setTab('room');
+  },
+  onTexture: (e, target) => { commit((mm) => { mm.decor[target] = `#ffffff|lib:${e.id}`; }); setTab('asm'); },
+  onChanged: (list) => syncLibTextures(list),
+  swatch: (k, c) => texImg(k, c),
 });
 try { if (localStorage.getItem(THEMEKEY) === 'dark') setTheme(true); } catch (e) { /* нет хранилища */ }
 // «Реалистично» в меню «Вид»: выбор запоминается (на слабом компьютере можно выключить)
@@ -683,7 +718,7 @@ function finishPicker(target, cur = finCurrent(target)) {
       ${['R', 'G', 'B'].map((n, i) => `<label class="rgbl">${n}<input type="range" min="0" max="255" value="${rgb[i]}" data-kind="ch" data-i="${i}" aria-label="${n}"><input type="number" min="0" max="255" value="${rgb[i]}" data-kind="ch" data-i="${i}" aria-label="${n}, число"></label>`).join('')}
       <label class="rgbl">HEX<input type="text" value="${hex.toUpperCase()}" data-kind="hext" maxlength="7" spellcheck="false" aria-label="Код цвета"></label>
     </div>` : ''}
-    <div class="texs" role="group" aria-label="Текстура">${Object.entries(TEXTURES).map(([k, name]) => `<button class="texb ${(t || 'none') === k ? 'on' : ''}" data-kind="tex" data-t="${k}" title="${esc(name)}" aria-pressed="${(t || 'none') === k}"><img src="${texImg(k, hex)}" alt=""><span>${esc(name.replace(' (без текстуры)', ''))}</span></button>`).join('')}</div>
+    <div class="texs" role="group" aria-label="Текстура">${[...Object.entries(TEXTURES), ...Object.entries(LIB_TEX_NAMES)].map(([k, name]) => `<button class="texb ${(t || 'none') === k ? 'on' : ''}" data-kind="tex" data-t="${k}" title="${esc(name)}" aria-pressed="${(t || 'none') === k}"><img src="${texImg(k, hex)}" alt=""><span>${esc(name.replace(' (без текстуры)', ''))}</span></button>`).join('')}</div>
   </div>`;
 }
 function setFinish(target, value) {
@@ -698,7 +733,8 @@ function finishEvent(el, isChange) {
   const kind = el.dataset.kind;
   if (!isChange) {
     if (kind === 'base') setFinish(target, joinFinish(el.dataset.c, cur.t));
-    if (kind === 'tex') setFinish(target, joinFinish(cur.c, el.dataset.t));
+    // картинка из библиотеки — это уже готовый цвет: основу ставим белой, чтобы не затемнять фото
+    if (kind === 'tex') setFinish(target, joinFinish(/^lib:/.test(el.dataset.t) ? '#ffffff' : cur.c, el.dataset.t));
     if (kind === 'rgbtog') { rgbOpen.has(target) ? rgbOpen.delete(target) : rgbOpen.add(target); rerenderFinish(target); }
     return true;
   }
@@ -771,6 +807,8 @@ function setTab(t) {
   if (t === 'cost') cost.render();
   $('#design').hidden = t !== 'design';
   $('#free').hidden = t !== 'free';
+  $('#lib').hidden = t !== 'lib';
+  if (t === 'lib') lib.render();
   pview.setActive(t === 'parts');
   if (t === 'parts') renderParts();
   if (t === 'ws') ws.render();

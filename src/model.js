@@ -20,7 +20,11 @@ export const TEXTURES = {
   none: 'Гладкая (без текстуры)', wood: 'Дерево', oak: 'Дуб (крупная пора)', concrete: 'Бетон', marble: 'Мрамор',
   stone: 'Камень', linen: 'Текстиль (лён)', metal: 'Металл шлифованный', gloss: 'Глянец', matte: 'Супермат',
 };
-export const splitFinish = (v) => { const [c, t] = String(v || '').split('|'); return { c, t: TEXTURES[t] && t !== 'none' ? t : null }; };
+// Текстуры из библиотеки (картинки, которые пользователь положил во вкладку «Загрузки»): ключ «lib:<id>».
+// Имена заполняет программа при запуске; в проекте хранится только ключ.
+export const LIB_TEX_NAMES = {};
+export const texName = (t) => TEXTURES[t] || LIB_TEX_NAMES[t] || 'Текстура из библиотеки';
+export const splitFinish = (v) => { const [c, t] = String(v || '').split('|'); return { c, t: (TEXTURES[t] && t !== 'none') || /^lib:/.test(t || '') ? t : null }; };
 export const joinFinish = (c, t) => (t && t !== 'none' ? `${c}|${t}` : c);
 
 // Вид фасадов и ручек (вкладка «Мастерская»). По умолчанию — как раньше: гладкие, ручка не выбрана.

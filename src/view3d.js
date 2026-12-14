@@ -13,7 +13,7 @@ import { hardwarePlace } from './hardware.js';
 
 const S = 0.001; // мм → метры
 
-export function createView(host, { onPick, onHolo = () => {}, onMove = () => {}, roomDrag = null }) {
+export function createView(host, { onPick, onHolo = () => {}, onMove = () => {}, roomDrag = null, libModel = null }) {
   const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
   renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
   renderer.shadowMap.enabled = true;
@@ -129,8 +129,9 @@ export function createView(host, { onPick, onHolo = () => {}, onMove = () => {},
     // polygonOffset: грань чуть «отодвинута», чтобы линии рёбер не пропадали пунктиром
     const o = { color: p.color, map: ts?.map || null, roughness: surf.roughness, metalness: surf.metalness, transparent: ghost, opacity: ghost ? 0.18 : 1, depthWrite: !ghost, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 };
     if (ts && real) {
-      o.normalMap = ts.normalMap; o.normalScale = new THREE.Vector2(ts.bump, ts.bump);
-      o.roughnessMap = ts.roughnessMap; o.roughness = Math.min(1, surf.roughness / 0.7);
+      if (ts.normalMap) o.normalMap = ts.normalMap;
+      o.normalScale = new THREE.Vector2(ts.bump, ts.bump);
+      if (ts.roughnessMap) { o.roughnessMap = ts.roughnessMap; o.roughness = Math.min(1, surf.roughness / 0.7); }
     }
     // глянец (эмаль, акрил, лак): прозрачный слой лака с бликом поверх цвета
     if (real && surf.roughness < 0.3) return new THREE.MeshPhysicalMaterial({ ...o, roughness: Math.max(0.25, surf.roughness * 2), clearcoat: 1, clearcoatRoughness: surf.roughness * 0.6 });
@@ -564,7 +565,10 @@ export function createView(host, { onPick, onHolo = () => {}, onMove = () => {},
   const darkMat = new THREE.MeshStandardMaterial({ color: '#1b1c1f', roughness: 0.15, metalness: 0.3 });
   const steelMat = new THREE.MeshStandardMaterial({ color: '#c3c7cc', roughness: 0.25, metalness: 0.85 });
   // R — помещение, b — результат buildRoom; opt.walls — показывать стены
+  let roomGen = 0;
+  const libPhMat = new THREE.MeshStandardMaterial({ color: '#9fb4d0', transparent: true, opacity: 0.35, depthWrite: false });
   function updateRoom(R, b, opt = {}) {
+    roomGen++;
     lastDraw = () => updateRoom(R, b, opt);
     group.clear(); shell.clear();
     meshes = []; units = []; root = group; target = group; roomMode = true; holders.clear(); hwGroups = [];
@@ -614,7 +618,21 @@ export function createView(host, { onPick, onHolo = () => {}, onMove = () => {},
         target = inner;
         const A = it.a, tag = { id: `${it.id}:appl`, item: it.id, name: it.name, mat: 'appl', key: 'appl' };
         const col = opt.applColors?.[A] || '#dcdfe3';
-        if (A === 'bed160' || A === 'bed90') {
+        if (it.lib) {
+          // модель из библиотеки: пока грузится (или если файла нет на этом компьютере) — полупрозрачная коробка
+          const ph = addBox(tag, [0, 0, 0, it.W, it.H, it.D], libPhMat);
+          const gen = roomGen;
+          libModel?.(it.lib)?.then((r) => {
+            if (!r || gen !== roomGen) return;
+            const o = r.obj.clone(true);
+            // свои габариты в помещении можно менять — растягиваем модель под них
+            o.scale.set((r.obj.scale.x * it.W) / (r.dims[0] || 1) * S, (r.obj.scale.y * it.H) / (r.dims[1] || 1) * S, (r.obj.scale.z * it.D) / (r.dims[2] || 1) * S);
+            o.position.set(-it.W / 2 * S, 0, -it.D / 2 * S);
+            o.traverse((x) => { if (x.isMesh) { x.userData.part = tag; meshes.push(x); } });
+            inner.add(o);
+            ph.visible = false; meshes = meshes.filter((x) => x !== ph);
+          }).catch(() => {});
+        } else if (A === 'bed160' || A === 'bed90') {
           addBox(tag, [0, 0, 0, it.W, 350, it.D], applMat('#cbb79a'));
           addBox(tag, [40, 350, 40, it.W - 80, 200, it.D - 80], applMat('#f4f2ee'));
           addBox(tag, [0, 0, 0, it.W, it.H, 80], applMat('#cbb79a'));

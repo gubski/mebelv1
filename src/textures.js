@@ -120,8 +120,20 @@ const texOf = (canvas, srgb) => {
   return t;
 };
 const sets = new Map();
+// Картинки из библиотеки («Загрузки» → «Из сети»): ключ 'lib:<id>' → { img, tile [мм поперёк, мм вдоль], name }
+const libTex = new Map();
+export function registerLibTexture(key, o) { libTex.set(key, o); sets.delete(key); }
+export function forgetLibTexture(key) { libTex.delete(key); sets.delete(key); }
+function libSet(key) {
+  const o = libTex.get(key);
+  if (!o) return null;
+  const t = new THREE.Texture(o.img);
+  t.colorSpace = THREE.SRGBColorSpace; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 8; t.needsUpdate = true;
+  return { map: t, normalMap: null, roughnessMap: null, bump: 0, tile: o.tile || [600, 600] };
+}
 // Общий набор карт материала (один на всё изделие). UV деталей задаются в долях TILE — см. boxUV.
 export function texSet(kind) {
+  if (/^lib:/.test(kind || '')) { if (!sets.has(kind)) { const r = libSet(kind); if (!r) return null; sets.set(kind, r); } return sets.get(kind); }
   if (!PAINTERS[kind]) return null;
   if (!sets.has(kind)) {
     const c = canvasesFor(kind);
@@ -151,9 +163,10 @@ export function boxUV(geo, { size, org, grain, tile, shift = [0, 0], S = 0.001 }
 
 // Простая карта для одной детали (окно «Детали»): размер детали в мм (u, v), волокна вдоль длинной стороны.
 export function textureFor(kind, uMm = 600, vMm = 600) {
-  if (!PAINTERS[kind]) return null;
-  const tex = texOf(canvasesFor(kind).col, true);
-  const [tu, tv] = TILE[kind] || [600, 600];
+  const lib = /^lib:/.test(kind || '') ? texSet(kind) : null;
+  if (!PAINTERS[kind] && !lib) return null;
+  const tex = lib ? lib.map.clone() : texOf(canvasesFor(kind).col, true);
+  const [tu, tv] = lib ? lib.tile : TILE[kind] || [600, 600];
   tex.center.set(0.5, 0.5);
   const along = Math.max(uMm, vMm), across = Math.min(uMm, vMm);
   tex.repeat.set(across / tu, along / tv);
@@ -168,6 +181,11 @@ export function swatchUrl(kind, color = '#c8a27a') {
   const c = document.createElement('canvas'); c.width = c.height = 48;
   const g = c.getContext('2d');
   g.fillStyle = color; g.fillRect(0, 0, 48, 48);
+  if (libTex.has(kind)) { // картинка из библиотеки: кусок ~250 мм
+    const { img, tile = [600, 600] } = libTex.get(kind), sw = Math.min(img.width, (img.width * 250) / tile[0]), sh = Math.min(img.height, (img.height * 250) / tile[1]);
+    g.globalCompositeOperation = 'multiply'; g.drawImage(img, 0, 0, sw, sh, 0, 0, 48, 48);
+    return c.toDataURL();
+  }
   if (PAINTERS[kind]) {
     if (!swCache.has(kind)) {
       const f = PAINTERS[kind](mk(tnoise(kind.length * 977 + kind.charCodeAt(0) * 31))), [tu, tv] = TILE[kind] || [600, 600];

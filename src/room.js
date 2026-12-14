@@ -136,7 +136,10 @@ export const itemName = (it) => it.name || (it.m ? it.m.name : APPLIANCES[it.a]?
 export function itemFrom(R0, c) {
   const kit = R0.roomType === 'kitchen' && R0.worktop.on;
   const it = { id: newId('i'), name: c.name || null, wall: c.level === 'free' || (c.a && APPLIANCES[c.a].level === 'free') ? 'free' : 'b', u: 0, y: 0 };
-  if (c.a) {
+  if (c.lib) {
+    // 3D-модель из библиотеки («Загрузки»): в помещении хранится только ссылка и габариты
+    Object.assign(it, { lib: c.lib, W: Math.round(c.W) || 600, H: Math.round(c.H) || 600, D: Math.round(c.D) || 600, level: c.level === 'wall' ? 'wall' : 'floor', name: c.name || 'Модель', y: c.level === 'wall' ? 1400 : 0 });
+  } else if (c.a) {
     const A = APPLIANCES[c.a];
     Object.assign(it, { a: c.a, W: c.W || A.W, H: c.H || A.H, D: c.D || A.D, y: A.level === 'wall' ? A.y || 1400 : 0, level: A.level === 'free' ? 'floor' : A.level, name: c.name || A.name });
   } else {
