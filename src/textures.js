@@ -2,121 +2,145 @@
 // плюс карта рельефа (поры, волокна) и карта блеска — для реалистичного режима.
 // Все карты бесшовные: правый край продолжает левый, верх — низ, поэтому на большой детали нет «шва».
 // Карта — это кусок материала известного размера в мм (TILE), так что рисунок везде одного масштаба.
+// Текстуры рисуются программой (без картинок и интернета): светлая карта, которую умножает цвет детали,
+// плюс карта рельефа (поры, волокна) и карта блеска — для реалистичного режима. Формулы — в texgen.js.
+// Сначала сразу рисуется маленькая карта (чтобы вид не ждал), потом фоновый поток рисует большую
+// (2048 точек — видна каждая пора) и подменяет её. Большие карты запоминаются на компьютере
+// (IndexedDB), при следующем запуске берутся оттуда за доли секунды.
 import * as THREE from 'three';
+import { PAINTERS, TILE, BUMP, TEXVER, genMaps, painterOf, clamp } from './texgen.js';
+import WORKER_SRC from './texworker.js?worker';
 
-const SIZE = 1024;
-const cache = new Map();
-
-// Бесшовный шум: решётка повторяется через (px, py) клеток.
-function tnoise(seed) {
-  const g = new Float32Array(1024 * 1024);
-  let s = seed >>> 0;
-  for (let i = 0; i < g.length; i++) { s = (s * 1664525 + 1013904223) >>> 0; g[i] = s / 4294967296; }
-  const at = (x, y, px, py) => g[((((y % py) + py) % py) & 1023) * 1024 + ((((x % px) + px) % px) & 1023)];
-  return (x, y, px, py) => {
-    const xi = Math.floor(x), yi = Math.floor(y), xf = x - xi, yf = y - yi;
-    const u = xf * xf * (3 - 2 * xf), v = yf * yf * (3 - 2 * yf);
-    const a = at(xi, yi, px, py), b = at(xi + 1, yi, px, py), c = at(xi, yi + 1, px, py), d = at(xi + 1, yi + 1, px, py);
-    return a + (b - a) * u + (c - a) * v + (a - b - c + d) * u * v;
-  };
-}
-// Шум в точке (x, y) ∈ [0,1)² с целыми частотами fx, fy — повторяется на краях.
-const mk = (n) => (x, y, fx, fy) => n(x * fx, y * fy, fx, fy);
-const fbm = (q, x, y, fx, fy, oct = 4) => { let v = 0, a = 0.5, t = 0; for (let i = 0; i < oct; i++) { v += a * q(x, y, fx << i, fy << i); t += a; a /= 2; } return v / t; };
-const clamp = (v) => Math.max(0, Math.min(1, v));
-const smooth = (a, b, v) => { const t = clamp((v - a) / (b - a)); return t * t * (3 - 2 * t); };
-
-// Каждый рисовальщик: (x, y) → { c: светлота 0..1, h: высота 0..1 (поры ниже), r: шероховатость 0..1 }.
-// Волокна дерева идут вдоль y (по длине детали).
-const PAINTERS = {
-  wood: (q) => (x, y) => {
-    const warp = fbm(q, x, y, 2, 1, 4) * 1.4 + fbm(q, x, y, 8, 1, 2) * 0.35;
-    const w = x * 7 + warp;
-    const ring = Math.pow(Math.abs(Math.sin(w * Math.PI)), 6); // поздняя (тёмная) древесина
-    const fib = q(x, y, 240, 6);
-    const fine = fbm(q, x, y, 64, 3, 3);
-    const c = 0.9 - 0.16 * ring - 0.06 * fib + 0.05 * (fine - 0.5) + 0.04 * (fbm(q, x, y, 2, 1, 3) - 0.5);
-    return { c, h: 0.6 - 0.25 * ring - 0.2 * fib, r: 0.62 + 0.15 * ring };
-  },
-  oak: (q) => (x, y) => {
-    const warp = fbm(q, x, y, 2, 1, 4) * 1.8;
-    const w = x * 9 + warp;
-    const ring = Math.pow(Math.abs(Math.sin(w * Math.PI)), 3);
-    const pr = q(x, y, 420, 18), pore = smooth(0.74, 0.9, pr) * (0.5 + ring); // крупные поры вдоль волокон
-    const ray = smooth(0.86, 0.95, q(x, y, 30, 90)) * 0.5;                    // «серебринки»
-    const c = 0.88 - 0.14 * ring - 0.16 * pore + 0.05 * ray + 0.05 * (fbm(q, x, y, 48, 3, 3) - 0.5);
-    return { c, h: 0.65 - 0.5 * pore - 0.12 * ring, r: 0.68 + 0.25 * pore };
-  },
-  concrete: (q) => (x, y) => {
-    const v = fbm(q, x, y, 6, 6, 6), hole = smooth(0.9, 0.97, q(x, y, 90, 90));
-    return { c: 0.68 + 0.32 * v - 0.22 * hole, h: 0.55 + 0.25 * v - 0.5 * hole, r: 0.93 };
-  },
-  marble: (q) => (x, y) => {
-    const t = Math.sin((x * 3 + y * 2 + fbm(q, x, y, 4, 4, 6) * 4) * Math.PI * 2);
-    const vein = Math.pow(1 - Math.abs(t), 10), vein2 = Math.pow(1 - Math.abs(Math.sin((x * 6 - y * 4 + fbm(q, x, y, 8, 8, 4) * 3) * Math.PI * 2)), 24);
-    return { c: 0.97 - 0.28 * vein - 0.12 * vein2 - 0.04 * fbm(q, x, y, 16, 16, 3), h: 0.5, r: 0.2 + 0.1 * vein };
-  },
-  stone: (q) => (x, y) => {
-    const v = fbm(q, x, y, 10, 10, 5), a = smooth(0.82, 0.9, q(x, y, 120, 120)), b = smooth(0.86, 0.94, q(x + 0.37, y, 110, 110));
-    return { c: 0.66 + 0.2 * v + 0.16 * a - 0.18 * b, h: 0.5 + 0.2 * v, r: 0.8 - 0.3 * a };
-  },
-  linen: (q) => (x, y) => {
-    const wx = Math.sin(x * Math.PI * 2 * 220), wy = Math.sin(y * Math.PI * 2 * 220);
-    const slub = fbm(q, x, y, 40, 4, 3);
-    return { c: 0.82 + 0.06 * wx + 0.06 * wy + 0.08 * (slub - 0.5), h: 0.5 + 0.2 * wx * wy, r: 0.95 };
-  },
-  metal: (q) => (x, y) => {
-    const s = q(x, y, 4, 700), s2 = q(x, y, 13, 1000);
-    return { c: 0.82 + 0.12 * s + 0.05 * s2, h: 0.5 + 0.15 * s, r: 0.28 + 0.15 * s };
-  },
-};
-// Размер куска материала на карте, мм: [поперёк волокон, вдоль волокон].
-export const TILE = {
-  wood: [600, 2400], oak: [700, 2400], concrete: [1200, 1200], marble: [1600, 1600],
-  stone: [900, 900], linen: [300, 300], metal: [600, 2400],
-};
+export { TILE };
 // Как блестит поверхность.
 export const SURFACE = {
   none: { roughness: 0.75, metalness: 0 }, wood: { roughness: 0.7, metalness: 0 }, oak: { roughness: 0.75, metalness: 0 },
+  walnut: { roughness: 0.68, metalness: 0 }, wenge: { roughness: 0.7, metalness: 0 }, board: { roughness: 0.75, metalness: 0 },
   concrete: { roughness: 0.95, metalness: 0 }, marble: { roughness: 0.25, metalness: 0 }, stone: { roughness: 0.85, metalness: 0 },
   linen: { roughness: 0.95, metalness: 0 }, metal: { roughness: 0.35, metalness: 0.75 }, gloss: { roughness: 0.12, metalness: 0 }, matte: { roughness: 1, metalness: 0 },
+  parquet: { roughness: 0.7, metalness: 0 }, plaster: { roughness: 0.95, metalness: 0 },
 };
-// сила рельефа по материалу
-const BUMP = { wood: 0.35, oak: 0.9, concrete: 0.8, marble: 0.05, stone: 0.5, linen: 0.6, metal: 0.25 };
+const LO = 256;
+const small = typeof matchMedia === 'function' && matchMedia('(max-width: 720px)').matches;
+const HI = small ? 1024 : 2048;
+const HIR = HI / 2;
 
-// Три холста одного рисунка: цвет, рельеф (карта нормалей), шероховатость.
-function canvasesFor(kind) {
-  if (cache.has(kind)) return cache.get(kind);
-  const N = SIZE, f = PAINTERS[kind](mk(tnoise(kind.length * 977 + kind.charCodeAt(0) * 31)));
-  const C = new Float32Array(N * N), H = new Float32Array(N * N), Rg = new Float32Array(N * N);
-  for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
-    const o = f(x / N, y / N), i = y * N + x;
-    C[i] = clamp(o.c); H[i] = clamp(o.h); Rg[i] = clamp(o.r);
+const canvasOf = (data, N) => {
+  const c = document.createElement('canvas'); c.width = c.height = N;
+  c.getContext('2d').putImageData(new ImageData(data, N, N), 0, 0);
+  return c;
+};
+const canvasesOf = (r) => ({ col: canvasOf(r.col, r.N), nor: canvasOf(r.nor, r.N), rou: canvasOf(r.rou, r.Nr) });
+
+// ---------- фоновые потоки ----------
+let pool = null, broken = false, seq = 0;
+const waiting = new Map();
+function workers() {
+  if (pool || broken) return pool;
+  try {
+    const url = URL.createObjectURL(new Blob([WORKER_SRC], { type: 'text/javascript' }));
+    const n = Math.max(1, Math.min(2, (navigator.hardwareConcurrency || 2) - 1));
+    pool = Array.from({ length: n }, () => {
+      const w = new Worker(url);
+      w.busy = 0;
+      w.onmessage = (e) => { const cb = waiting.get(e.data.id); waiting.delete(e.data.id); w.busy--; cb?.(e.data); };
+      w.onerror = () => { broken = true; for (const [id, cb] of waiting) { waiting.delete(id); cb({ error: 'worker' }); } };
+      return w;
+    });
+  } catch { broken = true; pool = null; }
+  return pool;
+}
+function genInWorker(kind, N, Nr) {
+  return new Promise((res, rej) => {
+    const ws = workers();
+    if (!ws) return rej(new Error('no worker'));
+    const w = ws.reduce((a, b) => (b.busy < a.busy ? b : a));
+    const id = ++seq;
+    waiting.set(id, (d) => (d.error ? rej(new Error(d.error)) : res(d)));
+    w.busy++;
+    w.postMessage({ id, kind, N, Nr });
+  });
+}
+// без фоновых потоков — рисуем здесь же, но в паузах и поменьше
+const idle = () => new Promise((r) => (typeof requestIdleCallback === 'function' ? requestIdleCallback(() => r(), { timeout: 2000 }) : setTimeout(r, 50)));
+
+// ---------- память на компьютере ----------
+const DB = 'mebel3d-tex', ST = 'maps';
+let dbp = null;
+function db() {
+  if (dbp) return dbp;
+  dbp = new Promise((res) => {
+    try {
+      const rq = indexedDB.open(DB, 1);
+      rq.onupgradeneeded = () => rq.result.createObjectStore(ST);
+      rq.onsuccess = () => res(rq.result);
+      rq.onerror = () => res(null);
+    } catch { res(null); }
+  });
+  return dbp;
+}
+const keyOf = (kind) => `${kind}@${TEXVER}@${HI}`;
+async function cacheGet(kind) {
+  const d = await db();
+  if (!d) return null;
+  return new Promise((res) => {
+    try { const rq = d.transaction(ST).objectStore(ST).get(keyOf(kind)); rq.onsuccess = () => res(rq.result || null); rq.onerror = () => res(null); } catch { res(null); }
+  });
+}
+async function cachePut(kind, v) {
+  const d = await db();
+  if (!d) return;
+  try {
+    const tx = d.transaction(ST, 'readwrite'), os = tx.objectStore(ST);
+    os.put(v, keyOf(kind));
+    // карты от прежних формул или другого размера больше не нужны
+    const rk = os.getAllKeys();
+    rk.onsuccess = () => { for (const k of rk.result) if (String(k).startsWith(`${kind}@`) && k !== keyOf(kind)) os.delete(k); };
+  } catch { /* нет места — не страшно, нарисуем в следующий раз */ }
+}
+const toBlob = (c, q) => new Promise((r) => c.toBlob((b) => r(b), 'image/webp', q));
+async function fromBlob(b, N) {
+  const bm = await createImageBitmap(b, { colorSpaceConversion: 'none', premultiplyAlpha: 'none' });
+  if (bm.width !== N) { bm.close?.(); throw new Error('size'); }
+  const c = document.createElement('canvas'); c.width = c.height = N;
+  c.getContext('2d').drawImage(bm, 0, 0); bm.close?.();
+  return c;
+}
+
+// ---------- большие карты ----------
+const hi = new Map(); // вид → Promise<{col, nor, rou}> (холсты)
+const listeners = new Set();
+export const onTexturesSharper = (fn) => (listeners.add(fn), () => listeners.delete(fn));
+async function makeHi(kind) {
+  const got = await cacheGet(kind);
+  if (got?.col && got.nor && got.rou) {
+    try { return { col: await fromBlob(got.col, HI), nor: await fromBlob(got.nor, HI), rou: await fromBlob(got.rou, HIR) }; } catch { /* испорчено — рисуем заново */ }
   }
-  const mkc = () => { const c = document.createElement('canvas'); c.width = c.height = N; return c; };
-  const col = mkc(), nor = mkc(), rou = mkc();
-  const ic = col.getContext('2d').createImageData(N, N), inr = nor.getContext('2d').createImageData(N, N), ir = rou.getContext('2d').createImageData(N, N);
-  const k = (BUMP[kind] || 0.3) * 6;
-  for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
-    const i = y * N + x, j = i * 4;
-    const hx = H[y * N + ((x + 1) % N)] - H[y * N + ((x + N - 1) % N)];
-    const hy = H[((y + 1) % N) * N + x] - H[((y + N - 1) % N) * N + x];
-    let nx = -hx * k, ny = hy * k, nz = 1; const l = Math.hypot(nx, ny, nz); nx /= l; ny /= l; nz /= l;
-    ic.data[j] = ic.data[j + 1] = ic.data[j + 2] = C[i] * 255; ic.data[j + 3] = 255;
-    inr.data[j] = (nx * 0.5 + 0.5) * 255; inr.data[j + 1] = (ny * 0.5 + 0.5) * 255; inr.data[j + 2] = (nz * 0.5 + 0.5) * 255; inr.data[j + 3] = 255;
-    ir.data[j] = ir.data[j + 1] = ir.data[j + 2] = Rg[i] * 255; ir.data[j + 3] = 255;
+  let r;
+  try { r = await genInWorker(kind, HI, HIR); } catch { await idle(); r = genMaps(kind, 1024, 512); }
+  const cv = canvasesOf(r);
+  if (r.N === HI) {
+    Promise.all([toBlob(cv.col, 0.92), toBlob(cv.nor, 0.95), toBlob(cv.rou, 0.9)])
+      .then(([col, nor, rou]) => col && nor && rou && col.type === 'image/webp' && cachePut(kind, { col, nor, rou })).catch(() => {});
   }
-  col.getContext('2d').putImageData(ic, 0, 0); nor.getContext('2d').putImageData(inr, 0, 0); rou.getContext('2d').putImageData(ir, 0, 0);
-  const r = { col, nor, rou };
-  cache.set(kind, r);
-  return r;
+  return cv;
+}
+function sharpen(kind, set) {
+  if (!hi.has(kind)) hi.set(kind, makeHi(kind).catch(() => null));
+  hi.get(kind).then((cv) => {
+    if (!cv || set.level >= cv.col.width) return;
+    set.level = cv.col.width;
+    // у карты другой размер: старую память видеокарты освобождаем, иначе новая не поместится (ошибка WebGL)
+    for (const [t, c] of [[set.map, cv.col], [set.normalMap, cv.nor], [set.roughnessMap, cv.rou]]) { t.dispose(); t.image = c; t.needsUpdate = true; }
+    for (const fn of listeners) fn(kind);
+  });
 }
 
 const texOf = (canvas, srgb) => {
   const t = new THREE.CanvasTexture(canvas);
   if (srgb) t.colorSpace = THREE.SRGBColorSpace;
   t.wrapS = t.wrapT = THREE.RepeatWrapping;
-  t.anisotropy = 8;
+  t.anisotropy = 16; // чётко и под острым углом (видеокарта сама ограничит своим максимумом)
   return t;
 };
 const sets = new Map();
@@ -128,7 +152,7 @@ function libSet(key) {
   const o = libTex.get(key);
   if (!o) return null;
   const t = new THREE.Texture(o.img);
-  t.colorSpace = THREE.SRGBColorSpace; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 8; t.needsUpdate = true;
+  t.colorSpace = THREE.SRGBColorSpace; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 16; t.needsUpdate = true;
   return { map: t, normalMap: null, roughnessMap: null, bump: 0, tile: o.tile || [600, 600] };
 }
 // Общий набор карт материала (один на всё изделие). UV деталей задаются в долях TILE — см. boxUV.
@@ -136,8 +160,10 @@ export function texSet(kind) {
   if (/^lib:/.test(kind || '')) { if (!sets.has(kind)) { const r = libSet(kind); if (!r) return null; sets.set(kind, r); } return sets.get(kind); }
   if (!PAINTERS[kind]) return null;
   if (!sets.has(kind)) {
-    const c = canvasesFor(kind);
-    sets.set(kind, { map: texOf(c.col, true), normalMap: texOf(c.nor, false), roughnessMap: texOf(c.rou, false), bump: BUMP[kind] || 0.3, tile: TILE[kind] || [600, 600] });
+    const c = canvasesOf(genMaps(kind, LO, LO));
+    const set = { map: texOf(c.col, true), normalMap: texOf(c.nor, false), roughnessMap: texOf(c.rou, false), bump: BUMP[kind] || 0.3, tile: TILE[kind] || [600, 600], level: LO };
+    sets.set(kind, set);
+    sharpen(kind, set);
   }
   return sets.get(kind);
 }
@@ -165,7 +191,7 @@ export function boxUV(geo, { size, org, grain, tile, shift = [0, 0], S = 0.001 }
 export function textureFor(kind, uMm = 600, vMm = 600) {
   const lib = /^lib:/.test(kind || '') ? texSet(kind) : null;
   if (!PAINTERS[kind] && !lib) return null;
-  const tex = lib ? lib.map.clone() : texOf(canvasesFor(kind).col, true);
+  const tex = (lib || texSet(kind)).map.clone();
   const [tu, tv] = lib ? lib.tile : TILE[kind] || [600, 600];
   tex.center.set(0.5, 0.5);
   const along = Math.max(uMm, vMm), across = Math.min(uMm, vMm);
@@ -188,7 +214,7 @@ export function swatchUrl(kind, color = '#c8a27a') {
   }
   if (PAINTERS[kind]) {
     if (!swCache.has(kind)) {
-      const f = PAINTERS[kind](mk(tnoise(kind.length * 977 + kind.charCodeAt(0) * 31))), [tu, tv] = TILE[kind] || [600, 600];
+      const f = painterOf(kind), [tu, tv] = TILE[kind] || [600, 600];
       const s = document.createElement('canvas'); s.width = s.height = 48;
       const im = s.getContext('2d').createImageData(48, 48);
       for (let y = 0; y < 48; y++) for (let x = 0; x < 48; x++) {

@@ -1,6 +1,7 @@
 // Собирает приложение в один файл dist/mebel.html, который открывается двойным щелчком, без сервера и интернета.
 import { build } from 'esbuild';
 import { readFileSync, writeFileSync, mkdirSync } from 'node:fs';
+import { resolve } from 'node:path';
 
 // Рабочий поток pdf.js встраивается в файл как текст и запускается из Blob — интернет не нужен.
 const workerAsText = {
@@ -8,9 +9,22 @@ const workerAsText = {
   setup(b) { b.onLoad({ filter: /pdf\.worker\.min\.js$/ }, (a) => ({ contents: readFileSync(a.path, 'utf8'), loader: 'text' })); },
 };
 
+// Свой фоновый поток (например, рисование текстур): import SRC from './x.js?worker' — файл собирается
+// отдельно и встраивается как текст, запускается из Blob.
+const workerBundle = {
+  name: 'worker-bundle',
+  setup(b) {
+    b.onResolve({ filter: /\?worker$/ }, (a) => ({ path: resolve(a.resolveDir, a.path.replace(/\?worker$/, '')), namespace: 'worker-src' }));
+    b.onLoad({ filter: /.*/, namespace: 'worker-src' }, async (a) => {
+      const r = await build({ entryPoints: [a.path], bundle: true, minify: true, format: 'iife', write: false, legalComments: 'none' });
+      return { contents: r.outputFiles[0].text, loader: 'text' };
+    });
+  },
+};
+
 const res = await build({
   entryPoints: ['src/main.js'], bundle: true, minify: true, format: 'iife',
-  write: false, outdir: 'dist', loader: { '.css': 'css' }, legalComments: 'none', plugins: [workerAsText],
+  write: false, outdir: 'dist', loader: { '.css': 'css' }, legalComments: 'none', plugins: [workerAsText, workerBundle],
 });
 const js = res.outputFiles.find((f) => f.path.endsWith('.js')).text;
 const css = res.outputFiles.find((f) => f.path.endsWith('.css')).text;

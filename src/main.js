@@ -1,4 +1,4 @@
-import { exampleWardrobe, newProduct, migrate, compartment, newId, presetSection, TEXTURES, splitFinish, joinFinish, LIB_TEX_NAMES, DOOR_SYSTEMS, DOOR_MECH, HANDLE_DIRS, DECORS, FILLS, FRONTS, BASES, TOPS, PRODUCTS, SECTION_PRESETS, DEFAULT_RULES, DEFAULT_TABLE, DEFAULT_FREE, productOptions, normalizeFree, fromBasis } from './model.js';
+import { exampleWardrobe, newProduct, migrate, compartment, newId, presetSection, TEXTURES, splitFinish, joinFinish, effTex, LIB_TEX_NAMES, DOOR_SYSTEMS, DOOR_MECH, HANDLE_DIRS, DECORS, FILLS, FRONTS, BASES, TOPS, PRODUCTS, SECTION_PRESETS, DEFAULT_RULES, DEFAULT_TABLE, DEFAULT_FREE, productOptions, normalizeFree, fromBasis } from './model.js';
 import { solve, setSectionWidth, setCompHeight } from './layout.js';
 import { build, cutList, sameParts, decorInfo, slideCount } from './rules.js';
 import { createView } from './view3d.js';
@@ -709,7 +709,7 @@ const texImg = (t, color) => { const k = `${t}|${color}`; if (!swCache.has(k)) s
 const hexOf = (c) => DECORS[c]?.color || (/^#[0-9a-f]{6}$/i.test(c) ? c : '#cccccc');
 const finCurrent = (target) => (target === 'body' || target === 'front' ? m.decor[target] || 'white' : paint.color);
 function finishPicker(target, cur = finCurrent(target)) {
-  const { c, t } = splitFinish(cur), hex = hexOf(c);
+  const { c } = splitFinish(cur), t = effTex(cur), hex = hexOf(c);
   const rgb = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
   return `<div class="fin" data-fin="${target}">
     <div class="pal">${Object.entries(DECORS).map(([k, d]) => `<button class="swb ${c === k ? 'on' : ''}" data-kind="base" data-c="${k}" title="${esc(d.name)}" aria-label="${esc(d.name)}" aria-pressed="${c === k}" style="background:${d.color}"></button>`).join('')}

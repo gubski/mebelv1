@@ -125,7 +125,9 @@ export function createView(host, { onPick, onHolo = () => {}, onMove = () => {},
   const matFor = (p) => {
     const isFront = p.mat === 'front';
     const ghost = isFront && fronts === 'ghost';
-    const surf = SURFACE[p.texture] || SURFACE.none, ts = p.texture ? texSet(p.texture) : null;
+    // без выбранной текстуры в реалистичном виде — едва заметная структура плиты (ЛДСП не бывает «заливкой»)
+    const tk = p.texture || (real && p.decor && !p.hw ? 'board' : null);
+    const surf = SURFACE[p.texture] || SURFACE.none, ts = tk ? texSet(tk) : null;
     // polygonOffset: грань чуть «отодвинута», чтобы линии рёбер не пропадали пунктиром
     const o = { color: p.color, map: ts?.map || null, roughness: surf.roughness, metalness: surf.metalness, transparent: ghost, opacity: ghost ? 0.18 : 1, depthWrite: !ghost, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 };
     if (ts && real) {
@@ -134,8 +136,11 @@ export function createView(host, { onPick, onHolo = () => {}, onMove = () => {},
       if (ts.roughnessMap) { o.roughnessMap = ts.roughnessMap; o.roughness = Math.min(1, surf.roughness / 0.7); }
     }
     // глянец (эмаль, акрил, лак): прозрачный слой лака с бликом поверх цвета
-    if (real && surf.roughness < 0.3) return new THREE.MeshPhysicalMaterial({ ...o, roughness: Math.max(0.25, surf.roughness * 2), clearcoat: 1, clearcoatRoughness: surf.roughness * 0.6 });
-    return new THREE.MeshStandardMaterial(o);
+    const mt = real && surf.roughness < 0.3
+      ? new THREE.MeshPhysicalMaterial({ ...o, roughness: Math.max(0.25, surf.roughness * 2), clearcoat: 1, clearcoatRoughness: surf.roughness * 0.6 })
+      : new THREE.MeshStandardMaterial(o);
+    mt.userData.tk = ts ? tk : null; // по какой текстуре делать развёртку (addBox)
+    return mt;
   };
   // сдвиг рисунка детали в мм — по ключу, постоянный: соседние детали не копируют друг друга
   const hashShift = (k, t) => { let h = 2166136261; for (const ch of String(k)) h = Math.imul(h ^ ch.charCodeAt(0), 16777619) >>> 0; return [(h % 997) / 997 * t[0], ((h >>> 10) % 991) / 991 * t[1]]; };
@@ -197,8 +202,8 @@ export function createView(host, { onPick, onHolo = () => {}, onMove = () => {},
     const geo = real && rr > 0.2 ? new RoundedBoxGeometry(w * S, h * S, d * S, 2, rr * S) : box;
     // текстура в настоящем масштабе: волокна вдоль длинной стороны детали; фасады — общий рисунок
     // на всё изделие (соседние фасады продолжают друг друга), остальные — свой кусок листа
-    if (mat.map && p.texture) {
-      const ts = texSet(p.texture), dims = [w, h, d], thin = dims.indexOf(Math.min(...dims));
+    if (mat.map && mat.userData.tk) {
+      const ts = texSet(mat.userData.tk), dims = [w, h, d], thin = dims.indexOf(Math.min(...dims));
       const grain = p.grain ?? [0, 1, 2].filter((k) => k !== thin).sort((a, b) => dims[b] - dims[a] || (a === 1 ? -1 : 1))[0];
       const front = p.mat === 'front' || p.mat === 'top';
       boxUV(geo, { size: dims, org: front ? [x, y, z] : [0, 0, 0], grain, tile: ts.tile, shift: front ? [0, 0] : hashShift(p.id || p.key, ts.tile), S });
@@ -518,11 +523,26 @@ export function createView(host, { onPick, onHolo = () => {}, onMove = () => {},
   const shell = new THREE.Group();
   scene.add(shell);
   const wallMat = new THREE.MeshStandardMaterial({ color: '#f3f1ec', roughness: 0.95 });
-  const floorMat = new THREE.MeshStandardMaterial({ color: '#d9c7ab', roughness: 0.85 });
+  const floorMat = new THREE.MeshStandardMaterial({ color: '#e6d3b3', roughness: 0.8 });
   const winMat = new THREE.MeshPhysicalMaterial({ color: '#cfe7f5', roughness: 0.05, transparent: true, opacity: 0.35 });
   const frameMat = new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 0.5 });
   function shellOn(on) { shell.visible = on; floor.visible = !on || !holo.on; if (shellShown !== on) { shellShown = on; applyQuality(); } }
-  const box = (w, h, d, mat) => { const g = new THREE.Mesh(new THREE.BoxGeometry(w * S, h * S, d * S), mat); g.castShadow = false; g.receiveShadow = true; return g; };
+  // uv: { kind, org [мм], grain } — текстура в настоящем масштабе (пол, стены)
+  const box = (w, h, d, mat, uv) => {
+    const geo = new THREE.BoxGeometry(w * S, h * S, d * S);
+    if (uv) { const ts = texSet(uv.kind); if (ts) boxUV(geo, { size: [w, h, d], org: uv.org || [0, 0, 0], grain: uv.grain, tile: ts.tile, S }); }
+    const g = new THREE.Mesh(geo, mat); g.castShadow = false; g.receiveShadow = true; return g;
+  };
+  // пол — паркетная доска (в ванной — камень), стены — окрашенная штукатурка
+  function shellMaps(R) {
+    const fk = R.roomType === 'bath' ? 'stone' : 'parquet';
+    for (const [mt, k] of [[floorMat, fk], [wallMat, 'plaster']]) {
+      const ts = texSet(k);
+      mt.map = ts.map; mt.normalMap = real ? ts.normalMap : null; mt.normalScale.set(ts.bump, ts.bump);
+      mt.roughnessMap = real ? ts.roughnessMap : null; mt.needsUpdate = true;
+    }
+    return fk;
+  }
   let roomDims = null;
   const holders = new Map(); // id элемента → { holder, c: центр в плане, R }
   // стены стоят на WG мм за границей комнаты: иначе грань стены и задняя/боковая стенка шкафа
@@ -558,7 +578,7 @@ export function createView(host, { onPick, onHolo = () => {}, onMove = () => {},
         place(box(40, gh, 60, frameMat), [gu + gw / 2 - 20, gy, 40, gh], 60, T / 2 + 30);
         continue;
       }
-      place(box(pc[2], pc[3], T, wallMat), pc, T);
+      place(box(pc[2], pc[3], T, wallMat, { kind: 'plaster', org: [pc[0], pc[1], 0], grain: 1 }), pc, T);
     }
   }
   const applMat = (c) => new THREE.MeshStandardMaterial({ color: c, roughness: 0.35, metalness: 0.15 });
@@ -576,11 +596,12 @@ export function createView(host, { onPick, onHolo = () => {}, onMove = () => {},
     const roomM = { W: RW, H: RH, D: RD };
     shellOn(true);
     // пол и стены
-    const fl = box(RW + 160, 20, RD + 160, floorMat); fl.position.set(0, -11 * S, 0); fl.receiveShadow = true; shell.add(fl);
+    const fk = shellMaps(R);
+    const fl = box(RW + 160, 20, RD + 160, floorMat, { kind: fk, grain: 2 }); fl.position.set(0, -11 * S, 0); fl.receiveShadow = true; shell.add(fl);
     if (opt.walls !== false) {
       for (const w of ['b', 'l', 'r']) drawWall(R, w, w === 'b' ? RW : RD, R.openings, RH, 80);
       // углы — чтобы сверху не было щели между стенами
-      for (const sx of [-1, 1]) { const c = box(80 + WG, RH, 80 + WG, wallMat); c.position.set(sx * (RW / 2 + 40 + WG / 2) * S, RH / 2 * S, (-RD / 2 - 40 - WG / 2) * S); shell.add(c); }
+      for (const sx of [-1, 1]) { const c = box(80 + WG, RH, 80 + WG, wallMat, { kind: 'plaster', grain: 1 }); c.position.set(sx * (RW / 2 + 40 + WG / 2) * S, RH / 2 * S, (-RD / 2 - 40 - WG / 2) * S); shell.add(c); }
     }
     // тени на всю комнату
     const k = Math.max(RW, RD) * S * 0.75 + 0.5;
@@ -608,7 +629,9 @@ export function createView(host, { onPick, onHolo = () => {}, onMove = () => {},
         if (it.oven) {
           const P0 = e.m.rules.base === 'legs' ? e.m.rules.legH : e.m.rules.base === 'plinth' ? e.m.rules.plinth : 0;
           const c0 = e.m.sections[0]?.comps[0]?.h || 150, y0 = P0 + 2 * e.m.rules.t + c0 + 4;
-          addBox(tag, [(e.m.W - 595) / 2, y0, e.m.D - 550, 595, Math.min(595, e.m.H - y0 - e.m.rules.t - 2), 550], darkMat, false);
+          // между боковинами (с зазором 1 мм) и на 1 мм впереди их кромок: совпадающие грани мерцали бы
+          const t = e.m.rules.t, ow = Math.min(595, e.m.W - 2 * t - 2);
+          addBox(tag, [(e.m.W - ow) / 2, y0, e.m.D - 549, ow, Math.min(595, e.m.H - y0 - t - 2), 550], darkMat, false);
         }
         root = group; pre = ''; curItem = null; target = group;
       } else {
@@ -633,14 +656,16 @@ export function createView(host, { onPick, onHolo = () => {}, onMove = () => {},
             ph.visible = false; meshes = meshes.filter((x) => x !== ph);
           }).catch(() => {});
         } else if (A === 'bed160' || A === 'bed90') {
-          addBox(tag, [0, 0, 0, it.W, 350, it.D], applMat('#cbb79a'));
-          addBox(tag, [40, 350, 40, it.W - 80, 200, it.D - 80], applMat('#f4f2ee'));
+          // куски не заходят друг в друга: общие грани в одной плоскости мерцают
+          addBox(tag, [0, 0, 80, it.W, 350, it.D - 80], applMat('#cbb79a'));
+          addBox(tag, [40, 350, 120, it.W - 80, 200, it.D - 160], applMat('#f4f2ee'));
           addBox(tag, [0, 0, 0, it.W, it.H, 80], applMat('#cbb79a'));
         } else if (A === 'sofa' || A === 'armchair') {
-          addBox(tag, [0, 0, 0, it.W, 420, it.D], applMat(col));
+          const arm = Math.min(180, it.W / 4);
           addBox(tag, [0, 0, 0, it.W, it.H, 220], applMat(col));
-          addBox(tag, [0, 0, 0, 180, 620, it.D], applMat(col));
-          addBox(tag, [it.W - 180, 0, 0, 180, 620, it.D], applMat(col));
+          addBox(tag, [arm, 0, 220, it.W - 2 * arm, 420, it.D - 220], applMat(col));
+          addBox(tag, [0, 0, 220, arm, 620, it.D - 220], applMat(col));
+          addBox(tag, [it.W - arm, 0, 220, arm, 620, it.D - 220], applMat(col));
         } else if (A === 'bath') {
           addBox(tag, [0, 0, 0, it.W, it.H, it.D], applMat('#fbfbfb'));
           addBox(tag, [80, it.H - 400, 80, it.W - 160, 401, it.D - 160], applMat('#e6eef2'), false);

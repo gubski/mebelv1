@@ -50,7 +50,7 @@ test('присадка: конфирматы, петли и направляющ
 test('текстура: «цвет|текстура» разбирается и разделяет детали в раскрое', () => {
   assert.equal(decorInfo('#a0522d|wood').texture, 'wood');
   assert.equal(decorInfo('sonoma|marble').color, '#d8bf96');
-  assert.equal(decorInfo('sonoma').texture, undefined);
+  assert.equal(decorInfo('sonoma').texture, 'oak'); // у древесного декора своя текстура по умолчанию
   const m = exampleWardrobe(); m.paint['s0-door1-0'] = 'white|wood';
   const g = nestGroups(built(m).parts, m.rules);
   assert.ok(g.some((x) => x.decor === 'white|wood'));

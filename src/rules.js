@@ -2,7 +2,7 @@
 // Оси: x — слева направо, y — снизу вверх, z — от задней стенки (0) к фасаду (D).
 // У каждой детали есть постоянный ключ (key): по нему хранится покраска, он не меняется при правках размеров.
 
-import { DECORS, TEXTURES, HANDLES, ACCESSORIES, INNER_SLOT, DOOR_MECH, PRODUCTS, splitFinish, texName } from './model.js';
+import { DECORS, TEXTURES, HANDLES, ACCESSORIES, INNER_SLOT, DOOR_MECH, PRODUCTS, splitFinish, effTex, texName } from './model.js';
 import { baseH, topH } from './layout.js';
 
 const RUNNERS = [250, 300, 350, 400, 450, 500, 550, 600];
@@ -22,11 +22,13 @@ export function hingesFor(h) {
 
 export function decorInfo(v) {
   if (!v) return null;
-  const { c: d, t } = splitFinish(v);
+  const { c: d } = splitFinish(v), t = effTex(v), def = DECORS[d]?.tex || null;
   let base = null;
   if (DECORS[d]) base = { key: d, name: DECORS[d].name, color: DECORS[d].color };
   else if (/^#[0-9a-f]{6}$/i.test(d)) base = { key: d, name: `Цвет ${d.toUpperCase()}`, color: d };
   if (!base) return null;
+  if (t && t === def) return { ...base, texture: t }; // своя текстура декора — название не меняется
+  if (!t && def) return { ...base, key: `${base.key}|none`, name: `${base.name}, гладкий` };
   return t ? { key: `${base.key}|${t}`, name: `${base.name}, ${texName(t).toLowerCase()}`, color: base.color, texture: t } : base;
 }
 

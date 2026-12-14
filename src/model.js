@@ -4,10 +4,10 @@
 
 export const DECORS = {
   white: { name: 'Белый', color: '#f2f1ed' },
-  sonoma: { name: 'Дуб сонома', color: '#d8bf96' },
-  craft: { name: 'Дуб крафт', color: '#c49a62' },
-  walnut: { name: 'Орех', color: '#7a5537' },
-  wenge: { name: 'Венге', color: '#4a3528' },
+  sonoma: { name: 'Дуб сонома', color: '#d8bf96', tex: 'oak' },
+  craft: { name: 'Дуб крафт', color: '#c49a62', tex: 'oak' },
+  walnut: { name: 'Орех', color: '#7a5537', tex: 'walnut' },
+  wenge: { name: 'Венге', color: '#4a3528', tex: 'wenge' },
   beige: { name: 'Кашемир', color: '#d9cfc1' },
   grey: { name: 'Серый графит', color: '#6b6e73' },
   black: { name: 'Чёрный', color: '#2a2b2e' },
@@ -17,7 +17,7 @@ export const DECORS = {
 
 // Текстуры поверх любого цвета. Хранятся в покраске как «цвет|текстура», например «#a0522d|wood» или «sonoma|wood».
 export const TEXTURES = {
-  none: 'Гладкая (без текстуры)', wood: 'Дерево', oak: 'Дуб (крупная пора)', concrete: 'Бетон', marble: 'Мрамор',
+  none: 'Гладкая (без текстуры)', wood: 'Дерево', oak: 'Дуб (крупная пора)', walnut: 'Орех (волокно)', wenge: 'Венге (полосы)', concrete: 'Бетон', marble: 'Мрамор',
   stone: 'Камень', linen: 'Текстиль (лён)', metal: 'Металл шлифованный', gloss: 'Глянец', matte: 'Супермат',
 };
 // Текстуры из библиотеки (картинки, которые пользователь положил во вкладку «Загрузки»): ключ «lib:<id>».
@@ -25,7 +25,10 @@ export const TEXTURES = {
 export const LIB_TEX_NAMES = {};
 export const texName = (t) => TEXTURES[t] || LIB_TEX_NAMES[t] || 'Текстура из библиотеки';
 export const splitFinish = (v) => { const [c, t] = String(v || '').split('|'); return { c, t: (TEXTURES[t] && t !== 'none') || /^lib:/.test(t || '') ? t : null }; };
-export const joinFinish = (c, t) => (t && t !== 'none' ? `${c}|${t}` : c);
+// У древесных декоров (DECORS.tex) своя текстура по умолчанию; «c|none» — явно гладкий.
+export const joinFinish = (c, t) => (t && (t !== 'none' || DECORS[c]?.tex) ? `${c}|${t}` : c);
+// Текстура, которая на самом деле видна: выбранная, иначе текстура декора по умолчанию.
+export const effTex = (v) => { const [c, t] = String(v || '').split('|'); return t === 'none' ? null : splitFinish(v).t || DECORS[c]?.tex || null; };
 
 // Вид фасадов и ручек (вкладка «Мастерская»). По умолчанию — как раньше: гладкие, ручка не выбрана.
 export const FRONT_STYLES = {
