@@ -181,6 +181,21 @@ const rview = createView(roomUI.viewHost, {
 });
 
 // ---------- Загрузки (библиотека моделей и текстур) ----------
+// Фото декора → холст не больше 2048 px по длинной стороне. Огромные снимки (3685×7937 из пакета EGGER) иначе
+// съедают память видеокарты, и при нескольких таких декорах часть текстур выходит чёрной; заодно CMYK/ICC/progressive
+// JPEG перерисовываются в обычный RGB.
+const PHOTO_MAX = 2048;
+function fitPhoto(img) {
+  const w = img.naturalWidth, h = img.naturalHeight;
+  if (!w || !h) return null;
+  const s = Math.min(1, PHOTO_MAX / Math.max(w, h));
+  const c = document.createElement('canvas');
+  c.width = Math.max(1, Math.round(w * s)); c.height = Math.max(1, Math.round(h * s));
+  const g = c.getContext('2d');
+  g.imageSmoothingQuality = 'high';
+  g.drawImage(img, 0, 0, c.width, c.height);
+  return c;
+}
 const libTexLoaded = new Map(); // 'lib:id' → подпись (имя + размер куска), чтобы не грузить картинку повторно
 const libTexOk = new Set();
 function syncLibTextures(list) {
@@ -192,7 +207,7 @@ function syncLibTextures(list) {
     if (libTexLoaded.get(k) === sig) continue;
     libTexLoaded.set(k, sig);
     jobs.push(new Promise((ok) => {
-      const img = new Image(); img.onload = () => { registerLibTexture(k, { img, tile: e.tile, name: e.name }); libTexOk.add(k); ok(); }; img.onerror = () => { libTexOk.delete(k); ok(); };
+      const img = new Image(); img.onload = () => { const c = fitPhoto(img); URL.revokeObjectURL(img.src); if (!c) { libTexOk.delete(k); return ok(); } registerLibTexture(k, { img: c, tile: e.tile, name: e.name }); libTexOk.add(k); ok(); }; img.onerror = () => { libTexOk.delete(k); ok(); };
       fileBlob(e, e.files[0]).then((bl) => { img.src = URL.createObjectURL(bl); }, ok);
     }));
   }

@@ -146,8 +146,9 @@ const texOf = (canvas, srgb) => {
 const sets = new Map();
 // Картинки из библиотеки («Загрузки» → «Из сети»): ключ 'lib:<id>' → { img, tile [мм поперёк, мм вдоль], name }
 const libTex = new Map();
-export function registerLibTexture(key, o) { libTex.set(key, o); sets.delete(key); }
-export function forgetLibTexture(key) { libTex.delete(key); sets.delete(key); }
+const dropSet = (key) => { sets.get(key)?.map?.dispose(); sets.delete(key); }; // освободить память видеокарты
+export function registerLibTexture(key, o) { libTex.set(key, o); dropSet(key); }
+export function forgetLibTexture(key) { libTex.delete(key); dropSet(key); }
 function libSet(key) {
   const o = libTex.get(key);
   if (!o) return null;
