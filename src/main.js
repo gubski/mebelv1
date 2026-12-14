@@ -32,7 +32,7 @@ const ROOMKEY = 'mebel3d.room';
 const UIKEY = 'mebel3d.ui';
 
 let m, built, layoutWarnings = [], sel = [], issues = [], knownErr = null; // sel — ключи выделенных деталей
-let tab = 'asm', paint = { on: false, color: 'sonoma', scope: 'one' }, partRow = 0;
+let tab = 'asm', paint = { on: false, color: 'sonoma', scope: 'one', open: false, pip: false, recent: [] }, partRow = 0;
 const undo = [], redo = [];
 // Помещение (комната с модулями) хранится отдельно. editing — id модуля, который сейчас открыт в редакторе как m.
 let RM = null, RB = null, roomIssues = [], roomSel = null, editing = null, wsScope = 'item';
@@ -246,6 +246,11 @@ function renderCrumb() {
 
 function onPick(p, o = {}) {
   if (paint.on && p) {
+    // пипетка: взять отделку с детали в кисть
+    if (paint.pip) { if (!p.hw) { paint.color = m.paint[p.key] || p.decor || 'white'; paint.pip = false; } renderPaintBar(); view.select(null); return; }
+    if (p.hw) return;
+    paint.open = false;
+    paint.recent = [paint.color, ...paint.recent.filter((v) => v !== paint.color)].slice(0, 8);
     const keys = paint.scope === 'one' ? [p.key] : paint.scope === 'same' ? sameParts(built.parts, p).map((x) => x.key) : built.parts.filter((x) => x.group === p.group).map((x) => x.key);
     commit((m) => { keys.forEach((k) => { m.paint[k] = paint.color; }); });
     view.select(null);
@@ -740,7 +745,7 @@ function finishEvent(el, isChange) {
   const target = box.dataset.fin, cur = splitFinish(finCurrent(target));
   const kind = el.dataset.kind;
   if (!isChange) {
-    if (kind === 'base') setFinish(target, joinFinish(el.dataset.c, cur.t));
+    if (kind === 'base') { if (target === 'pick') paint.open = false; setFinish(target, joinFinish(el.dataset.c, cur.t)); } // кисть: выбрал цвет — сразу красить
     // картинка из библиотеки — это уже готовый цвет: основу ставим белой, чтобы не затемнять фото
     if (kind === 'tex') setFinish(target, joinFinish(/^lib:/.test(el.dataset.t) ? '#ffffff' : cur.c, el.dataset.t));
     if (kind === 'rgbtog') { rgbOpen.has(target) ? rgbOpen.delete(target) : rgbOpen.add(target); rerenderFinish(target); }
@@ -767,14 +772,31 @@ document.addEventListener('input', (e) => {
 document.addEventListener('click', (e) => { const el = e.target.closest('[data-kind]'); if (el && el.tagName === 'BUTTON') finishEvent(el, false); });
 document.addEventListener('change', (e) => { if (e.target.dataset?.kind) finishEvent(e.target, true); });
 
+// «Покраска» — кисть: узкая строка над 3D (кисть, недавние, что красить, пипетка);
+// большой выбор цвета открывается только по нажатию на кисть — окошком сбоку, модель остаётся видна.
+const BRUSH_SCOPE = { one: 'Деталь', same: 'Такие же', group: 'Группу' };
+function brushSw(v, big) {
+  const { c } = splitFinish(v), t = effTex(v), hex = hexOf(c);
+  const img = t ? texImg(t, /^lib:/.test(t) ? '#ffffff' : hex) : null;
+  return `<span class="bdot ${big ? 'big' : ''}" style="background:${hex}">${img ? `<img src="${img}" alt="">` : ''}</span>`;
+}
 function renderPaintBar() {
   $('#paintbar').hidden = !paint.on;
   $('#paintbtn').setAttribute('aria-pressed', paint.on);
+  $('#view').classList.toggle('painting', paint.on && !paint.pip);
+  $('#view').classList.toggle('picking', paint.on && paint.pip);
   if (!paint.on) return;
-  $('#paintbar').innerHTML = `${finishPicker('pick')}
-    <div class="pbrow"><select data-act="paint-scope" aria-label="Что красить">${opt({ one: 'Одну деталь', same: 'Все такие же', group: 'Всю группу' }, paint.scope)}</select>
-    <span class="hint">Нажмите на деталь, чтобы покрасить</span>
-    <button data-act="paint-all">Покрасить всё изделие</button><button data-act="paint-clear">Сбросить покраску</button></div>`;
+  const name = decorName(paint.color) || paint.color;
+  $('#paintbar').innerHTML = `<div class="brush">
+      <button class="bcur ${paint.open ? 'on' : ''}" data-act="paint-open" aria-expanded="${paint.open}" title="Выбрать цвет и текстуру кисти">${brushSw(paint.color, true)}<span class="bname">${esc(name)}</span><span class="bcar">▾</span></button>
+      ${paint.recent.filter((v) => v !== paint.color).length ? `<span class="brec">${paint.recent.filter((v) => v !== paint.color).map((v) => `<button class="bsw" data-act="paint-recent" data-v="${esc(v)}" title="${esc(decorName(v) || v)}">${brushSw(v)}</button>`).join('')}</span>` : ''}
+      <span class="seg bscope" role="group" aria-label="Что красить">${Object.entries(BRUSH_SCOPE).map(([k, n]) => `<button data-act="paint-sc" data-sc="${k}" aria-pressed="${paint.scope === k}">${n}</button>`).join('')}</span>
+      <button data-act="paint-pip" aria-pressed="${paint.pip}" title="Пипетка: взять цвет с детали">Пипетка</button>
+      <span class="hint">${paint.pip ? 'Щёлкните по детали — её цвет станет кистью' : 'Щёлкните по детали — покрасится'}</span>
+      <span class="bsp"></span>
+      <button data-act="paint-all" title="Покрасить кистью всё изделие">Всё изделие</button><button data-act="paint-clear" title="Убрать всю покраску">Сбросить</button><button class="primary" data-act="paint-done">Готово</button>
+    </div>
+    ${paint.open ? `<div class="brushpop" role="dialog" aria-label="Цвет кисти"><div class="bphead"><b>Кисть</b><button data-act="paint-open" aria-label="Закрыть">✕</button></div>${finishPicker('pick')}</div>` : ''}`;
 }
 
 function render() {
@@ -905,6 +927,11 @@ document.addEventListener('click', (e) => {
   if (a === 'open-stretch') openStretch();
   if (a === 'open-rules') openRules();
   if (a === 'close') closeModal();
+  if (a === 'paint-open') { paint.open = !paint.open; renderPaintBar(); }
+  if (a === 'paint-recent') { paint.color = el.dataset.v; renderPaintBar(); }
+  if (a === 'paint-sc') { paint.scope = el.dataset.sc; renderPaintBar(); }
+  if (a === 'paint-pip') { paint.pip = !paint.pip; paint.open = false; renderPaintBar(); }
+  if (a === 'paint-done') { paint.on = false; paint.open = paint.pip = false; renderPaintBar(); }
   if (a === 'paint-all') commit((m) => { built.parts.filter((p) => p.mat !== 'back').forEach((p) => { m.paint[p.key] = paint.color; }); });
   if (a === 'paint-clear') commit((m) => { m.paint = {}; });
   if (a === 'row-part') { partRow = +el.dataset.i; setTab('parts'); }
@@ -953,7 +980,7 @@ document.addEventListener('click', (e) => {
 
 $('#doorsbtn').onclick = () => view.setOpen(!view.isOpen());
 view.onOpenChange((on) => { const b = $('#doorsbtn'); b.setAttribute('aria-pressed', on); b.textContent = on ? 'Закрыть двери' : 'Открыть двери'; });
-$('#paintbtn').onclick = () => { paint.on = !paint.on; if (paint.on) setSel([]); renderPaintBar(); };
+$('#paintbtn').onclick = () => { paint.on = !paint.on; paint.open = paint.pip = false; if (paint.on) setSel([]); renderPaintBar(); };
 $('#movebtn').onclick = (e) => {
   const on = e.currentTarget.getAttribute('aria-pressed') !== 'true';
   e.currentTarget.setAttribute('aria-pressed', on);
