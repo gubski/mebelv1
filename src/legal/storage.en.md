@@ -19,6 +19,7 @@ To work, the Program keeps data on your device. All of it is **needed for the Pr
 | Settings | localStorage (keys "mebel3d.*") | language, theme, mode, panels, last room, consent record |
 | Window and folders | the desktop version's data folder | window size, chosen folders, export log |
 | AI assistant key | the data folder (encrypted by the system); in a browser — localStorage | only if you turned the AI assistant on |
+| Autodesk keys | the desktop version's data folder (encrypted by the system) | only if you entered them for online conversion |
 
 ## Consent
 

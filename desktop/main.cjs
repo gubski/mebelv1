@@ -5,6 +5,7 @@ const path = require('path'), fs = require('fs');
 const libfs = require('./libfs.cjs');
 const store = require('./store.cjs');
 const syncipc = require('./syncipc.cjs');
+const apsipc = require('./apsipc.cjs');
 
 const NAME = 'Мебель 3D';
 app.setName(NAME);
@@ -97,6 +98,6 @@ function buildMenu() {
 ipcMain.handle('app:lang', (e, l) => { l = l === 'en' ? 'en' : 'ru'; if (l !== lang) { lang = l; buildMenu(); } });
 
 app.on('second-instance', () => { if (win) { if (win.isMinimized()) win.restore(); win.focus(); } });
-app.whenReady().then(() => { libfs.register(); store.register(); syncipc.register(() => win); hookDownloads(); buildMenu(); createWindow(); });
+app.whenReady().then(() => { libfs.register(); store.register(); syncipc.register(() => win); apsipc.register(); hookDownloads(); buildMenu(); createWindow(); });
 app.on('window-all-closed', () => { if (process.platform !== 'darwin') app.quit(); });
 app.on('activate', () => { if (!BrowserWindow.getAllWindows().length) createWindow(); });

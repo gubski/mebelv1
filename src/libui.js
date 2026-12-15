@@ -9,7 +9,9 @@ import { inspectModel, modelThumb, imageInfo, previewBlob } from './libload.js';
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const R = Math.round;
 
-export function createLibrary(host, { onNew, onToRoom, onTexture, onChanged, swatch, hasRoom }) {
+export function createLibrary(host, { onNew, onToRoom, onTexture, onChanged, swatch, hasRoom, onConverted, onApsSetup }) {
+  const APS = () => (typeof window !== 'undefined' ? window.desktop?.aps : null);
+  const ONLINE = ['dwg', 'skp', 'max', 'rvt'];
   const st = { side: 'rest', q: '', cat: '', kind: '', sel: null, busy: '', err: '' };
   let list = [], root = '', bad = [];
   // загрузка; в настольной версии — заодно описываем то, что положили в папку руками
@@ -84,6 +86,37 @@ export function createLibrary(host, { onNew, onToRoom, onTexture, onChanged, swa
       ${e.thumb ? `<img src="${e.thumb}" alt="">` : '<span class="lib-ic">?</span>'}
       <b>${esc(e.name)}</b><span>${e.kind === 'model' ? 'Модель' : 'Текстура'} · ${esc(e.cat)}</span><span class="nt">${esc(info)}</span></button>`;
   }
+  // онлайн-преобразование через Autodesk (настольная программа, ключи пользователя)
+  const onlineSrc = (e) => (e.files || []).filter((f) => ONLINE.includes(extOf(f.name))).sort((a, b) => (b.size || 0) - (a.size || 0))[0] || null;
+  function onlineHtml(e) {
+    const src = onlineSrc(e), rfa = (e.files || []).some((f) => extOf(f.name) === 'rfa');
+    if (!APS()) return src ? '<p class="hint">Настоящую 3D-модель из этого файла можно получить онлайн (Autodesk) в настольной программе «Мебель 3D».</p>' : '';
+    if (src) return `<div class="lib-online"><button class="pri" data-lact="aps">Сделать настоящую 3D-модель онлайн</button><span class="hint">Файл ${esc(src.name)} отправится в Autodesk, вернётся форма вещи (OBJ). Нужны свои ключи Autodesk — один раз, в «Мои файлы».</span></div>`;
+    if (rfa) return '<p class="hint">Семейство Revit (RFA) служба Autodesk онлайн не преобразует. Если у производителя есть RVT, DWG (3D), SKP или MAX — добавьте его сюда и нажмите «Сделать настоящую 3D-модель онлайн».</p>';
+    return '';
+  }
+  async function convertOnline(id) {
+    const e = list.find((x) => x.id === id), src = e && onlineSrc(e);
+    if (!src || !APS()) return false;
+    const stat = await APS().status();
+    if (!stat.has) { onApsSetup?.(); return false; }
+    if (!confirm(`Отправить файл «${src.name}» (${fmtSize(src.size || 0)}) в Autodesk для преобразования в 3D-модель?\n\nУйдёт только этот файл. Autodesk обработает его по своим правилам; сразу после преобразования программа удалит файл и результат у Autodesk. Это может занять несколько минут.`)) return false;
+    st.err = ''; st.busy = 'Готовлю файл…'; render();
+    const off = APS().onProgress((t) => { st.busy = t; render(); });
+    try {
+      const blob = await fileBlob(e, src);
+      const r = await APS().convert(src.name, new Uint8Array(await blob.arrayBuffer()));
+      if (!r.ok) { st.err = r.error; return false; }
+      st.busy = 'Читаю полученную модель…'; render();
+      const files = r.files.map((x) => ({ name: x.name, blob: new Blob([x.data]), size: x.data.length }));
+      const f = await modelFields({ files }, e.name, files[0].name);
+      const ne = newEntry({ ...f, name: e.name, maker: e.maker || f.maker, cat: e.cat || f.cat, source: e.source || '', license: e.license || '', files, size: files.reduce((a, x) => a + x.size, 0), from: e.id });
+      await libPut(ne); list.push(ne); st.sel = ne.id;
+      onChanged(list); onConverted?.(e.id, ne);
+      return true;
+    } catch (err) { st.err = String(err.message || err); return false; }
+    finally { off(); st.busy = ''; render(); }
+  }
   // форма закрыта (Revit, SketchUp, 3ds Max, AutoCAD): размеры правятся руками, в 3D — коробка с картинкой
   function proxyHtml(e) {
     const b = e.bim || {}, box = e.box || e.dims || [600, 600, 600];
@@ -92,6 +125,7 @@ export function createLibrary(host, { onNew, onToRoom, onTexture, onChanged, swa
       <div class="lib-row">${['ширина', 'высота', 'глубина'].map((l, i) => `<label>${l}, мм<input type="number" min="10" data-lbox="${i}" value="${R(box[i])}"></label>`).join('')}</div>
       ${b.textures?.length ? `<p class="hint">Картинки материалов, которые нужны модели: ${esc(b.textures.slice(0, 12).join(', '))}${b.textures.length > 12 ? '…' : ''}. Если они есть в скачанном архиве — добавьте их сюда как текстуры.</p>` : ''}
       ${b.materials?.length ? `<p class="hint">Материалы: ${esc(b.materials.join(', '))}</p>` : ''}
+      ${onlineHtml(e)}
       <div class="lib-turn">Повернуть: <button data-lrot="ry" title="Развернуть лицом к себе">↻ вокруг</button></div></div>`;
   }
   function inspector(e) {
@@ -244,6 +278,7 @@ export function createLibrary(host, { onNew, onToRoom, onTexture, onChanged, swa
     if (a === 'choose') { const r = await libChoose(); if (r) { st.sel = null; await load(); } return; }
     if (!e) return;
     if (a === 'show') { libOpen(e.dir); return; }
+    if (a === 'aps') { await convertOnline(e.id); return; }
     if (a === 'room') onToRoom(e);
     if (a === 'body' || a === 'front') onTexture(e, a);
     if (a === 'del' && confirm(`Удалить «${e.name}» из библиотеки? В помещениях вместо модели останется коробка.`)) {
@@ -265,5 +300,5 @@ export function createLibrary(host, { onNew, onToRoom, onTexture, onChanged, swa
   host.addEventListener('dragleave', () => host.querySelector('[data-ldrop]')?.classList.remove('over'));
   host.addEventListener('drop', (ev) => { ev.preventDefault(); importFiles(ev.dataTransfer.files); });
 
-  return { render, ready, list: () => list, st, importFiles, reload: load };
+  return { render, ready, list: () => list, st, importFiles, reload: load, convertOnline, canConvert: (id) => !!(APS() && onlineSrc(list.find((x) => x.id === id) || {})) };
 }

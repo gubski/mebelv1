@@ -259,6 +259,17 @@ const lib = createLibrary($('#lib'), {
   onTexture: (e, target) => { if (space === 'room' && !editing) setSpace('furn', null); commit((mm) => { mm.decor[target] = `#ffffff|lib:${e.id}`; }); setTab('asm'); },
   onChanged: (list) => syncLibTextures(list),
   swatch: (k, c) => texImg(k, c),
+  // коробку заменили настоящей моделью (онлайн, Autodesk): вещи в помещении сразу показывают её
+  onConverted: (oldId, ne) => {
+    const n = RM ? RM.items.filter((x) => x.lib === oldId).length : 0;
+    if (n) {
+      const was = space;
+      commitRoom((R) => { R.items.forEach((x) => { if (x.lib === oldId) { x.lib = ne.id; if (ne.dims?.length === 3) [x.W, x.H, x.D] = ne.dims.map(Math.round); } }); });
+      if (was !== 'room') setSpace(was, null);
+    }
+    showNote(`Готово: «${ne.name}» теперь настоящая 3D-модель${n ? ` (заменена в помещении: ${n})` : ''}.`);
+  },
+  onApsSetup: () => { files.st.open.aps = true; setTab('files'); showNote('Сначала впишите ключи Autodesk — раздел «Онлайн-преобразование» ниже.'); },
 });
 try { if (localStorage.getItem(THEMEKEY) === 'dark') setTheme(true); } catch (e) { /* нет хранилища */ }
 // «Реалистично» в меню «Вид»: выбор запоминается (на слабом компьютере можно выключить)
@@ -316,7 +327,7 @@ function objCardHtml(it) {
     <div class="row2"><button data-act="oc-rot">↻ Повернуть</button><button data-act="oc-dup">Копия рядом</button><button data-act="oc-plan">Показать на плане</button><button class="danger" data-act="obj-del">Удалить</button></div>
     <p class="hint">Покупная вещь: в раскрой, чертежи и присадку не входит. В помещении её можно двигать мышью и менять размер здесь — модель растягивается под размер.</p>
     ${e?.proxy ? `<p class="oc-warn"><b>Почему это коробка.</b> Файл ${esc((e.bim?.formats || []).join(', ').toUpperCase())} хранит форму в закрытом формате (его читает только программа-автор), поэтому из него взяты только название, размеры и картинка. Чтобы здесь была настоящая модель, которую видно со всех сторон, скачайте ту же вещь у производителя в формате <b>FBX, OBJ, GLB, 3DS, IFC</b> или <b>GSM</b> (на BIMobject — кнопка «Download», выберите один из них) и перетащите в «Загрузки». Потом «Заменить модель» ниже.</p>` : ''}
-    ${it.lib ? `<div class="row2"><button data-act="oc-swap">Заменить модель из «Загрузок»…</button></div>` : ''}
+    ${it.lib ? `<div class="row2">${lib.canConvert(it.lib) ? '<button class="pri" data-act="oc-online">Сделать настоящую 3D-модель онлайн</button>' : ''}<button data-act="oc-swap">Заменить модель из «Загрузок»…</button></div>` : ''}
   </div></div>`;
 }
 // Заменить модель вещи на другую из «Загрузок» (например, коробку RFA — на настоящую FBX)
@@ -744,6 +755,7 @@ document.addEventListener('click', (e) => {
   if (a === 'oc-dup' && objIt()) commitRoom((R) => { const s0 = R.items.find((x) => x.id === objFocus), c = JSON.parse(JSON.stringify(s0)); c.id = newId('i'); if (c.wall === 'free') c.cx += dimsOf(c).W + 50; else c.u = (c.u || 0) + dimsOf(c).W + 20; R.items.push(c); roomSel = c.id; objFocus = c.id; });
   if (a === 'oc-plan') { roomSel = objFocus; setTab('room'); }
   if (a === 'oc-swap' && objIt()) swapLibModel(objFocus);
+  if (a === 'oc-online' && objIt()) { const id = objIt().lib; lib.st.side = 'rest'; lib.st.sel = id; setTab('lib'); lib.convertOnline(id); }
 
   if (a === 'toast-close') hideToast();
   if (a === 'next-step') { const n = nextStep(); if (n) setTab(n); return; }
