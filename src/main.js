@@ -23,7 +23,7 @@ import { newRef, putSide, getSide } from './b3dstore.js';
 import { buildRoom, checkRoom, migrateRoom, roomAsProject, itemName, newRoom, addItem } from './room.js';
 import { createRoomUI } from './roomui.js';
 import { createFiles } from './filesui.js';
-import { newPid, projectData, roomData, fromProject, projWrite, projList, projRead, sortProjects, projIsFolder, isRoomProject } from './projects.js';
+import { newPid, projectData, roomData, fromProject, projWrite, projList, projRead, sortProjects, projIsFolder, isRoomProject, projDevice, projHere, projLeave } from './projects.js';
 import { drillMap } from './drill.js';
 import { hwInfo } from './hardware.js';
 import './style.css';
@@ -1491,7 +1491,10 @@ async function autosave() {
       try {
         const t = await thumbOf(kind);
         if (t) thumbs.set(o.pid, t);
-        await projWrite(kind === 'room' ? roomNow() : await projNow({ withSide: projIsFolder() }));
+        const data = kind === 'room' ? roomNow() : await projNow({ withSide: projIsFolder() });
+        const r = await projWrite(data, { base: diskSaved.has(o.pid) ? diskSaved.get(o.pid) : null });
+        if (r?.conflict) { await forkMine(kind, o, r.conflict); continue; }
+        diskSaved.set(o.pid, data.saved);
         lastSaved.set(o.pid, k); born.delete(o.pid);
       } catch (e) { /* не получилось — попробуем при следующей правке */ }
     }
@@ -1501,7 +1504,8 @@ async function autosave() {
 }
 // Открыть проект (из списка или из файла). Изделие открывается в «Изделии», помещение — в «Помещении»;
 // другое рабочее место не трогается. keep — файл с диска: сохранить в список, даже если не правили.
-async function openProject(data, { keep = false } = {}) {
+async function openProject(data, { keep = false, openBy = null } = {}) {
+  if (openBy && !confirm(`Этот проект сейчас открыт на компьютере «${openBy.name}». Если вы оба будете его менять, получится две версии. Открыть всё равно?`)) return;
   let r;
   try { r = fromProject(data); } catch (e) { alertBox(`Не удалось открыть проект: ${e.message}`); return; }
   if (r.m && r.side) { if (!r.m.b3dRef) r.m.b3dRef = newRef(); await putSide(r.m.b3dRef, fromB64(r.side)); }
@@ -1515,7 +1519,8 @@ async function openProject(data, { keep = false } = {}) {
   const pid = r.m ? r.m.pid : r.RM.pid;
   if (r.thumb && pid) thumbs.set(pid, r.thumb);
   recompute();
-  for (const o of [r.m, r.RM]) if (o?.pid) { born.delete(o.pid); if (keep) lastSaved.delete(o.pid); else lastSaved.set(o.pid, projKey(o.pid)); }
+  for (const o of [r.m, r.RM]) if (o?.pid) { born.delete(o.pid); if (keep) lastSaved.delete(o.pid); else lastSaved.set(o.pid, projKey(o.pid)); if (!keep && data.saved) diskSaved.set(o.pid, data.saved); }
+  presence();
   if (keep || (r.m && r.RM)) scheduleSave();
   setTab(target === 'room' ? 'room' : 'asm'); render(); view.reframe(m);
 }
@@ -1533,9 +1538,88 @@ async function newRoomSpace() {
   if (RM) { pushUndo(); RM = null; RB = null; editing = null; roomSel = null; roomEditing = null; m = furn; recompute(); }
   setTab('room'); render();
 }
+// ---------- Синхронизация через общую папку (Google Диск) ----------
+// diskSaved: pid → время сохранения версии файла, с которой работает это окно. Если файл сохранил другой компьютер
+// позже — наша запись не затирает его: наши правки уходят отдельным проектом «… (моя версия)».
+const diskSaved = new Map(), seenNewer = new Set();
+let syncBar = null;
+function showSync(text, acts = []) {
+  syncBar ||= Object.assign(document.createElement('div'), { className: 'sync-bar', role: 'status' });
+  syncBar.innerHTML = `<span>${esc(text)}</span>${acts.map((a) => `<button data-sync="${a.act}" ${a.pid ? `data-pid="${esc(a.pid)}"` : ''}>${esc(a.label)}</button>`).join('')}<button class="x" data-sync="close" aria-label="Закрыть">×</button>`;
+  if (!syncBar.isConnected) document.body.appendChild(syncBar);
+}
+const whoWhen = (by, t) => `«${by?.name || 'другой компьютер'}»${t ? `, ${new Date(t).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}` : ''}`;
+async function forkMine(kind, o, c) {
+  const old = o.pid, oldName = o.name || (kind === 'room' ? 'Помещение' : 'Проект'), dev = await projDevice();
+  o.pid = newPid();
+  o.name = `${oldName} (моя версия${dev?.name ? `, ${dev.name}` : ''})`;
+  const data = kind === 'room' ? roomNow() : await projNow({ withSide: projIsFolder() });
+  await projWrite(data);
+  diskSaved.set(o.pid, data.saved); lastSaved.set(o.pid, projKey(o.pid)); born.delete(o.pid);
+  projLeave(old); presence();
+  showSync(`Проект «${oldName}» изменили на компьютере ${whoWhen(c.by, c.saved)}, пока вы работали здесь. Ваши правки сохранены отдельным проектом «${o.name}».`, [{ act: 'theirs', pid: old, label: 'Открыть их версию' }]);
+  render();
+}
+// отметка «открыт здесь» для открытых проектов — раз в минуту; закрытые снимаются
+let herePids = new Set();
+function presence() {
+  if (!projIsFolder()) return;
+  const now = new Set([furn?.pid, RM?.pid].filter(Boolean));
+  for (const p of herePids) if (!now.has(p)) projLeave(p);
+  for (const p of now) projHere(p);
+  herePids = now;
+}
+setInterval(presence, 60000);
+window.addEventListener('pagehide', () => { for (const p of herePids) projLeave(p); });
+// файлы в папке изменились (или окно снова в фокусе): списки обновить; открытый проект сохранили на другом
+// компьютере — предложить загрузить ту версию
+async function checkRemote() {
+  if (!projIsFolder()) return;
+  let list = [];
+  try { list = await projList(); } catch (e) { return; }
+  const dev = await projDevice();
+  for (const o of [furn, RM]) {
+    const p = o?.pid && list.find((x) => x.pid === o.pid);
+    if (!p || !p.by || p.by.id === dev?.id) continue;
+    const base = diskSaved.get(o.pid) ?? 0, key = `${o.pid}@${p.saved}`;
+    if (p.saved > base && !seenNewer.has(key)) {
+      seenNewer.add(key);
+      showSync(`«${p.name}» сохранили на компьютере ${whoWhen(p.by, p.saved)}. Здесь открыта прежняя версия.`, [{ act: 'theirs', pid: o.pid, label: 'Загрузить новую версию' }]);
+    }
+  }
+}
+document.addEventListener('click', async (e) => {
+  const b = e.target.closest('[data-sync]');
+  if (!b) return;
+  if (b.dataset.sync === 'theirs') {
+    const pid = b.dataset.pid;
+    try {
+      await projList();
+      const d = await projRead(pid);
+      // открытая сейчас версия с тем же номером не сохраняется поверх загружаемой
+      for (const o of [furn, RM]) if (o?.pid === pid) lastSaved.set(pid, projKey(pid));
+      clearTimeout(saveT);
+      await openProject(d);
+    } catch (err) { alertBox(`Не удалось открыть: ${err.message}`); }
+  }
+  syncBar?.remove();
+});
+let syncT = null;
+window.desktop?.sync?.onChanged?.((what) => {
+  clearTimeout(syncT);
+  syncT = setTimeout(() => {
+    if (what.lib) lib.reload?.();
+    if (tab === 'files') files.reload();
+    if (what.proj) checkRemote();
+  }, 300);
+});
+window.addEventListener('focus', () => { checkRemote(); });
+
 const files = createFiles($('#files'), {
   current: () => ({ pids: [furn?.pid, RM?.pid].filter(Boolean) }),
-  onOpen: (d) => openProject(d),
+  // папка переехала: список проектов и библиотека — из новой папки, открытые проекты сохраняются туда
+  onMoved: async () => { diskSaved.clear(); try { await projList(); } catch (e) { /* нет */ } await lib.reload?.(); lastSaved.clear(); scheduleSave(); presence(); },
+  onOpen: (d, p) => openProject(d, { openBy: p?.openBy || null }),
   onNew: () => openStart(),
   onNewRoom: () => newRoomSpace(),
   onOpenFile: () => $('#file').click(),
@@ -1566,16 +1650,22 @@ if (hadSaved) born.delete(furn.pid);
 if (hadRoom && RM) born.delete(RM.pid);
 // при запуске: если в списке уже лежит то же самое — не перезаписывать (иначе проект «поднимался» бы наверх)
 bootReady = (async () => {
+  try { await projList(); } catch (e) { /* список недоступен */ }
   for (const o of [furn, RM]) {
     if (!o?.pid) continue;
     try {
       const d = await projRead(o.pid);
       if (d.thumb) thumbs.set(o.pid, d.thumb);
       const mine = o === RM ? roomData(RM, { saved: 0 }) : projectData(furn, null, { saved: 0 });
-      const strip = (x) => { const { thumb, b3dSide, saved, ...rest } = x; return JSON.stringify(rest); };
-      if (strip(d) === strip(mine)) lastSaved.set(o.pid, projKey(o.pid));
+      const strip = (x) => { const { thumb, b3dSide, saved, by, ...rest } = x; return JSON.stringify(rest); };
+      const dev = await projDevice();
+      if (strip(d) === strip(mine)) { lastSaved.set(o.pid, projKey(o.pid)); diskSaved.set(o.pid, d.saved || 0); }
+      // в общей папке лежит другая версия, сохранённая на другом компьютере: не затирать её, предложить загрузить
+      else if (d.by && dev && d.by.id !== dev.id) { diskSaved.set(o.pid, 0); seenNewer.add(`${o.pid}@${d.saved}`); showSync(`«${d.name}» сохранили на компьютере ${whoWhen(d.by, d.saved)}. Здесь открыта прежняя версия.`, [{ act: 'theirs', pid: o.pid, label: 'Загрузить новую версию' }]); }
+      else diskSaved.set(o.pid, d.saved || 0);
     } catch (e) { /* такого проекта в списке ещё нет */ }
   }
+  presence();
 })();
 render();
 setTab('asm');

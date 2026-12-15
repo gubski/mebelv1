@@ -33,7 +33,7 @@ Information about other people gets into the Program only if you type it yoursel
 
 ## 3. Sync through Google Drive
 
-If you choose a Google Drive folder for projects and the library, the Google Drive program you installed copies the files between computers. «Мебель 3D» itself does not connect to Google and never sees your password. Copies of the files are kept in your Google account and in the accounts of people you shared the folder with; Google's terms and privacy policy apply. To stop syncing, choose an ordinary folder on your computer or remove sharing in Google Drive.
+If you choose a Google Drive folder for projects and the library, the Google Drive program you installed copies the files between computers. «Мебель 3D» itself does not connect to Google and never sees your password. To show who changed a project and when, the project file records the save time and the computer's name (as set in the system), and while a project is open a small "open on computer …" marker lies in the folder. Everyone with access to the folder can see this. Copies of the files are kept in your Google account and in the accounts of people you shared the folder with; Google's terms and privacy policy apply. To stop syncing, choose an ordinary folder on your computer or remove sharing in Google Drive.
 
 ## 4. AI assistant key
 

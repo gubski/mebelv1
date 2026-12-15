@@ -104,6 +104,8 @@ export async function projRead(pid) {
     if (!f) throw new Error('файл проекта не найден');
     const d = JSON.parse(await D.read(f));
     if (!d.pid) d.pid = pid; // файл положили руками — номер по имени файла, правки пойдут в тот же файл
+    // двойник от Google Диска (тот же номер у двух файлов) открывается как отдельный проект, основной файл не трогаем
+    if (pid.includes('#')) { d.pid = newPid(); d.name = `${d.name || 'Проект'} (копия)`; if (d.room && d.project === 'room') d.room = { ...d.room, pid: d.pid, name: d.name }; }
     return d;
   }
   const r = db() ? await tx('readonly', (s) => s.get(pid)) : mem.get(pid);
@@ -111,10 +113,21 @@ export async function projRead(pid) {
   return JSON.parse(r.text);
 }
 // data — объект projectData с pid
-export async function projWrite(data) {
+// base — время сохранения той версии файла, с которой работаем (null — не проверять). В общей папке:
+// если файл тем временем сохранил другой компьютер, запись не делается — вернётся {conflict: {saved, by}}.
+export async function projWrite(data, { base = null } = {}) {
   if (!data.pid) throw new Error('нет pid');
-  const text = JSON.stringify(data), D = DP();
-  if (D) { const f = await D.write(fileOf.get(data.pid) || null, data.name || 'Проект', text); fileOf.set(data.pid, f); return f; }
+  const D = DP();
+  if (D) {
+    const dev = await projDevice();
+    if (dev) data.by = dev; // кто сохранил — видно на других компьютерах
+    const r = await D.write(fileOf.get(data.pid) || null, data.name || 'Проект', JSON.stringify(data), base);
+    const f = typeof r === 'string' ? r : r?.file;
+    if (r?.conflict) return { conflict: r.conflict };
+    fileOf.set(data.pid, f);
+    return { file: f };
+  }
+  const text = JSON.stringify(data);
   const rec = { pid: data.pid, text };
   if (db()) await tx('readwrite', (s) => s.put(rec)); else mem.set(data.pid, rec);
   return data.pid;
@@ -124,5 +137,10 @@ export async function projDelete(pid) {
   if (D) { const f = fileOf.get(pid); if (f) await D.remove(f); fileOf.delete(pid); return; }
   if (db()) await tx('readwrite', (s) => s.delete(pid)); else mem.delete(pid);
 }
+// этот компьютер {id, name} (настольная версия) и отметки «проект открыт здесь»
+let devP = null;
+export const projDevice = () => (DP()?.device ? (devP ||= DP().device().catch(() => null)) : Promise.resolve(null));
+export const projHere = (pid) => DP()?.here?.(pid).catch(() => {});
+export const projLeave = (pid) => DP()?.leave?.(pid).catch(() => {});
 export const projFolder = () => DP()?.root();
 export const projOpenFolder = () => DP()?.open();

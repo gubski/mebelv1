@@ -5,10 +5,11 @@
 const { app, ipcMain, shell, dialog } = require('electron');
 const path = require('path'), fs = require('fs');
 
-const settingsFile = () => path.join(app.getPath('userData'), 'settings.json');
-const readSettings = () => { try { return JSON.parse(fs.readFileSync(settingsFile(), 'utf8')); } catch { return {}; } };
-const writeSettings = (s) => fs.writeFileSync(settingsFile(), JSON.stringify(s, null, 2));
-const defaultRoot = () => path.join(app.getPath('documents'), 'Мебель 3D', 'Библиотека');
+const settings = require('./settings.cjs');
+const readSettings = settings.read;
+const writeSettings = settings.write;
+// своя папка библиотеки (если выбрана) или «Мебель 3D/Библиотека» — та переезжает вместе с папкой «Мебель 3D»
+const defaultRoot = () => path.join(settings.home(), 'Библиотека');
 const root = () => { const r = readSettings().libDir || defaultRoot(); fs.mkdirSync(r, { recursive: true }); return r; };
 
 // путь внутри библиотеки; всё, что выходит за её пределы, — ошибка

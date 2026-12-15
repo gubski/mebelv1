@@ -12,9 +12,9 @@ const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '
 const DT = () => (typeof window !== 'undefined' && window.desktop) || null;
 const TEX_NAMES = { wood: 'Дерево', oak: 'Дуб', walnut: 'Орех', wenge: 'Венге', board: 'Структура плиты', concrete: 'Бетон', marble: 'Мрамор', stone: 'Камень', linen: 'Текстиль', metal: 'Металл', parquet: 'Паркет', plaster: 'Штукатурка', tiles: 'Плитка' };
 
-export function createFiles(host, { current, onOpen, onNew, onNewRoom, onOpenFile, onSaveCopy, onDownload, lib, onLibShow, onLibDel, onToLib }) {
-  const st = { q: '', show: '', busy: '', err: '', open: { proj: true, lib: true, exp: true, mem: false } };
-  let projects = [], exps = [], tex = [], side = [], est = null, persisted = null, roots = {};
+export function createFiles(host, { current, onMoved, onOpen, onNew, onNewRoom, onOpenFile, onSaveCopy, onDownload, lib, onLibShow, onLibDel, onToLib }) {
+  const st = { q: '', show: '', busy: '', err: '', open: { sync: false, proj: true, lib: true, exp: true, mem: false } };
+  let projects = [], exps = [], tex = [], side = [], est = null, persisted = null, roots = {}, sync = null;
 
   async function load() {
     st.err = '';
@@ -24,6 +24,7 @@ export function createFiles(host, { current, onOpen, onNew, onNewRoom, onOpenFil
     try { side = await sideInfo(); } catch { side = []; }
     try { est = navigator.storage?.estimate ? await navigator.storage.estimate() : null; } catch { est = null; }
     try { persisted = navigator.storage?.persisted ? await navigator.storage.persisted() : null; } catch { persisted = null; }
+    try { sync = DT()?.sync ? await DT().sync.info() : null; } catch { sync = null; }
     try { roots = { proj: await projFolder(), lib: libIsFolder() ? await libRoot() : '', data: DT()?.data ? await DT().data.root() : '' }; } catch { roots = {}; }
     draw();
   }
@@ -47,7 +48,9 @@ export function createFiles(host, { current, onOpen, onNew, onNewRoom, onOpenFil
         <div class="fl-th">${p.thumb ? `<img src="${esc(p.thumb)}" alt="">` : `<span>${isRoom(p) ? 'снимок появится после 3D-вида' : 'нет снимка'}</span>`}</div>
         <div class="fl-meta"><b>${esc(p.name)}</b>
           ${what}
-          <span class="fl-dim">${on ? 'Открыт сейчас · ' : ''}${whenText(p.saved)}${p.size ? ` · ${fmtSize(p.size)}` : ''}</span></div>
+          <span class="fl-dim">${on ? 'Открыт сейчас · ' : ''}${whenText(p.saved)}${p.by && sync?.device && p.by.id !== sync.device.id ? ` · сохранён на «${esc(p.by.name)}»` : ''}${p.size ? ` · ${fmtSize(p.size)}` : ''}</span>
+          ${p.openBy ? `<span class="fl-open">Сейчас открыт на компьютере «${esc(p.openBy.name)}»</span>` : ''}
+          ${p.dup ? '<span class="fl-dup">Вторая копия от Google Диска (правили одновременно). Откройте, сравните и удалите лишнюю.</span>' : ''}</div>
         <div class="fl-acts">${on ? '' : `<button data-fp="open" data-pid="${esc(p.pid)}">Открыть</button>`}<button data-fp="copy" data-pid="${esc(p.pid)}">Копия</button><button data-fp="file" data-pid="${esc(p.pid)}">В файл</button><button class="ghost" data-fp="del" data-pid="${esc(p.pid)}">Удалить</button></div>
       </div>`;
     };
@@ -57,6 +60,25 @@ export function createFiles(host, { current, onOpen, onNew, onNewRoom, onOpenFil
         <button data-fa="new">Новое изделие</button><button data-fa="newroom">Новое помещение</button><button data-fa="copycur">Сохранить копию открытого</button><button data-fa="openfile">Открыть файл…</button>
         ${projIsFolder() ? '<button data-fa="projdir">Показать папку</button>' : ''}</div>
       ${list.length ? `<div class="fl-grid">${list.map(card).join('')}</div>` : `<p class="fl-empty">${st.q ? 'Ничего не нашлось.' : 'Пока нет сохранённых проектов. Начните новый — он появится здесь после первой правки.'}</p>`}`;
+  }
+
+  // Где хранятся проекты и библиотека; перенос в Google Диск — так они появятся на других компьютерах и у команды
+  function syncHtml() {
+    if (!sync) return `<p class="fl-note">Синхронизация между компьютерами работает в настольной версии программы: папка «Мебель 3D» кладётся в Google Диск.</p>`;
+    const g = sync.clouds.filter((c) => c.kind === 'gdrive'), others = sync.clouds.filter((c) => c.kind !== 'gdrive');
+    const here = sync.kind ? `<b class="fl-ok">${esc(sync.kindName)}</b> — проекты и библиотека синхронизируются между компьютерами` : '<b>только этот компьютер</b> — на другие компьютеры не попадает';
+    const offer = (c) => sync.home.startsWith(c.path) ? '' : `<button data-fa="syncto" data-path="${esc(c.path)}">Перенести в ${esc(c.label)}</button>`;
+    return `<p>Сейчас: ${here}.<br><span class="fl-dim">Папка: ${esc(sync.home)}${sync.libOwn ? ` · библиотека отдельно: ${esc(sync.libRoot)}` : ''}</span><br><span class="fl-dim">Этот компьютер: «${esc(sync.device.name)}»</span></p>
+      <div class="fl-bar">${g.map(offer).join('')}${others.map(offer).join('')}<button data-fa="syncpick">Выбрать папку (общая папка команды)…</button>
+        ${sync.home !== sync.defaultHome ? '<button class="ghost" data-fa="synclocal">Вернуть на этот компьютер</button>' : ''}</div>
+      ${g.length ? '' : '<p class="fl-warn">Google Диск на этом компьютере не найден. Установите бесплатную программу «Google Drive для компьютера» (Google Drive for desktop), войдите в свой аккаунт Google и нажмите «Обновить» вверху вкладки.</p>'}
+      <details class="fl-how"><summary>Как настроить для себя и команды</summary><ol>
+        <li>На каждом компьютере установите «Google Drive для компьютера» и войдите в аккаунт Google.</li>
+        <li>На своём компьютере нажмите «Перенести в Google Диск»: папка «Мебель 3D» с проектами и библиотекой переедет в «Мой диск». Старая папка остаётся на месте как запасная копия.</li>
+        <li>На сайте Google Диска откройте доступ к папке «Мебель 3D» коллегам (Поделиться › почта › «Редактор»).</li>
+        <li>Коллега: в Google Диске — «Доступные мне» › папка «Мебель 3D» › «Добавить ярлык на Диск» › «Мой диск». Затем в программе — «Выбрать папку…» и выбрать эту папку в «Мой диск».</li>
+        <li>Чтобы работать без интернета, в настройках Google Drive сделайте папку «Мебель 3D» доступной офлайн (или выберите режим «Зеркалирование»).</li>
+      </ol><p class="fl-dim">Если двое меняют один проект одновременно, программа не затирает чужую работу: ваши правки сохранятся отдельным проектом «… (моя версия)». Старые версии файлов Google Диск хранит 30 дней (на сайте: правый щелчок по файлу › «Версии»).</p></details>`;
   }
 
   function libHtml() {
@@ -109,11 +131,12 @@ export function createFiles(host, { current, onOpen, onNew, onNewRoom, onOpenFil
     host.innerHTML = `<div class="fl">
       <div class="fl-head"><h2>Мои файлы</h2><p>Всё, что сохранено на этом компьютере, — по порядку.</p></div>
       ${st.err ? `<p class="fl-err">${esc(st.err)}</p>` : ''}${st.busy ? `<p class="fl-dim">${esc(st.busy)}</p>` : ''}
-      ${sec('proj', 1, 'Проекты', `${projects.length}`, projHtml())}
-      ${sec('lib', 2, 'Скачанные модели и текстуры', `${nLib}`, libHtml())}
-      ${sec('exp', 3, 'Выгрузки', DT()?.exp ? `${exps.length}` : '', expHtml())}
-      ${sec('mem', 4, 'Память программы', tex.length ? fmtSize(tex.reduce((a, t) => a + t.size, 0)) : '', memHtml())}
-      ${sec('legal', 5, 'Правовая информация', '', legalHtml())}
+      ${sec('sync', 1, 'Где хранятся файлы', sync ? (sync.kind ? sync.kindName : 'этот компьютер') : '', syncHtml())}
+      ${sec('proj', 2, 'Проекты', `${projects.length}`, projHtml())}
+      ${sec('lib', 3, 'Скачанные модели и текстуры', `${nLib}`, libHtml())}
+      ${sec('exp', 4, 'Выгрузки', DT()?.exp ? `${exps.length}` : '', expHtml())}
+      ${sec('mem', 5, 'Память программы', tex.length ? fmtSize(tex.reduce((a, t) => a + t.size, 0)) : '', memHtml())}
+      ${sec('legal', 6, 'Правовая информация', '', legalHtml())}
     </div>`;
   }
 
@@ -132,7 +155,7 @@ export function createFiles(host, { current, onOpen, onNew, onNewRoom, onOpenFil
       if (fp) {
         const p = byPid(pid);
         if (!p) return;
-        if (fp === 'open') { onOpen(await projRead(pid)); return; }
+        if (fp === 'open') { onOpen(await projRead(pid), p); return; }
         if (fp === 'copy') { await onSaveCopy(await projRead(pid)); await load(); return; }
         if (fp === 'file') { const d = await projRead(pid); onDownload(d); return; }
         if (fp === 'del') {
@@ -149,6 +172,16 @@ export function createFiles(host, { current, onOpen, onNew, onNewRoom, onOpenFil
       if (fa === 'openfile') onOpenFile();
       if (fa === 'copycur') { await onSaveCopy(null); await load(); }
       if (fa === 'projdir') projOpenFolder();
+      if (fa === 'syncto' || fa === 'syncpick' || fa === 'synclocal') {
+        const dir = fa === 'syncto' ? b.dataset.path : fa === 'synclocal' ? sync.defaultHome : await DT().sync.choose();
+        if (!dir) return;
+        if (!confirm(`Перенести проекты и библиотеку в папку «${dir}»? Всё скопируется туда, старая папка останется на месте как запасная копия.`)) return;
+        st.busy = 'Переношу проекты и библиотеку… Большая библиотека может копироваться несколько минут.'; draw();
+        const r = await DT().sync.move(dir);
+        st.busy = ''; await onMoved?.();
+        alert(`Готово. Теперь файлы хранятся в «${r.home}». Перенесено проектов: ${r.proj}, записей библиотеки: ${r.lib}${r.same ? `, уже были там: ${r.same}` : ''}.`);
+        await load();
+      }
       if (fa === 'libdir') libOpen();
       if (fa === 'tolib') onToLib();
       if (fa === 'datadir') DT()?.data?.open();

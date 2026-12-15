@@ -4,8 +4,9 @@
 const { app, ipcMain, shell } = require('electron');
 const path = require('path'), fs = require('fs');
 
-const NAME = 'Мебель 3D';
-const projRoot = () => { const r = path.join(app.getPath('documents'), NAME, 'Проекты'); fs.mkdirSync(r, { recursive: true }); return r; };
+const settings = require('./settings.cjs');
+const sync = require('./syncfs.cjs');
+const projRoot = () => { const r = path.join(settings.home(), 'Проекты'); fs.mkdirSync(r, { recursive: true }); return r; };
 const safeName = (s) => String(s || 'Проект').replace(/[\\/:*?"<>|\x00-\x1f]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 80) || 'Проект';
 const EXT = '.mebel.json';
 // только имя файла прямо в папке проектов, без подпапок и «..»
@@ -24,13 +25,13 @@ function uniqueFile(name) {
 function summary(file, text, st) {
   const d = JSON.parse(text);
   if (d && d.project === 'room' && d.room) { // проект-помещение
-    return { file, pid: d.pid || `file:${file}`, project: 'room', name: d.name || d.room.name || 'Помещение', thumb: d.thumb || '', saved: d.saved || st.mtimeMs, size: st.size,
+    return { file, pid: d.pid || `file:${file}`, project: 'room', name: d.name || d.room.name || 'Помещение', thumb: d.thumb || '', saved: d.saved || st.mtimeMs, size: st.size, by: d.by || null,
       room: { name: d.room.name || 'Помещение', items: (d.room.items || []).length, roomType: d.room.roomType, W: d.room.room?.W, D: d.room.room?.D } };
   }
   if (!d || typeof d !== 'object' || !d.rules) return null; // не проект программы
   return {
     file, pid: d.pid || `file:${file}`, name: d.name || file.replace(/\.mebel\.json$|\.json$/i, ''), kind: d.kind, type: d.type,
-    W: d.W, H: d.H, D: d.D, thumb: d.thumb || '', saved: d.saved || st.mtimeMs, size: st.size,
+    W: d.W, H: d.H, D: d.D, thumb: d.thumb || '', saved: d.saved || st.mtimeMs, size: st.size, by: d.by || null,
     room: d.room ? { name: d.room.name || 'Помещение', items: (d.room.items || []).length } : null, side: !!d.b3dSide,
   };
 }
@@ -40,12 +41,24 @@ function projList() {
     if (f.startsWith('.') || !f.toLowerCase().endsWith('.json')) continue;
     try { const p = path.join(r, f), st = fs.statSync(p); if (!st.isFile()) continue; const s = summary(f, fs.readFileSync(p, 'utf8'), st); if (s) out.push(s); } catch { /* испорченный файл — пропускаем */ }
   }
+  // общая папка: двойники от Google Диска и отметки «открыт на другом компьютере»
+  sync.markDuplicates(out);
+  const others = sync.presenceOthers(r, settings.device().id);
+  for (const p of out) if (others[p.pid]) p.openBy = others[p.pid];
   return out;
 }
-// запись: новый файл получает имя по названию проекта; если название поменялось — файл переименовывается
-function projWrite(file, name, text) {
+// запись: новый файл получает имя по названию проекта; если название поменялось — файл переименовывается.
+// base — время сохранения версии, с которой работает окно. Если файл тем временем сохранил другой компьютер
+// (общая папка), ничего не пишем и сообщаем об этом: {conflict: {saved, by}}.
+function projWrite(file, name, text, base) {
   let f = file;
   if (f && !fs.existsSync(projFile(f))) f = null;
+  if (f && base != null) {
+    try {
+      const d = JSON.parse(fs.readFileSync(projFile(f), 'utf8'));
+      if (sync.isConflict(d, base, settings.device().id)) return { conflict: { saved: d.saved, by: d.by } };
+    } catch { /* файл испорчен или пишется — перезапишем */ }
+  }
   if (!f) f = uniqueFile(name);
   else if (!f.startsWith(safeName(name) + EXT) && !f.startsWith(safeName(name) + ' (')) {
     const nf = uniqueFile(name);
@@ -53,7 +66,7 @@ function projWrite(file, name, text) {
   }
   const p = projFile(f), tmp = p + '.tmp';
   fs.writeFileSync(tmp, text); fs.renameSync(tmp, p); // сначала во временный файл — при сбое старый проект цел
-  return f;
+  return { file: f };
 }
 
 // ---------- журнал выгрузок ----------
@@ -74,7 +87,11 @@ function register() {
   ipcMain.handle('proj:root', () => projRoot());
   ipcMain.handle('proj:list', () => projList());
   ipcMain.handle('proj:read', (e, file) => fs.readFileSync(projFile(file), 'utf8'));
-  ipcMain.handle('proj:write', (e, file, name, text) => projWrite(file, name, String(text)));
+  ipcMain.handle('proj:write', (e, file, name, text, base) => projWrite(file, name, String(text), base == null ? null : +base));
+  ipcMain.handle('proj:device', () => settings.device());
+  // отметка «этот проект открыт здесь» (обновляется раз в минуту, пока проект открыт)
+  ipcMain.handle('proj:here', (e, pid) => { try { sync.presenceSet(projRoot(), String(pid), settings.device()); } catch { /* папка недоступна */ } return true; });
+  ipcMain.handle('proj:leave', (e, pid) => { try { sync.presenceClear(projRoot(), String(pid), settings.device().id); } catch { /* нет */ } return true; });
   ipcMain.handle('proj:remove', async (e, file) => { await shell.trashItem(projFile(file)); return true; });
   ipcMain.handle('proj:open', () => shell.openPath(projRoot()));
   ipcMain.handle('exp:list', () => expList());
