@@ -26,7 +26,7 @@ input[type=checkbox]{width:16px;height:16px}
 .ddm button{border:0;text-align:left;justify-content:flex-start}
 .hist{display:flex;gap:4px}
 .hist button{width:38px;padding:0;font-size:18px}
-.app{flex:1;display:grid;grid-template-columns:var(--lw,400px) 6px minmax(0,1fr) 6px var(--rw,330px);min-height:0}
+.app{flex:1;display:grid;grid-template-columns:var(--lw,400px) var(--ls,6px) minmax(0,1fr) var(--rs,6px) var(--rw,330px);min-height:0}
 .side{background:var(--panel);overflow-y:auto;border-right:1px solid var(--line)}
 .side.right{border-right:0}
 .view canvas{display:block}
@@ -863,3 +863,26 @@ body:not(.sp-room) .only-room,body.sp-room .only-furn{display:none}
 @media (max-width:720px){ .space button{padding:0 10px} }
 .top .space+.pname{flex:0 1 220px}
 body.sp-room #menu .only-furn{display:none}
+
+/* Скрываемые боковые панели: язычок у края 3D-области */
+.edge-tog{position:absolute;top:50%;z-index:7;transform:translateY(-50%);display:flex;align-items:center;gap:6px;min-height:52px;padding:0 4px;border:1px solid var(--line);background:var(--panel);color:var(--mut,#6b7280);font-size:16px;line-height:1;box-shadow:0 4px 14px -8px rgba(20,30,50,.35);cursor:pointer;opacity:.75}
+.edge-tog:active:not(:disabled){transform:translateY(-50%)}
+.edge-tog:hover{opacity:1;color:var(--ink);background:var(--soft)}
+.edge-tog.l{left:0;border-left:0;border-radius:0 8px 8px 0}
+.edge-tog.r{right:0;border-right:0;border-radius:8px 0 0 8px}
+.edge-tog b{display:none;font-weight:500;font-size:12px;writing-mode:vertical-rl;transform:rotate(180deg);padding:6px 0}
+body.hide-r .edge-tog.r,body.hide-l .edge-tog.l{opacity:1;color:var(--ink)}
+body.hide-r .edge-tog.r b,body.hide-l .edge-tog.l b{display:block}
+body.hide-r .edge-tog.r span::before{content:"‹"}
+body.hide-r .edge-tog.r span{font-size:0}
+body.hide-r .edge-tog.r span::before{font-size:16px}
+body.hide-l .edge-tog.l span{font-size:0}
+body.hide-l .edge-tog.l span::before{content:"›";font-size:16px}
+@media (min-width:721px){
+  body.hide-r .app{--rs:0px}
+  body.hide-l .app{--ls:0px}
+  body.hide-r .app>.split[data-side=r],body.hide-l .app>.split[data-side=l]{visibility:hidden;pointer-events:none}
+  body.hide-r #specs{display:none}
+  body.hide-l #panel{visibility:hidden;overflow:hidden;border:0}
+}
+@media (max-width:720px){ .edge-tog{display:none} }

@@ -649,7 +649,7 @@ document.addEventListener('click', (e) => {
   const a = el.dataset.act;
   if (a === 'iss-fix') applyFix(+el.dataset.i, +el.dataset.f);
   if (a === 'iss-show') { const x = issues[+el.dataset.i]; sel = []; view.select(x.keys); }
-  if (a === 'iss-steps') { if (roomSide()) { $('#specs').querySelector('.issues')?.scrollIntoView({ behavior: 'smooth' }); return; } openSteps(0); }
+  if (a === 'iss-steps') { if (roomSide()) { showSide('r', true); $('#specs').querySelector('.issues')?.scrollIntoView({ behavior: 'smooth' }); return; } openSteps(0); }
   if (a === 'to-room') setTab('room');
   if (a === 'leave-module') leaveModule();
   if (a === 'module-to-furn') moduleToFurn();
@@ -1230,7 +1230,7 @@ $('#menu').addEventListener('click', (e) => {
   if (w === 'start') openStart();
   if (w === 'files') setTab('files');
   if (w === 'cut') openCutList();
-  if (w === 'spec') { setTab('asm'); $('#specs').scrollTop = 0; document.querySelectorAll('#specs details').forEach((d) => { d.open = true; }); }
+  if (w === 'spec') { showSide('r', true); setTab('asm'); $('#specs').scrollTop = 0; document.querySelectorAll('#specs details').forEach((d) => { d.open = true; }); }
   if (['csv', 'obj', 'dxf', 'json', 'png', 'b3d'].includes(w)) exportAs(w);
   b.closest('details')?.removeAttribute('open');
 });
@@ -1310,9 +1310,30 @@ document.addEventListener('keydown', (e) => {
 // Перетаскиваемые границы панелей: ширина 3D-области меняется мышью.
 const app = $('.app');
 const applyWidths = () => {
+  app.style.removeProperty('--lw'); app.style.removeProperty('--rw');
   if (ui.lw) app.style.setProperty('--lw', `${ui.lw}px`);
   if (ui.rw) app.style.setProperty('--rw', `${ui.rw}px`);
+  // Скрытая панель — нулевая ширина, 3D занимает освободившееся место.
+  if (ui.hideL) app.style.setProperty('--lw', '0px');
+  if (ui.hideR) app.style.setProperty('--rw', '0px');
+  document.body.classList.toggle('hide-l', !!ui.hideL);
+  document.body.classList.toggle('hide-r', !!ui.hideR);
+  document.querySelectorAll('[data-side-tog]').forEach((b) => {
+    const hid = b.dataset.sideTog === 'l' ? ui.hideL : ui.hideR;
+    const what = b.dataset.sideTog === 'l' ? 'левую' : 'правую';
+    b.setAttribute('aria-label', `${hid ? 'Показать' : 'Скрыть'} ${what} панель`);
+    b.setAttribute('aria-expanded', hid ? 'false' : 'true');
+  });
 };
+// Показать / скрыть боковую панель (side 'l' | 'r'; show: true/false, без него — переключить).
+function showSide(side, show) {
+  const k = side === 'l' ? 'hideL' : 'hideR';
+  const hide = show === undefined ? !ui[k] : !show;
+  if (!!ui[k] === hide) return;
+  if (hide) ui[k] = true; else delete ui[k];
+  saveUi(); applyWidths();
+}
+document.querySelectorAll('[data-side-tog]').forEach((b) => b.addEventListener('click', () => showSide(b.dataset.sideTog)));
 document.querySelectorAll('.split').forEach((h) => {
   h.addEventListener('pointerdown', (e) => {
     e.preventDefault();
@@ -1328,7 +1349,7 @@ document.querySelectorAll('.split').forEach((h) => {
     h.addEventListener('pointermove', move);
     h.addEventListener('pointerup', up, { once: true });
   });
-  h.addEventListener('dblclick', () => { delete ui.lw; delete ui.rw; app.style.removeProperty('--lw'); app.style.removeProperty('--rw'); saveUi(); });
+  h.addEventListener('dblclick', () => { delete ui.lw; delete ui.rw; applyWidths(); saveUi(); });
 });
 applyWidths();
 
