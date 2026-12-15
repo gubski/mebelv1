@@ -4,7 +4,7 @@
 
 import { DECORS, TEXTURES, HANDLES, ACCESSORIES, INNER_SLOT, DOOR_MECH, PRODUCTS, splitFinish, effTex, texName } from './model.js';
 import { baseH, topH } from './layout.js';
-import { bentProfile, flatProfile, slabOutline, halfDisc, rectPts, bbox, arcLen } from './shape.js';
+import { bentProfile, flatProfile, slabOutline, halfDisc, rectPts, bbox, arcLen, panelOutline, faceAxes, toCutCoords } from './shape.js';
 
 const RUNNERS = [250, 300, 350, 400, 450, 500, 550, 600];
 const MAT_COLORS = { back: '#c9b89f', box: '#ecebe6', top: '#ecebe7', trim: '#b8955a', clad: '#d9c4b8' };
@@ -63,13 +63,40 @@ export function splitPart(p, maxL, maxW) {
   });
 }
 
+// Форма детали из m.shape[key] (как покраска — по ключу детали): срезанные/скруглённые углы, косой торец,
+// наклон (только в «С нуля»). p.face = {ax (ось толщины), pts в плоскости детали}; контур — в раскрой и DXF.
+export const thickAx = (p) => (p.thAx != null ? p.thAx : [3, 4, 5].reduce((a, i) => (p.box[i] < p.box[a] ? i : a), 5) - 3);
+export const TILT_AX = { x: 'вокруг оси X (вперёд-назад)', y: 'вокруг оси Y (поворот)', z: 'вокруг оси Z (вбок)' };
+function applyShape(m, p, c) {
+  const sh = m.shape?.[p.key];
+  if (!sh || p.prism) return;
+  const notes = [];
+  if (sh.c?.some((k) => k && k.a > 0)) {
+    const ax = thickAx(p), [ua, va] = faceAxes(ax), U = p.box[3 + ua], V = p.box[3 + va];
+    const { pts, fixed, corners } = panelOutline(U, V, sh.c);
+    p.face = { ax, pts };
+    p.outline = toCutCoords(pts, U, V);
+    p.outlineHoles = [];
+    p.shapeSig = JSON.stringify(corners.map((k) => k && [k.t, Math.round(k.a), Math.round(k.b)]));
+    const cut = corners.filter((k) => k?.t === 'cut').length, rr = corners.filter((k) => k?.t === 'round').map((k) => Math.round(k.a));
+    if (cut) notes.push(`срез углов: ${cut}`);
+    if (rr.length) notes.push(`скругление R${[...new Set(rr)].join('/R')}`);
+    notes.push('контур — по DXF');
+    if (fixed) c.warnings.push(`«${p.name}»: срезы углов больше детали — уменьшены, чтобы поместились.`);
+  }
+  const deg = +sh.tilt?.deg || 0;
+  if (deg && m.type === 'free') { p.tilt = { ax: sh.tilt.ax || 'x', deg: Math.max(-80, Math.min(80, deg)) }; notes.push(`ставится под углом ${Math.abs(p.tilt.deg)}°`); }
+  if (notes.length) p.note = [p.note, `Фигурная: ${notes.join(', ')}`].filter(Boolean).join('; ');
+}
+
 function finish(m, c) {
   const r = m.rules, trim = r.trim ?? 10;
+  if (m.shape) for (const p of c.parts) applyShape(m, p, c);
   const maxL = r.sheetL - 2 * trim, maxW = r.sheetW - 2 * trim;
   const out = [];
   for (const p of c.parts) {
     const fits = p.mat === 'back' || p.mat === 'top' || !!p.prism || (p.L <= maxL && p.Wd <= maxW) || (p.L <= maxW && p.Wd <= maxL);
-    const pieces = !fits && r.splitBig ? splitPart(p, maxL, maxW) : null;
+    const pieces = !fits && r.splitBig && !p.face ? splitPart(p, maxL, maxW) : null;
     if (pieces) {
       out.push(...pieces);
       c.hw('Шкант 8×30', (pieces.length - 1) * Math.max(2, Math.ceil(p.Wd / 150)));
@@ -542,7 +569,7 @@ function buildFree(m) {
   for (const fp of fs) {
     const { T, L, Wd } = freeDims(fp);
     const door = fp.role === 'door';
-    const o = { key: fp.id, name: door ? 'Дверь' : fp.name || 'Панель', label: fp.name, group: door ? 'Фасады' : fp.mat === 'body' ? 'Корпус' : fp.mat === 'front' ? 'Фасады' : fp.mat === 'back' ? 'Задняя стенка' : 'Ящики', mat: fp.mat, L, Wd, T, edges: [...(fp.edges || [0, 0, 0, 0])], box: [...fp.box] };
+    const o = { key: fp.id, name: door ? 'Дверь' : fp.name || 'Панель', label: fp.name, group: door ? 'Фасады' : fp.mat === 'body' ? 'Корпус' : fp.mat === 'front' ? 'Фасады' : fp.mat === 'back' ? 'Задняя стенка' : 'Ящики', mat: fp.mat, L, Wd, T, edges: [...(fp.edges || [0, 0, 0, 0])], box: [...fp.box], thAx: AX[fp.ax] - 3 };
     if (door) {
       const n = hingesFor(fp.box[4]);
       Object.assign(o, { hinge: fp.hinge || 'l', mech: 'hinge', hinges: n, handleDir: 'v', sec: -1 });
@@ -600,7 +627,7 @@ export function cutList(parts) {
   const map = new Map();
   for (const p of parts) {
     const L = Math.round(p.L * 10) / 10, Wd = Math.round(p.Wd * 10) / 10;
-    const key = [p.name, p.mat, p.decorName, L, Wd, p.T, p.edges.join('/')].join('|');
+    const key = [p.name, p.mat, p.decorName, L, Wd, p.T, p.edges.join('/'), p.shapeSig || ''].join('|');
     const row = map.get(key) || { name: p.name, group: p.group, mat: p.mat, decorName: p.decorName, L, Wd, T: p.T, edges: p.edges, note: p.note || '', qty: 0, keys: [], ...(p.outline ? { outline: p.outline, outlineHoles: p.outlineHoles || [] } : {}) };
     row.qty++;
     row.keys.push(p.key);

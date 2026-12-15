@@ -228,13 +228,14 @@ function checkFree(m, add) {
   const fs = m.free || [];
   const nm = (p) => `«${p.name || 'Панель'}»`;
   const idx = (m, id) => m.free.findIndex((x) => x.id === id);
+  const tilted = (p) => !!+m.shape?.[p.id]?.tilt?.deg;
   if (!fs.length) add({ id: 'free-empty', text: 'В изделии пока нет ни одной детали.', why: 'Добавьте панели во вкладке «С нуля».' });
   fs.forEach((p) => {
     if (p.box.slice(3).some((v) => !(v >= 1))) add({ id: `free-zero-${p.id}`, level: 'error', text: `${nm(p)}: один из размеров меньше 1 мм.`, keys: [p.id], fixes: [{ label: 'Удалить деталь', apply: (m) => { m.free.splice(idx(m, p.id), 1); } }] });
   });
   for (let i = 0; i < fs.length; i++) for (let j = i + 1; j < fs.length; j++) {
     const a = fs[i], b = fs[j], o = overlap(a.box, b.box);
-    if (!o) continue;
+    if (!o || tilted(a) || tilted(b)) continue; // наклонная деталь: её коробка не совпадает с местом в 3D
     // детали из Базиса: паз под тонкую стенку и угловые соединения (скос, «ус») — так задумано в Базисе;
     // ошибка — только если одна деталь насквозь проходит через толщину другой
     if (a.src === 'b3d' && b.src === 'b3d') {
@@ -260,7 +261,7 @@ function checkFree(m, add) {
   // висит: ни на полу, ни в касании с другой деталью (кроме навесных — их видно по всем деталям выше пола)
   const minY = Math.min(...fs.map((p) => p.box[1]));
   fs.forEach((p) => {
-    if (fs.length < 2 || Math.abs(p.box[1] - minY) < 0.6 || /купе/i.test(p.name)) return;
+    if (fs.length < 2 || Math.abs(p.box[1] - minY) < 0.6 || /купе/i.test(p.name) || tilted(p)) return;
     if (p.src === 'b3d' && (p.mat === 'front' || p.role === 'door')) return; // фасады из Базиса держатся на петлях с зазором
     if (fs.some((q) => q !== p && contact(p.box, q.box))) return;
     const below = fs.filter((q) => q !== p && q.box[1] + q.box[4] <= p.box[1] + 0.6 && [0, 2].every((i) => Math.min(p.box[i] + p.box[i + 3], q.box[i] + q.box[i + 3]) - Math.max(p.box[i], q.box[i]) > 0.6));

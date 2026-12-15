@@ -71,3 +71,60 @@ export function bbox(pts) {
 export const perimeter = (pts) => pts.reduce((a, p, i) => { const q = pts[(i + 1) % pts.length]; return a + Math.hypot(q[0] - p[0], q[1] - p[1]); }, 0);
 export const arcLen = (r, a0, a1) => Math.abs(a1 - a0) * r;
 export { TAU };
+
+// ---------- Форма плоской детали: срезанные и скруглённые углы, косой торец ----------
+// Деталь лежит в своей плоскости (u, v) — две оси коробки кроме оси толщины, по порядку x → y → z.
+// Углы по кругу: 0 (0,0) → 1 (U,0) → 2 (U,V) → 3 (0,V). Угол: null | {t:'cut', a, b} (срез: a — вдоль u, b — вдоль v)
+// | {t:'round', a} (скругление радиусом a). Срез на всю ширину = косой торец (трапеция).
+export const faceAxes = (ax) => [0, 1, 2].filter((i) => i !== ax);
+// Названия углов для каждой оси толщины (как деталь видно спереди / сбоку / сверху).
+export const CORNER_NAMES = {
+  2: ['Низ слева', 'Низ справа', 'Верх справа', 'Верх слева'],
+  0: ['Низ сзади', 'Верх сзади', 'Верх спереди', 'Низ спереди'],
+  1: ['Слева сзади', 'Справа сзади', 'Справа спереди', 'Слева спереди'],
+};
+// Размеры углов, урезанные так, чтобы соседние срезы не заходили друг за друга. fixed — пришлось урезать.
+export function fitCorners(U, V, corners) {
+  const c = [0, 1, 2, 3].map((i) => {
+    const k = corners?.[i];
+    if (!k || !(k.a > 0)) return null;
+    const a = +k.a, b = k.t === 'round' ? a : +(k.b > 0 ? k.b : k.a);
+    return { t: k.t === 'round' ? 'round' : 'cut', a, b };
+  });
+  let fixed = false;
+  // по u: углы 0+1 (низ) и 3+2 (верх); по v: углы 0+3 и 1+2
+  const lim = (i, j, key, len) => {
+    const s = (c[i]?.[key] || 0) + (c[j]?.[key] || 0);
+    if (s <= len + 1e-6) return;
+    fixed = true;
+    const k = len / s;
+    for (const x of [c[i], c[j]]) if (x) x[key] *= k;
+  };
+  lim(0, 1, 'a', U); lim(3, 2, 'a', U); lim(0, 3, 'b', V); lim(1, 2, 'b', V);
+  for (const x of c) if (x?.t === 'round') { const r = Math.min(x.a, x.b); x.a = x.b = r; }
+  return { c, fixed };
+}
+export function panelOutline(U, V, corners, step = 8) {
+  const { c, fixed } = fitCorners(U, V, corners);
+  const P = [[0, 0], [U, 0], [U, V], [0, V]];
+  const du = [1, -1, -1, 1], dv = [1, 1, -1, -1]; // куда внутрь детали от угла
+  const pts = [];
+  for (let i = 0; i < 4; i++) {
+    const k = c[i], [x, y] = P[i];
+    if (!k) { pts.push([x, y]); continue; }
+    // приходим по стороне u = const (углы 0, 2) или v = const (углы 1, 3)
+    const first = i % 2 === 0 ? [x, y + dv[i] * k.b] : [x + du[i] * k.a, y];
+    const last = i % 2 === 0 ? [x + du[i] * k.a, y] : [x, y + dv[i] * k.b];
+    if (k.t === 'cut') { pts.push(first, last); continue; }
+    const cx = x + du[i] * k.a, cy = y + dv[i] * k.a;
+    const a0 = Math.atan2(first[1] - cy, first[0] - cx);
+    let a1 = Math.atan2(last[1] - cy, last[0] - cx);
+    if (a1 < a0) a1 += TAU;
+    for (let s = 0; s <= step; s++) { const a = a0 + ((a1 - a0) * s) / step; pts.push([cx + k.a * Math.cos(a), cy + k.a * Math.sin(a)]); }
+  }
+  // совпадающие соседние точки (срез на всю сторону) — убрать
+  const out = pts.filter((p, i) => { const q = pts[(i + 1) % pts.length]; return Math.hypot(p[0] - q[0], p[1] - q[1]) > 0.01; });
+  return { pts: out, fixed, corners: c };
+}
+// Контур для раскроя (u — вдоль длины L, v — вдоль ширины Wd): если деталь длиннее по v — поворот на 90°.
+export const toCutCoords = (pts, U, V) => (U >= V ? pts.map(([u, v]) => [u, v]) : pts.map(([u, v]) => [v, U - u]));

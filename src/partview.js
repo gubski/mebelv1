@@ -27,9 +27,19 @@ export function createPartView(host) {
     group.clear();
     if (!p) return;
     const L = p.L * S, Wd = p.Wd * S, T = p.T * S;
-    const geo = new THREE.BoxGeometry(L, Wd, T);
+    // фигурная деталь (срезы, скругления, круглый торец): настоящий контур, кромки по контуру не рисуем
+    let geo;
+    if (p.outline) {
+      const sh = new THREE.Shape(p.outline.map(([u, v]) => new THREE.Vector2(u * S - L / 2, v * S - Wd / 2)));
+      for (const h of p.outlineHoles || []) sh.holes.push(new THREE.Path(h.map(([u, v]) => new THREE.Vector2(u * S - L / 2, v * S - Wd / 2))));
+      geo = new THREE.ExtrudeGeometry(sh, { depth: T, bevelEnabled: false, curveSegments: 1 });
+      geo.translate(0, 0, -T / 2);
+      // развёртка текстуры: как у коробки — 0..1 по длине и ширине
+      const pos = geo.attributes.position, uv = geo.attributes.uv;
+      for (let i = 0; i < pos.count; i++) uv.setXY(i, pos.getX(i) / L + 0.5, pos.getY(i) / Wd + 0.5);
+    } else geo = new THREE.BoxGeometry(L, Wd, T);
     const board = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ color: p.color, map: p.texture ? textureFor(p.texture, p.L, p.Wd) : null, roughness: (SURFACE[p.texture] || SURFACE.none).roughness, metalness: (SURFACE[p.texture] || SURFACE.none).metalness }));
-    board.add(new THREE.LineSegments(new THREE.EdgesGeometry(geo), new THREE.LineBasicMaterial({ color: '#2b2f36' })));
+    board.add(new THREE.LineSegments(new THREE.EdgesGeometry(geo, 30), new THREE.LineBasicMaterial({ color: '#2b2f36' })));
     group.add(board);
     // кромки: [Д1 сверху, Д2 снизу, Ш1 слева, Ш2 справа]
     const k = 0.004;
@@ -40,7 +50,7 @@ export function createPartView(host) {
       [k, Wd, L / 2 + k / 2, 0],
     ];
     p.edges.forEach((e, i) => {
-      if (!e) return;
+      if (!e || p.outline) return;
       const [w, h, x, y] = strips[i];
       const strip = new THREE.Mesh(new THREE.BoxGeometry(w, h, T * 1.02), new THREE.MeshStandardMaterial({ color: e >= edgeVisible ? EDGE_COLORS.thick : EDGE_COLORS.thin }));
       strip.position.set(x, y, 0);

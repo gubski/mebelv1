@@ -1,7 +1,8 @@
 import { lang, setLang, tr } from './i18n.js';
 import { ISLAND_ENDS, ISLAND_DEFAULT, exampleWardrobe, newProduct, migrate, compartment, newId, presetSection, TEXTURES, splitFinish, joinFinish, effTex, LIB_TEX_NAMES, DOOR_SYSTEMS, DOOR_MECH, HANDLE_DIRS, DECORS, BRAND_DECORS, linkDecorPhotos, FILLS, FRONTS, BASES, TOPS, PRODUCTS, SECTION_PRESETS, DEFAULT_RULES, DEFAULT_TABLE, DEFAULT_FREE, productOptions, normalizeFree, fromBasis } from './model.js';
 import { solve, setSectionWidth, setCompHeight } from './layout.js';
-import { build, cutList, sameParts, decorInfo, slideCount } from './rules.js';
+import { build, cutList, sameParts, decorInfo, slideCount, thickAx, TILT_AX } from './rules.js';
+import { CORNER_NAMES, faceAxes, panelOutline } from './shape.js';
 import { decorPal } from './decorpal.js';
 import { createView } from './view3d.js';
 import { createPartView, EDGE_COLORS } from './partview.js';
@@ -746,8 +747,37 @@ function selHtml() {
     ? `<h3>Выбрано: ${esc(one.name)}</h3><p>${n1(one.L)} × ${n1(one.Wd)} × ${one.T} мм · ${MAT_NAMES[one.mat]} · ${esc(one.decorName)}<br>Кромка: ${one.edges.map((e) => (e ? mm(e) : '–')).join(' / ')}${one.note ? `<br><b>Примечание:</b> ${esc(one.note)}` : ''}</p>${simple() ? '' : `<button data-act="show-part" data-k="${esc(one.key)}">Открыть во вкладке «Детали»</button>`}`
     : `<h3>Выбрано деталей: ${ps.length}</h3><p>${Object.entries(counts).map(([k, v]) => `${esc(k)} × ${v}`).join(', ')}<br>Площадь: ${n1(area)} м²</p>`;
   const paintRow = `<div class="sel-paint"><span class="hint">Покрасить ${one ? 'деталь' : 'выбранные'}:</span>${decorPal(null, (k) => `data-act="sel-paint" data-c="${k}"`)}</div>`;
-  return `<section class="blk pick">${head}${doorHtml(ps)}${paintRow}
+  return `<section class="blk pick">${head}${doorHtml(ps)}${one ? shapeHtml(one) : ''}${paintRow}
     <div class="row2"><button data-act="sel-clear">Снять выделение</button></div>${one ? tip : ''}</section>`;
+}
+// «Форма детали»: срезать или скруглить углы, косой торец (срез на всю сторону), наклон в «С нуля».
+const SHP_T = { '': 'Прямой', cut: 'Срез', round: 'Скругление' };
+let shpOpen = false;
+function shapeHtml(p) {
+  if (p.prism || p.bent || p.mat === 'hw' || !p.box) return '';
+  const sh = m.shape?.[p.key] || {}, c = sh.c || [], ax = thickAx(p), [ua, va] = faceAxes(ax);
+  const U = p.box[3 + ua], V = p.box[3 + va], names = CORNER_NAMES[ax];
+  // превью: деталь, как её видно (y вверх), с размерами по сторонам
+  const k = 150 / Math.max(U, V), w = U * k, h = V * k, flipV = ax !== 1;
+  const pts = panelOutline(U, V, c).pts.map(([u, v]) => `${(6 + u * k).toFixed(1)},${(6 + (flipV ? V - v : v) * k).toFixed(1)}`).join(' ');
+  // углы на превью — места подписей 1–4 (как в списке ниже)
+  const P = [[0, 0], [U, 0], [U, V], [0, V]].map(([u, v]) => [6 + u * k, 6 + (flipV ? V - v : v) * k]);
+  const svg = `<svg class="shp-svg" viewBox="0 0 ${w + 12} ${h + 12}" width="${w + 12}" height="${h + 12}"><polygon points="${pts}"/>${P.map(([x, y], i) => `<text x="${x + (x > w / 2 ? -9 : 9)}" y="${y + (y > h / 2 ? -5 : 13)}" text-anchor="middle">${i + 1}</text>`).join('')}</svg>`;
+  const row = (i) => {
+    const q = c[i] || {}, t = q.a > 0 ? q.t || 'cut' : '';
+    return `<div class="shp-row"><span class="shp-n">${i + 1}</span><div class="shp-c"><span class="shp-l">${names[i]}</span><div class="shp-in">
+      <select data-act="shp-t" data-i="${i}">${Object.entries(SHP_T).map(([v, l]) => `<option value="${v}" ${v === t ? 'selected' : ''}>${l}</option>`).join('')}</select>
+      ${t ? `<input type="number" min="1" step="1" data-act="shp-a" data-i="${i}" value="${Math.round(q.a)}" title="${t === 'round' ? 'Радиус, мм' : 'Срез по горизонтали на превью, мм'}">` : ''}
+      ${t === 'cut' ? `<input type="number" min="1" step="1" data-act="shp-b" data-i="${i}" value="${Math.round(q.b || q.a)}" title="Срез по вертикали на превью, мм">` : ''}</div></div></div>`;
+  };
+  const tilt = m.type === 'free' ? `<label class="lbl">Наклон детали</label><div class="shp-row"><select data-act="shp-tax">${Object.entries(TILT_AX).map(([v, l]) => `<option value="${v}" ${v === (sh.tilt?.ax || 'x') ? 'selected' : ''}>${l}</option>`).join('')}</select>
+      <input type="number" min="-80" max="80" step="1" data-act="shp-deg" value="${Math.round(sh.tilt?.deg || 0)}" title="Угол, градусов">°</div>` : '';
+  const any = c.some((q) => q?.a > 0) || +sh.tilt?.deg;
+  return `<details class="shp" ${shpOpen || any ? 'open' : ''}><summary>Форма детали${any ? ' · изменена' : ''}</summary>
+    <div class="shp-box">${svg}<p class="hint">${Math.round(U)} × ${Math.round(V)} мм. Срез угла на всю сторону — косой торец.</p></div>
+    ${[0, 1, 2, 3].map(row).join('')}
+    <div class="row2"><button data-act="shp-all" data-t="round">Скруглить все углы R50</button><button data-act="shp-all" data-t="cut">Срезать все углы 50</button>${any ? '<button data-act="shp-reset">Сбросить форму</button>' : ''}</div>
+    ${tilt}<p class="hint">Форма уходит в раскрой (контур для ЧПУ в DXF), на чертежи и в 3D.</p></details>`;
 }
 const segBtns = (act, f, obj, cur) => `<div class="seg">${Object.entries(obj).map(([k, v]) => `<button data-act="${act}" data-f="${f}" data-v="${k}" aria-pressed="${k === cur}">${esc(v)}</button>`).join('')}</div>`;
 const same = (arr) => (arr.length && arr.every((x) => x === arr[0]) ? arr[0] : null);
@@ -860,6 +890,7 @@ document.addEventListener('input', (e) => {
   const lab = el.closest('.rgbl');
   lab.querySelectorAll('input').forEach((x) => { if (x !== el) x.value = el.value; });
 });
+document.addEventListener('toggle', (e) => { if (e.target.classList?.contains('shp')) shpOpen = e.target.open; }, true);
 document.addEventListener('click', (e) => { const el = e.target.closest('[data-kind]'); if (el && el.tagName === 'BUTTON') finishEvent(el, false); });
 document.addEventListener('change', (e) => { if (e.target.dataset?.kind) finishEvent(e.target, true); });
 
@@ -1057,6 +1088,23 @@ document.addEventListener('change', (e) => {
   if (a === 'isl' && el.value !== '' && Number.isFinite(+el.value)) commit((m) => { m.island[el.dataset.k] = Math.max(0, parseFloat(el.value)); });
   if (a === 'isl-s') commit((m) => { m.island[el.dataset.k] = el.dataset.k === 'endDoors' ? +el.value : el.value; });
   if (a === 'isl-b') commit((m) => { m.island[el.dataset.k] = el.checked; });
+  if (/^shp-(t|a|b|tax|deg)$/.test(a) && sel.length === 1) {
+    const key = sel[0], i = +el.dataset.i, p = built.parts.find((x) => x.key === key);
+    if (/^shp-(a|b|deg)$/.test(a) && !(el.value !== '' && Number.isFinite(+el.value))) return;
+    commit((m) => {
+      m.shape ||= {};
+      const sh = (m.shape[key] ||= {}), c = (sh.c ||= [null, null, null, null]);
+      const dflt = Math.round(Math.min(50, (p ? Math.min(...p.box.slice(3).filter((v, j) => j !== thickAx(p))) : 100) / 3));
+      if (a === 'shp-t') c[i] = el.value ? { t: el.value, a: c[i]?.a || dflt, ...(el.value === 'cut' ? { b: c[i]?.b || c[i]?.a || dflt } : {}) } : null;
+      if (a === 'shp-a' && c[i]) c[i].a = Math.max(1, +el.value);
+      if (a === 'shp-b' && c[i]) c[i].b = Math.max(1, +el.value);
+      if (a === 'shp-tax') sh.tilt = { ax: el.value, deg: sh.tilt?.deg || 0 };
+      if (a === 'shp-deg') sh.tilt = { ax: sh.tilt?.ax || 'x', deg: Math.max(-80, Math.min(80, +el.value)) };
+      if (!c.some(Boolean)) delete sh.c;
+      if (!+sh.tilt?.deg) delete sh.tilt;
+      if (!Object.keys(sh).length) delete m.shape[key];
+    });
+  }
   if (a === 'rule-b') commit((m) => { m.rules[el.dataset.k] = el.checked; });
   if (a === 'fronts-view') { view.setFronts(el.value); view.update(m, built); }
   if (a === 'paint-scope') paint.scope = el.value;
@@ -1103,6 +1151,11 @@ document.addEventListener('click', (e) => {
   const sd = () => [...new Map(selParts().filter((p) => p.name === 'Дверь').map((p) => { const k = p.foldOf || p.key; return [k, built.parts.find((x) => x.key === k)]; })).values()];
   if (a === 'sel-clear') setSel([]);
   if (a === 'hw-show') { const ids = view.hwList().map((h, i) => (h.name === el.dataset.n ? `hw:${i}` : null)).filter(Boolean); sel = []; view.select(ids); if (!ids.length) showNote('Эта фурнитура в 3D не рисуется (или выключена в меню «Вид»).'); }
+  if (a === 'shp-all' && sel.length === 1) {
+    const key = sel[0], t = el.dataset.t;
+    commit((m) => { m.shape ||= {}; const sh = (m.shape[key] ||= {}); sh.c = [0, 1, 2, 3].map(() => (t === 'round' ? { t, a: 50 } : { t, a: 50, b: 50 })); });
+  }
+  if (a === 'shp-reset' && sel.length === 1) { const key = sel[0]; commit((m) => { if (m.shape) delete m.shape[key]; }); }
   if (a === 'sel-paint') { const keys = [...sel]; commit((m) => { keys.forEach((k) => { m.paint[k] = el.dataset.c; }); }); }
   if (a === 'door-cfg') {
     const ps = [...sd(), ...selParts().filter((p) => el.dataset.f === 'handle' && p.name === 'Фасад ящика')];

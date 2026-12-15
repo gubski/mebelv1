@@ -266,6 +266,10 @@ export function drawingSvg(m, built, view, withFronts = true) {
   const dimV = (y1, y2, x, label, lvl) => { const xx = x + lvl * u * 2.6; dims.push(`<g class="dim"><line x1="${x}" y1="${y1}" x2="${xx + Math.sign(lvl) * u * 0.5}" y2="${y1}"/><line x1="${x}" y1="${y2}" x2="${xx + Math.sign(lvl) * u * 0.5}" y2="${y2}"/><line x1="${xx}" y1="${y1}" x2="${xx}" y2="${y2}" marker-start="url(#ar)" marker-end="url(#ar)"/><text x="${xx - u * 0.45}" y="${(y1 + y2) / 2}" font-size="${u * 1.1}" text-anchor="middle" transform="rotate(-90 ${xx - u * 0.45} ${(y1 + y2) / 2})">${label}</text></g>`); };
   const Y = (y) => flip(y);
   const fx = (v) => R(v);
+  // деталь со срезанными/скруглёнными углами видна плоскостью — рисуем её контур
+  const VIEW_AX = { front: 2, side: 0, top: 1 };
+  const faceOn = (p) => p.face && !p.tilt && p.face.ax === VIEW_AX[view];
+  const facePts = (p) => { const b = p.box; return p.face.pts.map(([u, v]) => (view === 'front' ? [b[0] + u, Y(b[1] + v)] : view === 'side' ? [b[2] + v, Y(b[1] + u)] : [b[0] + u, b[2] + v])); };
   if (view === 'front') {
     dimH(0, m.W, Y(minY), fx(m.W), 1.6);
     dimV(Y(maxY), Y(minY), minX, fx(maxY - minY), -1.6);
@@ -295,6 +299,7 @@ export function drawingSvg(m, built, view, withFronts = true) {
     ${parts.map(({ p, r }) => (view === 'top' && p.prism
     // фигурная деталь сверху — её настоящий контур (круглый торец, гнутые двери, рифление)
     ? `<path d="${[p.prism.pts, ...(p.prism.holes || [])].map((pts) => `M${pts.map(([x, z]) => `${R(x * 10) / 10} ${R(z * 10) / 10}`).join(' L')} Z`).join(' ')}" fill-rule="evenodd" class="dp dp-${p.mat}"/>`
+    : faceOn(p) ? `<path d="M${facePts(p).map(([x, y]) => `${R(x * 10) / 10} ${R(y * 10) / 10}`).join(' L')} Z" class="dp dp-${p.mat}"/>`
     : `<rect x="${r[0]}" y="${view === 'top' ? r[1] : Y(r[1] + r[3])}" width="${r[2]}" height="${r[3]}" class="dp dp-${p.mat}"/>`)).join('')}
     ${dims.join('')}
     <text x="${maxX + pad * 0.9}" y="${(view === 'top' ? maxY : Y(minY)) + pad * 0.85}" font-size="${u * 1}" text-anchor="end" class="sz">${esc(m.name)} · ${R(m.W)} × ${R(m.H)} × ${R(m.D)} мм</text></svg>`;

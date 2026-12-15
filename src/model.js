@@ -327,11 +327,12 @@ export function toFree(m, built) {
   const auto = new Set(['Петля накладная', 'Конфирмат', ...Object.values(HANDLES).map((h) => h.hw)]);
   const hwFree = Object.entries(built.hardware).filter(([k]) => !auto.has(k)).map(([name, n]) => ({ name, n }));
   const thin = (p) => { const [, , , w, h, d] = p.box; const ds = [w, h, d].map((v) => Math.abs(v - p.T)); return 'xyz'[ds.indexOf(Math.min(...ds))]; };
-  const paint = {};
+  const paint = {}, shape = {};
   const free = parts.map((p) => {
     const fp = freePart({ name: p.name, mat: p.mat, ax: thin(p), box: [...p.box], edges: [...p.edges], role: p.name === 'Дверь' && p.hinge ? 'door' : 'panel', hinge: p.hinge });
     if (m.paint?.[p.key]) paint[fp.id] = m.paint[p.key];
+    if (m.shape?.[p.key]) shape[fp.id] = JSON.parse(JSON.stringify(m.shape[p.key]));
     return fp;
   });
-  return { ...m, version: 2, kind: 'free', type: 'free', rules: { ...DEFAULT_FREE, t: m.rules.t || 18 }, sections: [], doorCfg: {}, paint, free, hwFree };
+  return { ...m, version: 2, kind: 'free', type: 'free', rules: { ...DEFAULT_FREE, t: m.rules.t || 18 }, sections: [], doorCfg: {}, paint, shape, free, hwFree };
 }

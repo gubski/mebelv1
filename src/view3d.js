@@ -220,6 +220,39 @@ export function createView(host, { onPick, onHolo = () => {}, onMove = () => {},
     meshes.push(mesh);
     return mesh;
   };
+  // плоская деталь с формой (срезанные/скруглённые углы, косой торец): контур в плоскости детали,
+  // вытянутый на толщину по оси p.face.ax. Перестановка осей чётная (циклическая) — грани не выворачиваются.
+  const CYC = { 2: [0, 1, 2], 0: [1, 2, 0], 1: [2, 0, 1] }; // локальные (a, b, толщина) → оси мира
+  const addFace = (p, [x, y, z, w, h, d], mat) => {
+    const { ax, pts } = p.face, map = CYC[ax], size = [w, h, d];
+    // контур задан в (u, v) — по порядку осей x → y → z; для толщины по y локальные (a, b) = (z, x)
+    const ab = ax === 1 ? pts.map(([u, v]) => [v, u]) : pts;
+    const sh = new THREE.Shape(ab.map(([a, b]) => new THREE.Vector2(a * S, b * S)));
+    const geo = new THREE.ExtrudeGeometry(sh, { depth: size[ax] * S, steps: 1, curveSegments: 1, bevelEnabled: false });
+    for (const name of ['position', 'normal']) {
+      const at = geo.attributes[name], arr = at.array;
+      for (let i = 0; i < at.count; i++) {
+        const l = [arr[i * 3], arr[i * 3 + 1], arr[i * 3 + 2]], o = [0, 0, 0];
+        for (let k = 0; k < 3; k++) o[map[k]] = l[k] - (name === 'position' ? (size[map[k]] * S) / 2 : 0);
+        arr[i * 3] = o[0]; arr[i * 3 + 1] = o[1]; arr[i * 3 + 2] = o[2];
+      }
+      at.needsUpdate = true;
+    }
+    if (mat.map && mat.userData.tk) {
+      const ts = texSet(mat.userData.tk), thin = ax;
+      const grain = p.grain ?? [0, 1, 2].filter((k) => k !== thin).sort((a, b) => size[b] - size[a] || (a === 1 ? -1 : 1))[0];
+      const front = p.mat === 'front' || p.mat === 'top';
+      boxUV(geo, { size, org: front ? [x, y, z] : [0, 0, 0], grain, tile: ts.tile, shift: front ? [0, 0] : hashShift(p.id || p.key, ts.tile), S });
+    }
+    const mesh = new THREE.Mesh(geo, mat);
+    mesh.position.set((x + w / 2 - curM.W / 2) * S, (y + h / 2) * S, (z + d / 2 - curM.D / 2) * S);
+    mesh.castShadow = mesh.receiveShadow = true;
+    mesh.userData.part = p;
+    mesh.add(new THREE.LineSegments(new THREE.EdgesGeometry(geo, 30), edgeMat));
+    target.add(mesh);
+    meshes.push(mesh);
+    return mesh;
+  };
   // фигурная деталь: контур в плане (x, z), вытянутый вверх (см. shape.js). Развёртка текстуры в мм:
   // сверху/снизу — по плану, по бокам — вдоль контура и по высоте.
   const addPrism = (p, pr, mat) => {
@@ -260,9 +293,13 @@ export function createView(host, { onPick, onHolo = () => {}, onMove = () => {},
       byKey.set(p.key, target);
       const pp = pre ? { ...p, id: pre + p.key, item: curItem } : p;
       const isFrontPanel = p.name === 'Дверь' || p.name === 'Фасад ящика';
+      let mesh = null;
       if (p.prism) addPrism(pp, p.prism, matFor(p));
-      else if (!isFrontPanel || style === 'flat') addBox(pp, p.box, matFor(p));
+      else if (p.face) mesh = addFace(pp, p.box, matFor(p));
+      else if (!isFrontPanel || style === 'flat') mesh = addBox(pp, p.box, matFor(p));
       else frontStyled(pp, style, addBox);
+      // наклонная деталь («С нуля»): поворот вокруг своего центра
+      if (mesh && p.tilt) mesh.rotation[p.tilt.ax] = (p.tilt.deg * Math.PI) / 180;
       if (p.mirror) addBox(pp, [p.box[0] + 40, p.box[1] + 60, p.box[2] + p.box[5], p.box[3] - 80, p.box[4] - 120, 2], mirrorMat, false);
       if (isFrontPanel && fronts !== 'hidden') addHandle(m, p, target);
     }
