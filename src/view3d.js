@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { tr } from './i18n.js';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { TransformControls } from 'three/examples/jsm/controls/TransformControls.js';
@@ -78,6 +79,7 @@ export function createView(host, { onPick, onHolo = () => {}, onMove = () => {},
   scene.add(dimsG);
   const dimMat = new THREE.LineBasicMaterial({ color: '#1f5fbf', depthTest: false, transparent: true, toneMapped: false });
   function dimLabel(text, size) {
+    text = tr(text);
     const c = document.createElement('canvas'), fs = 64;
     const g = c.getContext('2d');
     g.font = `600 ${fs}px system-ui, sans-serif`;

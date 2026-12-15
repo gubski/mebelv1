@@ -1,5 +1,6 @@
 import { cutList } from './rules.js';
 import { zipSync } from 'fflate';
+import { tr, trText } from './i18n.js';
 
 export const MAT_NAMES = { body: 'ЛДСП корпус', front: 'ЛДСП фасад', box: 'ЛДСП ящики', back: 'ХДФ', top: 'Столешница' };
 const fmt = (v) => String(Math.round(v * 10) / 10).replace('.', ',');
@@ -14,6 +15,9 @@ export let onDownloadError = (msg) => alert(msg);
 export function setDownloadError(fn) { onDownloadError = fn; }
 
 export async function download(name, data, type = 'text/plain') {
+  // Английский интерфейс: таблицы, SVG и HTML выгружаются тоже по-английски (проект .json — нет, это данные).
+  name = tr(name);
+  if (typeof data === 'string' && /csv|svg|html|text\/plain/.test(type) && !/\.(json|obj|dxf)$/i.test(name)) data = trText(data);
   const blob = data instanceof Blob ? data : new Blob([data], { type });
   if (DL) {
     let filename = name, out = blob;
@@ -76,7 +80,7 @@ export function toDXF(m, built, holes = null) {
   const line = (layer, x1, y1, x2, y2) => add(0, 'LINE', 8, layer, 10, f(x1), 20, f(y1), 30, 0, 11, f(x2), 21, f(y2), 31, 0);
   const circle = (layer, x, y, r) => add(0, 'CIRCLE', 8, layer, 10, f(x), 20, f(y), 30, 0, 40, f(r));
   // кириллица — как \U+0410: файл остаётся чистым ASCII, CAD-программы показывают буквы
-  const uni = (t) => String(t).replace(/[^\x20-\x7e]/g, (c) => `\\U+${c.charCodeAt(0).toString(16).toUpperCase().padStart(4, '0')}`);
+  const uni = (t) => tr(String(t)).replace(/[^\x20-\x7e]/g, (c) => `\\U+${c.charCodeAt(0).toString(16).toUpperCase().padStart(4, '0')}`);
   const text = (x, y, hgt, t) => add(0, 'TEXT', 8, 'TEXT', 10, f(x), 20, f(y), 30, 0, 40, f(hgt), 1, uni(t));
   let x = 0, y = 0, rowH = 0;
   const maxW = 6000;

@@ -685,6 +685,7 @@ body.dark .cost-t td.n,body.dark .as-tab td:first-child{color:var(--ink)}
 body.dark .sheet,body.dark .drawing,body.dark .part-svg,body.dark .label,body.dark .room-views figure,body.dark .as-fig{color:#1b1f24}
 body.dark .ws-bad{color:#ff8a80}
 body.dark .toast{border-color:#5a2a26}
+.langbtn{min-width:34px;padding:0 8px;font-size:12px;font-weight:600;letter-spacing:.04em}
 .themebtn{min-width:34px;padding:0 8px;display:inline-flex;align-items:center;justify-content:center}
 @media print{body.dark{--panel:#fff;--ink:#000;--bg:#fff;--line:#ccc;--mut:#555}}
 

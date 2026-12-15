@@ -1,6 +1,6 @@
 // Настольная версия «Мебель 3D»: окно Electron с тем же приложением (app/index.html = dist/mebel.html).
 // Интернет не нужен. Всё, что приложение «скачивает» (раскрой, DXF, проект…), сохраняется через обычное окно «Сохранить как».
-const { app, BrowserWindow, Menu, dialog, shell, session } = require('electron');
+const { app, BrowserWindow, Menu, dialog, shell, session, ipcMain } = require('electron');
 const path = require('path'), fs = require('fs');
 const libfs = require('./libfs.cjs');
 const store = require('./store.cjs');
@@ -42,43 +42,55 @@ function createWindow() {
 // любое «скачивание» из приложения → окно «Сохранить как»
 function hookDownloads() {
   session.defaultSession.on('will-download', (e, item) => {
-    item.setSaveDialogOptions({ title: 'Сохранить файл', defaultPath: path.join(saveDir(), item.getFilename()), buttonLabel: 'Сохранить' });
+    item.setSaveDialogOptions({ title: T('Сохранить файл'), defaultPath: path.join(saveDir(), item.getFilename()), buttonLabel: T('Сохранить') });
     // сохранённое попадает в «Мои файлы → Выгрузки»
     item.once('done', (ev, state) => { if (state === 'completed' && item.getSavePath()) store.logExport(item.getSavePath()); });
   });
 }
 
 const run = (js) => win?.webContents.executeJavaScript(js, true).catch(() => {});
+// Язык меню следует за языком интерфейса (окно сообщает его через app:lang).
+let lang = 'ru';
+const EN = {
+  'О программе': 'About', 'Скрыть': 'Hide', 'Выйти': 'Quit', 'Файл': 'File', 'Открыть проект…': 'Open project…',
+  'Папка с сохранёнными файлами': 'Saved files folder', 'Папка проектов': 'Projects folder', 'Папка библиотеки (Загрузки)': 'Library folder (Downloads)',
+  'Закрыть окно': 'Close window', 'Выход': 'Exit', 'Правка': 'Edit', 'Вырезать': 'Cut', 'Копировать': 'Copy', 'Вставить': 'Paste',
+  'Выделить всё': 'Select all', 'Вид': 'View', 'Перезапустить страницу': 'Reload page', 'Обычный размер': 'Actual size', 'Крупнее': 'Zoom in',
+  'Мельче': 'Zoom out', 'Во весь экран': 'Full screen', 'Инструменты разработчика': 'Developer tools', 'Справка': 'Help', 'Версия': 'Version',
+  'Где хранятся данные программы': 'Where the program data is stored', 'Сохранить файл': 'Save file', 'Сохранить': 'Save',
+};
+const T = (s) => (lang === 'en' && EN[s]) || s;
 function buildMenu() {
   const mac = process.platform === 'darwin';
   const tpl = [
-    ...(mac ? [{ label: NAME, submenu: [{ role: 'about', label: `О программе ${NAME}` }, { type: 'separator' }, { role: 'hide', label: 'Скрыть' }, { role: 'quit', label: 'Выйти' }] }] : []),
-    { label: 'Файл', submenu: [
-      { label: 'Открыть проект…', accelerator: 'CmdOrCtrl+O', click: () => run("document.getElementById('file')?.click()") },
-      { label: 'Папка с сохранёнными файлами', click: () => shell.openPath(saveDir()) },
-      { label: 'Папка проектов', click: () => shell.openPath(store.projRoot()) },
-      { label: 'Папка библиотеки (Загрузки)', click: () => shell.openPath(libfs.root()) },
+    ...(mac ? [{ label: NAME, submenu: [{ role: 'about', label: `${T('О программе')} ${NAME}` }, { type: 'separator' }, { role: 'hide', label: T('Скрыть') }, { role: 'quit', label: T('Выйти') }] }] : []),
+    { label: T('Файл'), submenu: [
+      { label: T('Открыть проект…'), accelerator: 'CmdOrCtrl+O', click: () => run("document.getElementById('file')?.click()") },
+      { label: T('Папка с сохранёнными файлами'), click: () => shell.openPath(saveDir()) },
+      { label: T('Папка проектов'), click: () => shell.openPath(store.projRoot()) },
+      { label: T('Папка библиотеки (Загрузки)'), click: () => shell.openPath(libfs.root()) },
       { type: 'separator' },
-      mac ? { role: 'close', label: 'Закрыть окно' } : { role: 'quit', label: 'Выход' },
+      mac ? { role: 'close', label: T('Закрыть окно') } : { role: 'quit', label: T('Выход') },
     ] },
-    { label: 'Правка', submenu: [
-      { role: 'cut', label: 'Вырезать' }, { role: 'copy', label: 'Копировать' }, { role: 'paste', label: 'Вставить' }, { role: 'selectAll', label: 'Выделить всё' },
+    { label: T('Правка'), submenu: [
+      { role: 'cut', label: T('Вырезать') }, { role: 'copy', label: T('Копировать') }, { role: 'paste', label: T('Вставить') }, { role: 'selectAll', label: T('Выделить всё') },
     ] },
-    { label: 'Вид', submenu: [
-      { role: 'reload', label: 'Перезапустить страницу' },
+    { label: T('Вид'), submenu: [
+      { role: 'reload', label: T('Перезапустить страницу') },
       { type: 'separator' },
-      { role: 'resetZoom', label: 'Обычный размер' }, { role: 'zoomIn', label: 'Крупнее' }, { role: 'zoomOut', label: 'Мельче' },
+      { role: 'resetZoom', label: T('Обычный размер') }, { role: 'zoomIn', label: T('Крупнее') }, { role: 'zoomOut', label: T('Мельче') },
       { type: 'separator' },
-      { role: 'togglefullscreen', label: 'Во весь экран' },
-      { role: 'toggleDevTools', label: 'Инструменты разработчика' },
+      { role: 'togglefullscreen', label: T('Во весь экран') },
+      { role: 'toggleDevTools', label: T('Инструменты разработчика') },
     ] },
-    { label: 'Справка', submenu: [
-      { label: `Версия ${app.getVersion()}`, enabled: false },
-      { label: 'Где хранятся данные программы', click: () => shell.openPath(app.getPath('userData')) },
+    { label: T('Справка'), submenu: [
+      { label: `${T('Версия')} ${app.getVersion()}`, enabled: false },
+      { label: T('Где хранятся данные программы'), click: () => shell.openPath(app.getPath('userData')) },
     ] },
   ];
   Menu.setApplicationMenu(Menu.buildFromTemplate(tpl));
 }
+ipcMain.handle('app:lang', (e, l) => { l = l === 'en' ? 'en' : 'ru'; if (l !== lang) { lang = l; buildMenu(); } });
 
 app.on('second-instance', () => { if (win) { if (win.isMinimized()) win.restore(); win.focus(); } });
 app.whenReady().then(() => { libfs.register(); store.register(); hookDownloads(); buildMenu(); createWindow(); });

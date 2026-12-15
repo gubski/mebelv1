@@ -1,3 +1,4 @@
+import { lang, setLang, tr } from './i18n.js';
 import { exampleWardrobe, newProduct, migrate, compartment, newId, presetSection, TEXTURES, splitFinish, joinFinish, effTex, LIB_TEX_NAMES, DOOR_SYSTEMS, DOOR_MECH, HANDLE_DIRS, DECORS, BRAND_DECORS, linkDecorPhotos, FILLS, FRONTS, BASES, TOPS, PRODUCTS, SECTION_PRESETS, DEFAULT_RULES, DEFAULT_TABLE, DEFAULT_FREE, productOptions, normalizeFree, fromBasis } from './model.js';
 import { solve, setSectionWidth, setCompHeight } from './layout.js';
 import { build, cutList, sameParts, decorInfo, slideCount } from './rules.js';
@@ -73,8 +74,9 @@ function recompute() {
   }
   if (space === 'furn') furn = m;
   // новый проект (пример, вопросы, эскиз, новое помещение) получает свой номер — и своё место в «Мои файлы»
-  if (!furn.pid) { furn.pid = newPid(); bornNew.add(furn.pid); }
-  if (RM && !RM.pid) { RM.pid = newPid(); bornNew.add(RM.pid); }
+  // (в английском интерфейсе стандартное имя нового проекта тоже по-английски)
+  if (!furn.pid) { furn.pid = newPid(); bornNew.add(furn.pid); if (furn.name) furn.name = tr(furn.name); }
+  if (RM && !RM.pid) { RM.pid = newPid(); bornNew.add(RM.pid); if (RM.name) RM.name = tr(RM.name); }
   try {
     localStorage.setItem(KEY, JSON.stringify(furn));
     if (RM) localStorage.setItem(ROOMKEY, JSON.stringify(RM)); else localStorage.removeItem(ROOMKEY);
@@ -505,6 +507,7 @@ function openStart() {
       ${RM && RM.items.length ? `<button data-st="room-continue">Продолжить помещение: ${esc(RM.name)} (${RM.items.length})</button>` : ''}
       <button data-st="example">Пример: шкаф 30605977</button>
       <button data-st="open">Открыть проект или файл Базиса…</button>
+      <button data-act="lang" class="st-lang">${lang === 'en' ? 'Русский' : 'English'}</button>
     </div>
   </div>`;
   st.hidden = false;
@@ -656,6 +659,7 @@ document.addEventListener('click', (e) => {
   if (a === 'toast-close') hideToast();
   if (a === 'next-step') { const n = nextStep(); if (n) setTab(n); return; }
   if (a === 'theme') setTheme(!document.body.classList.contains('dark'));
+  if (a === 'lang') { setLang(lang === 'en' ? 'ru' : 'en'); langLabels(); }
   if (a === 'look-reset') { view.setLook({ explode: 0, ghost: 0, dims: false, hw: true }); document.querySelectorAll('[data-look]').forEach((x) => { if (x.type === 'checkbox') { if (x.dataset.look !== 'real') x.checked = x.dataset.look === 'hw'; } else x.value = 0; }); }
   if (a === 'step-prev') openSteps(stepAt - 1);
   if (a === 'step-next') { if (stepAt < issues.length - 1) openSteps(stepAt + 1); else { closeModal(); view.select(null); } }
@@ -1306,6 +1310,13 @@ document.addEventListener('keydown', (e) => {
   if (e.key.toLowerCase() === 'z') { e.preventDefault(); e.shiftKey ? step(1) : step(-1); }
   if (e.key.toLowerCase() === 'y') { e.preventDefault(); step(1); }
 });
+
+// Кнопка языка показывает, на какой язык переключит.
+function langLabels() {
+  document.querySelectorAll('.langbtn').forEach((b) => { b.textContent = lang === 'en' ? 'RU' : 'EN'; });
+  document.querySelectorAll('.st-lang').forEach((b) => { b.textContent = lang === 'en' ? 'Русский' : 'English'; });
+}
+langLabels();
 
 // Перетаскиваемые границы панелей: ширина 3D-области меняется мышью.
 const app = $('.app');

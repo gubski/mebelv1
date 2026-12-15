@@ -5,6 +5,7 @@ const call = (ch) => (...a) => ipcRenderer.invoke(ch, ...a);
 contextBridge.exposeInMainWorld('desktop', {
   platform: process.platform,
   isDesktop: true,
+  setLang: call('app:lang'),
   lib: {
     root: call('lib:root'), list: call('lib:list'), read: call('lib:read'), create: call('lib:create'),
     save: call('lib:save'), adopt: call('lib:adopt'), remove: call('lib:remove'), open: call('lib:open'), choose: call('lib:choose'),
