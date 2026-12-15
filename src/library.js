@@ -4,31 +4,50 @@
 // «Свои» (Home) — то, что знает сама программа: изделия, декоры, фурнитура. «Из сети» (Rest) — импорт.
 
 export const LIB_CATS = ['Шкафы и стеллажи', 'Столы', 'Стулья и кресла', 'Диваны', 'Кровати', 'Кухня и техника', 'Сантехника', 'Освещение', 'Декор', 'Кромка', 'Фурнитура', 'Прочее'];
-export const MODEL_EXT = ['glb', 'gltf', 'obj', 'fbx', 'dae', '3ds', 'stl', 'zip'];
-export const AUX_EXT = ['mtl', 'bin', 'jpg', 'jpeg', 'png', 'webp', 'tga', 'bmp'];
+export const MODEL_EXT = ['glb', 'gltf', 'obj', 'fbx', 'dae', '3ds', 'stl', 'zip', 'ifc', 'gsm', 'rfa', 'rvt', 'skp', 'max', 'dwg'];
+// форматы, где сама форма закрыта: программа берёт название, размеры и картинку, а в 3D ставит коробку
+export const PROXY_EXT = ['rfa', 'rvt', 'skp', 'max', 'dwg'];
+export const AUX_EXT = ['mtl', 'bin', 'jpg', 'jpeg', 'png', 'webp', 'tga', 'bmp', 'mat'];
 export const IMG_EXT = ['jpg', 'jpeg', 'png', 'webp'];
 // Откуда брать (только ссылки: файлы скачиваются в обычном браузере, вход и условия — на стороне сайта)
 export const SOURCES = [
-  { name: 'BIMobject', url: 'https://www.bimobject.com/en-us/categories/furniture', what: 'Модели мебели и техники от производителей', formats: 'FBX, OBJ, 3DS, SKP, RFA, IFC', note: 'Нужен бесплатный вход. Обычно разрешено использовать в своих проектах, но не распространять дальше.' },
+  { name: 'BIMobject', url: 'https://www.bimobject.com/en-us/categories/furniture', what: 'Модели мебели и техники от производителей', formats: 'FBX, OBJ, 3DS, IFC, GSM, RFA, SKP, DWG', note: 'Нужен бесплатный вход. Обычно разрешено использовать в своих проектах, но не распространять дальше.' },
   { name: 'EGGER', url: 'https://www.egger.com', what: 'Фото декоров ЛДСП EGGER: найдите код (H3157, F186…) и скачайте изображение декора', formats: 'JPG', note: 'Оставьте код в имени файла — фото само привяжется к декору. Может понадобиться бесплатная регистрация.' },
   { name: 'Сайт производителя декоров', url: '', what: 'Сканы декоров ЛДСП (Kronospan, Lamarty…)', formats: 'JPG, PNG', note: 'Используйте как текстуру: укажите настоящий размер куска в мм.' },
   { name: 'Свои файлы', url: '', what: 'Модели из SketchUp/3ds Max/Blender, сохранённые в FBX, OBJ, glTF', formats: 'GLB, FBX, OBJ, DAE, 3DS, STL', note: '' },
 ];
 // Что программа не умеет читать — подсказка, во что пересохранить
-export const NOT_SUPPORTED = { skp: 'SketchUp: «Файл → Экспорт → 3D-модель» в FBX, OBJ или DAE', rfa: 'Revit-семейство: откройте в Revit и экспортируйте в FBX', rvt: 'Revit: экспорт в FBX', ifc: 'IFC пока не читается — скачайте FBX или OBJ', dwg: 'DWG: скачайте вместо него FBX, OBJ или 3DS', pln: 'ArchiCAD: экспорт в OBJ/3DS', max: '3ds Max: экспорт в FBX', blend: 'Blender: экспорт в glTF (.glb)' };
+export const NOT_SUPPORTED = { mat: 'Библиотека материалов 3ds Max: в ней только ссылки на картинки — добавьте сами картинки текстур (JPG, PNG)', adsklib: 'Библиотека материалов Autodesk: добавьте картинки текстур (JPG, PNG) из той же папки', pln: 'ArchiCAD-проект: экспорт в IFC или OBJ/3DS', blend: 'Blender: экспорт в glTF (.glb)' };
 
 export const extOf = (name) => (String(name).toLowerCase().match(/\.([a-z0-9]+)$/) || [])[1] || '';
 export const baseName = (p) => String(p).split(/[\\/]/).pop();
 
+// Брошено сразу много файлов: одна вещь в нескольких форматах (Aperi: GSM + RFA + DWG) — один набор;
+// несколько вещей в одном формате (четыре дивана .rfa) — каждая отдельно; картинки — каждая отдельно.
+// files — [{ name }] → [[files…], …]
+const SELF = ['glb', 'fbx', '3ds', 'stl', 'ifc', 'gsm', 'rfa', 'rvt', 'skp', 'max', 'dwg', 'dae'];
+export function splitImport(files) {
+  const imgs = files.filter((f) => IMG_EXT.includes(extOf(f.name)));
+  const rest = files.filter((f) => !IMG_EXT.includes(extOf(f.name)));
+  const models = rest.filter((f) => SELF.includes(extOf(f.name)));
+  if (!rest.length) return imgs.map((f) => [f]);
+  const exts = new Set(models.map((f) => extOf(f.name)));
+  if (models.length > 1 && exts.size === 1 && models.length === rest.length) {
+    // одинаковые самостоятельные файлы: каждый — своя вещь; картинки — отдельными текстурами
+    return [...models.map((f) => [f]), ...imgs.map((f) => [f])];
+  }
+  return [files];
+}
+
 // Что за набор файлов: модель, текстура или непонятно. files — [{ name }].
 export function classify(files) {
   const exts = files.map((f) => extOf(f.name));
-  const main = ['glb', 'gltf', 'fbx', 'obj', 'dae', '3ds', 'stl', 'zip'].find((e) => exts.includes(e));
+  const main = ['glb', 'gltf', 'fbx', 'obj', 'dae', '3ds', 'zip', 'ifc', 'gsm', 'stl', 'rfa', 'skp', 'max', 'dwg', 'rvt'].find((e) => exts.includes(e));
   if (main) return { kind: 'model', main: files[exts.indexOf(main)].name };
   const bad = exts.find((e) => NOT_SUPPORTED[e]);
   if (bad) return { kind: null, why: NOT_SUPPORTED[bad] };
   if (exts.length && exts.every((e) => IMG_EXT.includes(e))) return { kind: 'texture', main: files[0].name };
-  return { kind: null, why: 'Этот формат не читается. Подходят: GLB, glTF, FBX, OBJ (+MTL), DAE, 3DS, STL, ZIP с ними; картинки JPG/PNG/WebP — как текстуры.' };
+  return { kind: null, why: 'Этот формат не читается. Подходят: GLB, glTF, FBX, OBJ (+MTL), DAE, 3DS, STL, IFC, ArchiCAD GSM, Revit RFA/RVT, SketchUp SKP, 3ds Max MAX, AutoCAD DWG, ZIP с ними; картинки JPG/PNG/WebP — как текстуры.' };
 }
 
 // В каких единицах модель: по самой большой стороне (мебель — от 0,2 до 4 м). Возвращает множитель до мм.
@@ -64,8 +83,8 @@ export const niceName = (file) => baseName(file).replace(/\.[^.]+$/, '').replace
 // Категория по словам в имени (рус./англ.)
 const CAT_WORDS = [
   ['Шкафы и стеллажи', /wardrobe|cabinet|closet|shelf|shelv|bookcase|шкаф|стеллаж|полк|комод|dresser|chest/i],
-  ['Столы', /table|desk|стол/i], ['Стулья и кресла', /chair|stool|armchair|стул|кресл|табурет/i],
-  ['Диваны', /sofa|couch|диван/i], ['Кровати', /bed|кроват/i],
+  ['Столы', /table|desk|mesa|стол/i], ['Диваны', /sofa|sofá|couch|диван|canap|chaise longue|rinconera/i], ['Стулья и кресла', /chair|stool|armchair|seating|silla|sillón|butaca|стул|кресл|табурет/i],
+ ['Кровати', /bed|кроват/i],
   ['Кухня и техника', /kitchen|fridge|oven|hob|dishwash|washer|кухн|холодил|духов|плит|посудом|стирал/i],
   ['Сантехника', /sink|basin|bath|shower|wc|toilet|раковин|ванн|душ|смесител/i],
   ['Освещение', /lamp|light|pendant|светил|ламп|люстр/i], ['Фурнитура', /hinge|handle|runner|slide|петл|ручк|направляющ/i],

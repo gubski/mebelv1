@@ -2,8 +2,9 @@
 // которые пользователь скачал (BIMobject и т. п.) и положил сюда. Хранятся на этом компьютере.
 import { PRODUCTS, CATEGORIES, DECORS, TEXTURES, BASE_DECORS, BRAND_DECORS, decorCodeIn } from './model.js';
 import { HW_INFO } from './hardware.js';
-import { texMeta, LIB_CATS, SOURCES, MODEL_EXT, AUX_EXT, IMG_EXT, UNITS, classify, niceName, guessCat, newEntry, filterLib, libAll, libPut, libDel, fmtSize, fileBlob, libIsFolder, libRoot, libOpen, libChoose } from './library.js';
-import { inspectModel, modelThumb, imageInfo } from './libload.js';
+import { unzipSync } from 'fflate';
+import { texMeta, LIB_CATS, SOURCES, MODEL_EXT, AUX_EXT, IMG_EXT, UNITS, classify, splitImport, extOf, baseName, niceName, guessCat, newEntry, filterLib, libAll, libPut, libDel, fmtSize, fileBlob, libIsFolder, libRoot, libOpen, libChoose } from './library.js';
+import { inspectModel, modelThumb, imageInfo, previewBlob } from './libload.js';
 
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const R = Math.round;
@@ -28,8 +29,7 @@ export function createLibrary(host, { onNew, onToRoom, onTexture, onChanged, swa
         const size = e.files.reduce((a, f) => a + (f.size || 0), 0);
         let ne;
         if (cl.kind === 'model') {
-          const r = await inspectModel(e);
-          ne = newEntry({ kind: 'model', name: niceName(label), cat: guessCat(`${label} ${cl.main}`), size, dims: r.dims, unit: r.unit, thumb: modelThumb(r.obj) });
+          ne = newEntry({ ...(await modelFields(e, niceName(label), `${label} ${cl.main}`)), size });
         } else if (e.dir && e.files.length > 1) {
           // папка с набором картинок (например, «Egger Wood_Texture Images»): каждая — своя запись в своей папке
           let i = 0;
@@ -84,6 +84,16 @@ export function createLibrary(host, { onNew, onToRoom, onTexture, onChanged, swa
       ${e.thumb ? `<img src="${e.thumb}" alt="">` : '<span class="lib-ic">?</span>'}
       <b>${esc(e.name)}</b><span>${e.kind === 'model' ? 'Модель' : 'Текстура'} · ${esc(e.cat)}</span><span class="nt">${esc(info)}</span></button>`;
   }
+  // форма закрыта (Revit, SketchUp, 3ds Max, AutoCAD): размеры правятся руками, в 3D — коробка с картинкой
+  function proxyHtml(e) {
+    const b = e.bim || {}, box = e.box || e.dims || [600, 600, 600];
+    const fmts = (b.formats || []).map((x) => x.toUpperCase()).join(', ');
+    return `<div class="lib-proxy"><p class="hint"><b>${esc(fmts || 'Файл')}${b.version ? ` (${esc(b.version)})` : ''}:</b> форма вещи хранится в закрытом формате, его может прочитать только программа-автор. Отсюда взяты название, производитель${b.guessed ? '' : ', размеры'} и картинка; в помещении вещь будет коробкой этого размера с картинкой спереди.${b.guessed ? ' <b>Размеров в файле нет — стоят примерные, впишите настоящие с сайта производителя.</b>' : ''} Чтобы увидеть настоящую форму, скачайте ту же вещь в FBX, OBJ, GLB, 3DS, IFC или ArchiCAD GSM и добавьте сюда.</p>
+      <div class="lib-row">${['ширина', 'высота', 'глубина'].map((l, i) => `<label>${l}, мм<input type="number" min="10" data-lbox="${i}" value="${R(box[i])}"></label>`).join('')}</div>
+      ${b.textures?.length ? `<p class="hint">Картинки материалов, которые нужны модели: ${esc(b.textures.slice(0, 12).join(', '))}${b.textures.length > 12 ? '…' : ''}. Если они есть в скачанном архиве — добавьте их сюда как текстуры.</p>` : ''}
+      ${b.materials?.length ? `<p class="hint">Материалы: ${esc(b.materials.join(', '))}</p>` : ''}
+      <div class="lib-turn">Повернуть: <button data-lrot="ry" title="Развернуть лицом к себе">↻ вокруг</button></div></div>`;
+  }
   function inspector(e) {
     if (!e) return `<div class="lib-ins hint">Выберите модель или текстуру — здесь можно поправить название, размеры и источник, поставить в помещение или на мебель.</div>`;
     const f = (k, label, ph = '') => `<label>${label}<input data-lf="${k}" value="${esc(e[k])}" placeholder="${esc(ph)}"></label>`;
@@ -95,9 +105,9 @@ export function createLibrary(host, { onNew, onToRoom, onTexture, onChanged, swa
       ${f('source', 'Откуда (ссылка)', 'https://www.bimobject.com/…')}
       ${f('license', 'Условия использования', 'например: только в своих проектах')}
       ${e.kind === 'model' ? `
-        <label>Единицы в файле<select data-lf="unit">${Object.entries(UNITS).map(([k, n]) => `<option value="${k}" ${+k === +e.unit ? 'selected' : ''}>${n}</option>`).join('')}</select></label>
+        ${e.proxy ? proxyHtml(e) : `<label>Единицы в файле<select data-lf="unit">${Object.entries(UNITS).map(([k, n]) => `<option value="${k}" ${+k === +e.unit ? 'selected' : ''}>${n}</option>`).join('')}</select></label>
         <div class="lib-turn">Повернуть: <button data-lrot="rx" title="Модель лежит на боку — поставить">↻ лёжа / стоя</button><button data-lrot="ry" title="Развернуть лицом к себе">↻ вокруг</button></div>
-        <p class="hint">Габариты: <b>${e.dims ? `${R(e.dims[0])} × ${R(e.dims[1])} × ${R(e.dims[2])} мм` : '—'}</b> (ширина × высота × глубина). Если модель «лежит» или размер в 10 раз не тот — поправьте единицы и поворот.</p>
+        <p class="hint">Габариты: <b>${e.dims ? `${R(e.dims[0])} × ${R(e.dims[1])} × ${R(e.dims[2])} мм` : '—'}</b> (ширина × высота × глубина). Если модель «лежит» или размер в 10 раз не тот — поправьте единицы и поворот.</p>`}
         <button class="primary" data-lact="room">В помещение</button>`
       : `
         <div class="lib-row"><label>Кусок на картинке: ширина, мм<input type="number" min="10" data-lt="0" value="${R(e.tile[0])}"></label><label>высота, мм<input type="number" min="10" data-lt="1" value="${R(e.tile[1])}"></label></div>
@@ -131,7 +141,7 @@ export function createLibrary(host, { onNew, onToRoom, onTexture, onChanged, swa
         ${shown.length ? `<div class="lib-grid">${shown.map(card).join('')}</div>` : `<p class="hint">${list.length ? 'Ничего не найдено.' : 'Пока пусто. Скачайте модель или текстуру с сайта (ниже — где брать) и перетащите файл сюда.'}</p>`}
         <details class="lib-src" ${list.length ? '' : 'open'}><summary>Где брать модели и текстуры</summary>
           ${SOURCES.map((s) => `<div class="lib-s"><b>${s.url ? `<a href="${esc(s.url)}" target="_blank" rel="noopener">${esc(s.name)}</a>` : esc(s.name)}</b> — ${esc(s.what)}. <span class="nt">Форматы: ${esc(s.formats)}.</span> ${esc(s.note)}</div>`).join('')}
-          <p class="hint">Программа сама ничего не скачивает из интернета: файлы вы скачиваете в браузере (там же вход и условия сайта), а сюда только кладёте. В проект попадает ссылка на модель, сам файл остаётся в библиотеке этого компьютера. Форматы SKP, RFA, IFC, DWG пока не читаются — на сайте выберите FBX, OBJ или 3DS.</p>
+          <p class="hint">Программа сама ничего не скачивает из интернета: файлы вы скачиваете в браузере (там же вход и условия сайта), а сюда только кладёте. В проект попадает ссылка на модель, сам файл остаётся в библиотеке этого компьютера. Лучше всего брать FBX, OBJ, GLB, 3DS, IFC или ArchiCAD GSM — у них видна настоящая форма. Из Revit (RFA, RVT), SketchUp (SKP), 3ds Max (MAX) и AutoCAD (DWG) программа берёт название, размеры и картинку и ставит коробку. Можно бросить сразу всё скачанное: из нескольких форматов одной вещи выберется лучший.</p>
         </details>
       </div>
       ${inspector(cur())}
@@ -148,38 +158,71 @@ export function createLibrary(host, { onNew, onToRoom, onTexture, onChanged, swa
   }
 
   // ---------- Импорт ----------
+  // ZIP только с картинками (библиотека текстур производителя) → сами картинки; служебное (__MACOSX, .adsklib) — мимо
+  async function unpackTexZips(files) {
+    const out = [];
+    for (const f of files) {
+      if (extOf(f.name) !== 'zip') { out.push(f); continue; }
+      const names = [];
+      unzipSync(new Uint8Array(await f.blob.arrayBuffer()), { filter: (x) => { names.push(x.name); return false; } });
+      const useful = names.filter((x) => !/(^|\/)(__MACOSX|\._)/.test(x) && !x.endsWith('/'));
+      if (useful.some((x) => MODEL_EXT.includes(extOf(x)) && extOf(x) !== 'zip') || !useful.some((x) => IMG_EXT.includes(extOf(x)))) { out.push(f); continue; }
+      const z = unzipSync(new Uint8Array(await f.blob.arrayBuffer()), { filter: (x) => useful.includes(x.name) && IMG_EXT.includes(extOf(x.name)) });
+      for (const [path, data] of Object.entries(z)) out.push({ name: baseName(path), blob: new Blob([data], { type: extOf(path) === 'png' ? 'image/png' : 'image/jpeg' }), size: data.length, folder: path.split('/').slice(-2, -1)[0] || '' });
+    }
+    return out;
+  }
+  // картинка-превью из BIM-файла → маленькая картинка для карточки (BMP тоже)
+  async function picThumb(p) {
+    try { const r = await imageInfo(previewBlob(p)); return r.thumb; } catch (e) { return ''; }
+  }
+  // поля записи модели: размеры, картинка; для BIM — название, производитель, коробка-заместитель
+  async function modelFields(src, fallback, hint) {
+    const r = await inspectModel(src);
+    const info = r.info || {};
+    const name = info.name || fallback;
+    const thumb = info.proxy && info.preview ? await picThumb(info.preview) : modelThumb(r.obj);
+    const bim = info.formats ? { formats: info.formats, version: info.version || '', textures: info.textures || [], guessed: !!info.guessed, materials: info.materials || [] } : null;
+    return { kind: 'model', name, maker: info.maker || '', cat: guessCat(`${name} ${hint} ${info.category || ''}`), dims: r.dims, unit: r.unit, thumb, ...(info.proxy ? { proxy: true, box: r.dims.map(Math.round) } : {}), ...(bim ? { bim } : {}) };
+  }
   async function importFiles(fileList) {
-    const files = [...fileList].map((f) => ({ name: f.name, blob: f, size: f.size }));
+    let files = [...fileList].map((f) => ({ name: f.name, blob: f, size: f.size }));
     if (!files.length) return;
     st.err = '';
-    const cl = classify(files);
-    if (!cl.kind) { st.err = cl.why; render(); return; }
-    const size = files.reduce((s, f) => s + f.size, 0), stored = files.map((f) => ({ name: f.name, blob: f.blob }));
-    try {
-      if (cl.kind === 'model') {
-        st.busy = `Читаю ${cl.main}…`; render();
-        const r = await inspectModel({ files: stored });
-        const e = newEntry({ kind: 'model', name: niceName(cl.main), cat: guessCat(cl.main), files: stored, size, dims: r.dims, unit: r.unit, thumb: modelThumb(r.obj) });
-        await libPut(e); list.push(e); st.sel = e.id;
-      } else {
-        // каждая картинка — отдельная текстура
-        for (const f of stored) {
-          st.busy = `Читаю ${f.name}…`; render();
-          const im = await imageInfo(f.blob), tm = texMeta(f.name, im.w, im.h);
-          const e = newEntry({ kind: 'texture', name: tm.name, cat: tm.cat, files: [f], size: f.blob.size, thumb: im.thumb, tile: tm.tile, src: tm.src, avg: im.avg });
+    const errs = [];
+    try { files = await unpackTexZips(files); } catch (err) { errs.push(`ZIP: ${err.message || err}`); }
+    for (const group of splitImport(files)) {
+      const cl = classify(group);
+      if (!cl.kind) { errs.push(`${group.map((f) => f.name).join(', ')} — ${cl.why}`); continue; }
+      const size = group.reduce((s, f) => s + f.size, 0), stored = group.map((f) => ({ name: f.name, blob: f.blob }));
+      try {
+        if (cl.kind === 'model') {
+          st.busy = `Читаю ${cl.main}…`; render();
+          const e = newEntry({ ...(await modelFields({ files: stored }, niceName(cl.main), cl.main)), files: stored, size });
           await libPut(e); list.push(e); st.sel = e.id;
+        } else {
+          // каждая картинка — отдельная текстура
+          for (const f of stored) {
+            st.busy = `Читаю ${f.name}…`; render();
+            const im = await imageInfo(f.blob), tm = texMeta(f.name, im.w, im.h);
+            // «Textile - 23F.jpg», «Wood - E66 - Oak Natural.jpg»: раздел — по первому слову
+            const kind = /^(wood|veneer|дерев|шпон)/i.test(f.name) ? 'Декор' : tm.cat;
+            const e = newEntry({ kind: 'texture', name: tm.name, cat: kind, files: [f], size: f.blob.size, thumb: im.thumb, tile: tm.tile, src: tm.src, avg: im.avg });
+            await libPut(e); list.push(e); st.sel = e.id;
+          }
         }
+      } catch (err) {
+        errs.push(`${cl.main}: ${err.message || err}`);
       }
-      onChanged(list);
-    } catch (err) {
-      st.err = `Не получилось прочитать: ${err.message || err}. Попробуйте другой формат (лучше всего GLB или FBX).`;
     }
+    onChanged(list);
+    if (errs.length) st.err = `Не получилось прочитать: ${errs.join('; ')}. Попробуйте другой формат (лучше всего GLB или FBX).`;
     st.busy = ''; st.side = 'rest'; render();
   }
   async function save(e, remodel = false) {
     if (remodel) {
       st.busy = 'Пересчитываю…'; render();
-      try { const r = await inspectModel(e, e); e.dims = r.dims; e.thumb = modelThumb(r.obj); } catch (err) { st.err = String(err.message || err); }
+      try { const r = await inspectModel(e, e); e.dims = r.dims; if (!e.proxy) e.thumb = modelThumb(r.obj); } catch (err) { st.err = String(err.message || err); }
       st.busy = '';
     }
     await libPut(e); onChanged(list); render();
@@ -214,6 +257,7 @@ export function createLibrary(host, { onNew, onToRoom, onTexture, onChanged, swa
     if (!e) return;
     if (el.dataset.lf) { const k = el.dataset.lf; e[k] = k === 'unit' ? +el.value : el.value; await save(e, k === 'unit'); return; }
     if (el.dataset.lt) { const v = +el.value; if (v >= 10) { e.tile[+el.dataset.lt] = v; await save(e); } }
+    if (el.dataset.lbox) { const v = +el.value; if (v >= 10) { e.box = [...(e.box || e.dims)]; e.box[+el.dataset.lbox] = v; e.dims = [...e.box]; if (e.bim) e.bim.guessed = false; await save(e); } }
   });
   host.addEventListener('input', (ev) => { if (ev.target.dataset.lq !== undefined) { st.q = ev.target.value; const pos = ev.target.selectionStart; render(); const q = host.querySelector('[data-lq]'); q.focus(); q.setSelectionRange(pos, pos); } });
   // перетаскивание файлов на вкладку
