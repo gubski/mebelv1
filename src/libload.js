@@ -62,7 +62,8 @@ async function picTexture(src) {
     if (!src || typeof Image === 'undefined') return null;
     const url = typeof src === 'string' ? src : URL.createObjectURL(src);
     const img = new Image(); img.src = url; await img.decode();
-    return new THREE.Texture(img);
+    const t = new THREE.Texture(img); t.needsUpdate = true;
+    return t;
   } catch (e) { return null; }
 }
 export const previewBlob = (p) => (p ? new Blob([p.bytes], { type: p.mime }) : null);
