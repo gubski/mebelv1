@@ -4,6 +4,7 @@
 import { ROOM_TYPES, APPLIANCES, WALLS, OPENINGS, newRoom, itemFrom, nextSpot, addItem, freeSpot, dimsOf, itemName, wallLen, spanOf, placeOf, xfBox, KITCHEN, snapU, moveItem, roomFloor, eggerFloors } from './room.js';
 import { DECORS, newId, PRODUCTS } from './model.js';
 import { decorPal } from './decorpal.js';
+import { productThumb } from './thumb.js';
 
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const R = Math.round;
@@ -227,7 +228,8 @@ export function createRoomUI({ host, get, commit, onEdit, onSelect, notify }) {
   const tile = (c, g, i) => {
     const P = c.k ? PRODUCTS[c.k] : null, A = c.a ? APPLIANCES[c.a] : null;
     const name = c.name || P?.name || A?.name, W = c.W || P?.W || A?.W;
-    return `<button class="rtile ${A ? 'ap' : ''}" data-radd="${esc(g)}" data-i="${i}" title="${esc(name)}">${icon(A ? A.cat : P?.cat, c)}<b>${esc(name)}</b><span>${W}</span><i class="cnt"></i></button>`;
+    const pic = P && !c.sink && !c.hob && !c.oven && !c.corner ? `<span class="rtp">${productThumb(c.k, 44)}</span>` : icon(A ? A.cat : P?.cat, c);
+    return `<button class="rtile ${A ? 'ap' : ''}" data-radd="${esc(g)}" data-i="${i}" title="${esc(name)}">${pic}<b>${esc(name)}</b><span>${W}</span><i class="cnt"></i></button>`;
   };
   const icon = (cat, c = {}) => {
     const k = c.sink ? 'sink' : c.hob ? 'hob' : c.oven ? 'oven' : c.level === 'wall' ? 'up' : c.level === 'free' ? 'free' : cat === 'Техника' ? 'appl' : cat === 'Мебель (для плана)' || cat === 'Сантехника' ? 'plan' : 'cab';

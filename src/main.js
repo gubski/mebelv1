@@ -12,6 +12,7 @@ import { createSketchUI } from './sketchui.js';
 import { check } from './checks.js';
 import { swatchUrl, registerLibTexture, forgetLibTexture } from './textures.js';
 import { createLibrary } from './libui.js';
+import { catalogHtml, bindCatalog } from './catalogui.js';
 import { fileBlob, libDel } from './library.js';
 import { createWorkshop } from './workshop.js';
 import { createCost } from './costs.js';
@@ -545,7 +546,7 @@ function openStart() {
     </div>
     <div class="st-kinds" hidden>
       <h2>Какое изделие?</h2>
-      <select class="st-kind" aria-label="Изделие"><option value="">выберите из списка…</option>${productOptions('')}</select>
+      <div class="st-cat"></div>
     </div>
     <form class="st-size" hidden>
       <h2>Размеры, мм</h2>
@@ -575,14 +576,10 @@ function openStart() {
     box.hidden = false;
   }).catch(() => {});
   let kind = null;
-  st.querySelector('.st-kind').onchange = (e) => {
-    kind = e.target.value;
-    const f = st.querySelector('.st-size');
-    if (!kind) { f.hidden = true; return; }
-    const P = PRODUCTS[kind];
-    f.W.value = P.W; f.H.value = P.H; f.D.value = P.D;
-    f.hidden = false; f.W.focus();
-  };
+  // каталог с картинками: поиск и группы
+  const cst = { q: '', cat: '' }, catBox = st.querySelector('.st-cat');
+  const drawCat = () => { catBox.innerHTML = catalogHtml(cst, (k) => `data-st-kind="${k}"${k === kind ? ' aria-pressed="true"' : ''}`, { size: 84 }); };
+  drawCat(); bindCatalog(catBox, cst, drawCat);
   st.onclick = (e) => {
     const b = e.target.closest('[data-st],[data-st-kind],[data-st-pid]');
     if (e.target === st) return closeStart();
@@ -591,10 +588,11 @@ function openStart() {
     if (b.dataset.st === 'files') { closeStart(); setTab('files'); return; }
     if (b.dataset.stKind) {
       kind = b.dataset.stKind;
-      st.querySelectorAll('.kind').forEach((x) => x.classList.toggle('on', x === b));
+      st.querySelectorAll('.kind, .cat-card').forEach((x) => x.classList.toggle('on', x === b));
       const P = PRODUCTS[kind], f = st.querySelector('.st-size');
       f.W.value = P.W; f.H.value = P.H; f.D.value = P.D;
-      f.hidden = false; f.W.focus();
+      f.querySelector('h2').textContent = `${P.name}: размеры, мм`;
+      f.hidden = false; f.scrollIntoView({ block: 'nearest' }); f.W.focus();
       return;
     }
     const a = b.dataset.st;

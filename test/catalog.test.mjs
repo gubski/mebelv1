@@ -15,7 +15,7 @@ test('каталог: каждое изделие строится без оши
     assert.ok(CATEGORIES.includes(PRODUCTS[k].cat), `${k}: группа`);
   }
   const html = productOptions('coupe');
-  assert.match(html, /<optgroup label="Кухня">/);
+  assert.match(html, /<optgroup label="Кухня: нижние">/);
   assert.match(html, /value="coupe" selected/);
   assert.doesNotMatch(productOptions('', 'cabinet'), /value="desk"/);
 });

@@ -447,6 +447,16 @@ export function createView(host, { onPick, onHolo = () => {}, onMove = () => {},
       if (e.type === 'trousers') for (let k = 1; k < 9; k++) g.add(rod(P(x, y + h, z + (d * k) / 9), P(x + w, y + h, z + (d * k) / 9), 4));
       if (e.type === 'trousers') for (const xx of [x, x + w]) g.add(rod(P(xx, y, z), P(xx, y + h, z), 4));
     }
+    if (e.type === 'dryer') {
+      // два яруса решёток: снизу — для чашек, сверху — для тарелок (поперечные прутья)
+      const [x, y, z, w, h, d] = e.box;
+      for (const yy of [y, y + h * 0.62]) {
+        const c = [[x, z], [x + w, z], [x + w, z + d], [x, z + d]];
+        for (let i = 0; i < 4; i++) { const [ax, az] = c[i], [bx, bz] = c[(i + 1) % 4]; g.add(rod(P(ax, yy, az), P(bx, yy, bz), 3)); }
+        const n = Math.max(6, Math.round(w / 40));
+        for (let k = 1; k < n; k++) g.add(rod(P(x + (w * k) / n, yy, z), P(x + (w * k) / n, yy + (yy === y ? 0 : 60), z + d), 2));
+      }
+    }
     if (e.type === 'led') {
       const geo = new THREE.BoxGeometry((e.x1 - e.x0) * S, 8 * S, 16 * S);
       const led = new THREE.Mesh(geo, ledMat);

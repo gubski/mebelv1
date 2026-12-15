@@ -1,7 +1,8 @@
 // Вкладка «Загрузки»: «Свои» (Home) — что знает сама программа (каталог изделий, декоры, фурнитура);
 // «Из сети» (Rest) — цвета и текстуры, которые пользователь скачал и положил сюда. Хранятся на этом компьютере.
-import { PRODUCTS, CATEGORIES, DECORS, TEXTURES, BASE_DECORS, BRAND_DECORS, decorCodeIn } from './model.js';
+import { PRODUCTS, DECORS, TEXTURES, BASE_DECORS, BRAND_DECORS, decorCodeIn } from './model.js';
 import { HW_INFO } from './hardware.js';
+import { catalogHtml, bindCatalog } from './catalogui.js';
 import { unzipSync } from 'fflate';
 import { texMeta, LIB_CATS, SOURCES, AUX_EXT, IMG_EXT, NO_MODELS, classify, extOf, baseName, niceName, newEntry, filterLib, libAll, libPut, libDel, fmtSize, fileBlob, libIsFolder, libRoot, libOpen, libChoose, imageInfo } from './library.js';
 
@@ -10,6 +11,7 @@ const R = Math.round;
 
 export function createLibrary(host, { onNew, onTexture, onChanged, swatch }) {
   const st = { side: 'rest', q: '', cat: '', kind: '', sel: null, busy: '', err: '' };
+  const cst = { q: '', cat: '' }; // фильтр каталога изделий («Свои»)
   let list = [], root = '', bad = [];
   // загрузка; в настольной версии — заодно описываем то, что положили в папку руками
   async function load() {
@@ -58,11 +60,10 @@ export function createLibrary(host, { onNew, onTexture, onChanged, swatch }) {
 
   // ---------- «Свои» ----------
   function homeHtml() {
-    const prods = CATEGORIES.map((c) => [c, Object.entries(PRODUCTS).filter(([, p]) => p.cat === c)]).filter(([, l]) => l.length);
     return `<div class="lib-home">
-      <p class="hint">Это данные самой программы: изделия собираются по правилам, декоры и фурнитура считаются в спецификации. Работают без интернета.</p>
+      <p class="hint">Это данные самой программы: изделия собираются по правилам, декоры и фурнитура считаются в спецификации. Работают без интернета. Щёлкните изделие — откроется окно размеров.</p>
       <h3>Изделия <small>${Object.keys(PRODUCTS).length}</small></h3>
-      ${prods.map(([c, l]) => `<h4>${esc(c)}</h4><div class="lib-grid">${l.map(([k, p]) => `<button class="lib-card" data-lnew="${k}" title="Создать «${esc(p.name)}»"><span class="lib-ic">▦</span><b>${esc(p.name)}</b><span>Создать</span></button>`).join('')}</div>`).join('')}
+      ${catalogHtml(cst, (k) => `data-lnew="${k}"`)}
       <h3>Декоры <small>${BASE_DECORS.length} цветов × ${Object.keys(TEXTURES).length - 1} текстур</small></h3>
       <div class="lib-dec">${BASE_DECORS.map((k) => DECORS[k]).map((d) => `<span class="lib-sw" style="background:${d.color}" title="${esc(d.name)}"></span><span class="lib-dn">${esc(d.name)}</span>`).join('')}</div>
       <h3>Декоры EGGER <small>${BRAND_DECORS.length} с кодами, к каждому — пол того же рисунка</small></h3>
@@ -181,6 +182,7 @@ export function createLibrary(host, { onNew, onTexture, onChanged, swatch }) {
     await libPut(e); onChanged(list); render();
   }
 
+  bindCatalog(host, cst, () => render());
   host.addEventListener('click', async (ev) => {
     const t = ev.target.closest('[data-lside],[data-lnew],[data-lsel],[data-lact]');
     if (!t) return;

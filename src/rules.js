@@ -492,6 +492,11 @@ function interior(m, c, { s, si, ci, cm, k, x0, x1, y0, y1 }) {
     extras.push({ type: 'lift', x0: x0 + 2, x1: x1 - 2, y: y1 - 600, z: D / 2, sec: si, comp: ci });
     hw(ACCESSORIES.lift.hw, 1);
   }
+  if (acc.has('dryer')) {
+    const h = Math.min(300, y1 - yUsed - 40);
+    if (h < 200) warnings.push(`Секция ${si + 1}: сушка для посуды не помещается в отсек ${ci + 1}.`);
+    else { extras.push({ type: 'dryer', box: [x0 + 15, y1 - h - 20, 60, s.w - 30, h, Math.max(180, D - 120)], sec: si, comp: ci }); hw(ACCESSORIES.dryer.hw, 1); }
+  }
   if (acc.has('led')) {
     extras.push({ type: 'led', x0: x0 + 10, x1: x1 - 10, y: y1, z: D - 60, sec: si, comp: ci });
     hw(ACCESSORIES.led.hw, Math.round(s.w - 20));
