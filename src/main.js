@@ -23,6 +23,7 @@ import { newRef, putSide, getSide } from './b3dstore.js';
 import { buildRoom, checkRoom, migrateRoom, roomAsProject, itemName, newRoom, addItem, dimsOf, roomFloor } from './room.js';
 import { createRoomUI } from './roomui.js';
 import { createFiles } from './filesui.js';
+import { createAiGen } from './aiui.js';
 import { newPid, projectData, roomData, fromProject, projWrite, projList, projRead, sortProjects, projIsFolder, isRoomProject, projDevice, projHere, projLeave } from './projects.js';
 import { drillMap } from './drill.js';
 import { hwInfo } from './hardware.js';
@@ -188,6 +189,7 @@ const roomUI = createRoomUI({
   commit: (fn) => commitRoom(fn),
   onSelect: (id) => { roomSel = id; pickModule(id); renderRoomSide(); roomUI.render(); },
   onEdit: (id) => enterModule(id),
+  onAi: () => aiGen.open('room', { type: RM?.roomType || '' }),
   notify: (what) => { if (what === 'panel') renderPanel(); else if (what === 'ws-room') { wsScope = 'room'; setTab('ws'); } else if (what) showNote(what); },
 });
 // Тёмная тема: класс на body, фон 3D в обоих видах, выбор запоминается.
@@ -542,6 +544,8 @@ function openStart() {
       <button class="card" data-st="sketch"><b>По эскизу или чертежу</b><span>Фото, скан, PDF или снимок экрана. Программа сама найдёт перегородки, двери и ящики.</span></button>
       <button class="card" data-st="pick"><b>Выбрать изделие</b><span>Шкафы, прихожие, кухня, ванная, столы — ${Object.keys(PRODUCTS).length - 1} видов. Потом поменяете всё что нужно.</span></button>
       <button class="card" data-st="free"><b>Собрать с нуля</b><span>Из отдельных панелей, как конструктор: для мебели, которой нет в списке.</span></button>
+      <button class="card ai-card" data-st="ai-piece"><b>По фото мебели <span class="ai-tag">ИИ</span></b><span>Фото готовой мебели или эскиз от руки → модель из каталога программы. Онлайн, по вашему ключу Claude.</span></button>
+      <button class="card ai-card" data-st="ai-room"><b>Помещение по фото <span class="ai-tag">ИИ</span></b><span>Фото кухни или комнаты → план со стенами, окнами и модулями. Онлайн, по вашему ключу Claude.</span></button>
       <button class="card" data-st="room"><b>Спланировать помещение</b><span>Кухня, гостиная, спальня, прихожая, детская, кабинет, гардеробная, ванная и другие: стены, окна, модули и техника.</span></button>
     </div>
     <div class="st-kinds" hidden>
@@ -599,7 +603,7 @@ function openStart() {
     if (a === 'pick') { st.querySelector('.st-kinds').hidden = false; st.querySelector('[data-st="back"]').hidden = false; st.querySelectorAll('.card').forEach((x) => x.classList.toggle('on', x === b)); }
     if (a === 'back') {
       const f = st.querySelector('.st-size');
-      if (!f.hidden) { f.hidden = true; kind = null; st.querySelector('.st-kind').value = ''; }
+      if (!f.hidden) { f.hidden = true; kind = null; st.querySelectorAll('.cat-card.on').forEach((x) => x.classList.remove('on')); }
       else { st.querySelector('.st-kinds').hidden = true; b.hidden = true; st.querySelectorAll('.card').forEach((x) => x.classList.remove('on')); }
     }
     if (a === 'sketch') { closeStart(); setSpace('furn'); sketch.open({ onBack: () => { if (simple()) openStart(); } }); }
@@ -607,6 +611,7 @@ function openStart() {
     if (a === 'free') { closeStart(); setSpace('furn', 'free'); }
     if (a === 'room-continue') { closeStart(); setSpace('room', 'room'); }
     if (a === 'room') { closeStart(); newRoomSpace(); }
+    if (a === 'ai-piece' || a === 'ai-room') { closeStart(); aiGen.open(a === 'ai-room' ? 'room' : 'piece'); }
     if (a === 'example') { closeStart(); setSpace('furn', null); commit(() => { m = exampleWardrobe(); }); setTab('asm'); view.reframe(m); }
     if (a === 'open') { closeStart(); $('#file').click(); }
   };
@@ -1354,7 +1359,14 @@ function exportAs(kind) {
 }
 
 // Окно «Из эскиза»
-const sketch = createSketchUI({ current: () => furn, onBuild: (nm) => { setSpace('furn', null); commit(() => { m = nm; }); setTab('asm'); view.reframe(m); } });
+const openPiece = (nm) => { setSpace('furn', null); commit(() => { m = nm; }); setTab('asm'); view.reframe(m); };
+// ИИ-помощник (необязательный, свой ключ): изделие по фото/эскизу, помещение по фото комнаты
+const aiGen = createAiGen({
+  onPiece: openPiece,
+  onRoom: async (R) => { await autosave(); commitRoom(() => ({ replace: R })); setTab('room'); },
+  onSettings: () => { closeStart(); setTab('files'); files.openAi(); },
+});
+const sketch = createSketchUI({ current: () => furn, onBuild: openPiece, onAi: (c, d) => aiGen.open('piece', { image: c, name: 'эскиз', ...d }) });
 
 // Меню работ
 $('#menu').addEventListener('click', (e) => {
@@ -1365,6 +1377,7 @@ $('#menu').addEventListener('click', (e) => {
   if (w === 'example') { setSpace('furn', null); commit(() => { m = exampleWardrobe(); }); setTab('asm'); view.reframe(m); }
   if (w === 'open') $('#file').click();
   if (w === 'sketch') { setSpace('furn'); sketch.open(); }
+  if (w === 'ai-piece' || w === 'ai-room') aiGen.open(w === 'ai-room' ? 'room' : 'piece');
   if (w === 'start') openStart();
   if (w === 'files') setTab('files');
   if (w === 'cut') openCutList();

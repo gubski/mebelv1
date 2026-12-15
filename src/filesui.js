@@ -1,19 +1,23 @@
 // Вкладка «Мои файлы»: всё, что программа хранит на этом компьютере, — по порядку:
 // 1) проекты, 2) скачанные цвета и текстуры («Загрузки»), 3) выгрузки (что сохранено через «Сохранить как»,
-// только в настольной версии), 4) память программы (готовые текстуры, данные файлов Базиса, место на диске).
+// только в настольной версии), 4) память программы (готовые текстуры, данные файлов Базиса, место на диске),
+// 5) ИИ-помощник (необязательный, свой ключ), 6) правовая информация.
 import { PRODUCTS } from './model.js';
 import { projList, projRead, projDelete, projIsFolder, projFolder, projOpenFolder, sortProjects, whenText } from './projects.js';
 import { fmtSize, libIsFolder, libRoot, libOpen } from './library.js';
 import { texCacheInfo, texCacheClear } from './textures.js';
 import { sideInfo } from './b3dstore.js';
 import { DOCS, LEGAL, consent, revokeConsent, ensureConsent, openLegal } from './legal.js';
+import { createAiSettings } from './aiui.js';
+import { aiSettings } from './ai.js';
 
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const DT = () => (typeof window !== 'undefined' && window.desktop) || null;
 const TEX_NAMES = { wood: 'Дерево', oak: 'Дуб', walnut: 'Орех', wenge: 'Венге', board: 'Структура плиты', concrete: 'Бетон', marble: 'Мрамор', stone: 'Камень', linen: 'Текстиль', metal: 'Металл', parquet: 'Паркет', plaster: 'Штукатурка', tiles: 'Плитка' };
 
 export function createFiles(host, { current, onMoved, onOpen, onNew, onNewRoom, onOpenFile, onSaveCopy, onDownload, lib, onLibShow, onLibDel, onToLib }) {
-  const st = { q: '', show: '', busy: '', err: '', open: { sync: false, proj: true, lib: true, exp: true, mem: false } };
+  const st = { q: '', show: '', busy: '', err: '', open: { sync: false, proj: true, lib: true, exp: true, mem: false, ai: false } };
+  const aiSet = createAiSettings({ onChanged: () => draw() });
   let projects = [], exps = [], tex = [], side = [], est = null, persisted = null, roots = {}, sync = null;
 
   async function load() {
@@ -136,12 +140,15 @@ export function createFiles(host, { current, onMoved, onOpen, onNew, onNewRoom, 
       ${sec('lib', 3, 'Скачанные цвета и текстуры', `${nLib}`, libHtml())}
       ${sec('exp', 4, 'Выгрузки', DT()?.exp ? `${exps.length}` : '', expHtml())}
       ${sec('mem', 5, 'Память программы', tex.length ? fmtSize(tex.reduce((a, t) => a + t.size, 0)) : '', memHtml())}
-      ${sec('legal', 6, 'Правовая информация', '', legalHtml())}
+      ${sec('ai', 6, 'ИИ-помощник (по желанию, онлайн)', aiSettings().on ? 'включён' : 'выключен', '<div data-ai-host></div>')}
+      ${sec('legal', 7, 'Правовая информация', '', legalHtml())}
     </div>`;
+    const ah = host.querySelector('[data-ai-host]'); if (ah) aiSet.mount(ah);
   }
 
   const byPid = (pid) => projects.find((p) => p.pid === pid);
   host.addEventListener('toggle', (ev) => { const d = ev.target; if (d.dataset?.fsec) st.open[d.dataset.fsec] = d.open; }, true);
+  host.addEventListener('change', (ev) => { aiSet.onChange(ev.target); });
   host.addEventListener('input', (ev) => {
     if (ev.target.dataset.fq === undefined) return;
     st.q = ev.target.value; const pos = ev.target.selectionStart; draw();
@@ -152,6 +159,7 @@ export function createFiles(host, { current, onMoved, onOpen, onNew, onNewRoom, 
     if (!b) return;
     const { fp, fa, fl, fe, pid, id } = b.dataset;
     try {
+      if (b.dataset.ai) { await aiSet.onClick(b); return; }
       if (fp) {
         const p = byPid(pid);
         if (!p) return;
@@ -195,5 +203,7 @@ export function createFiles(host, { current, onMoved, onOpen, onNew, onNewRoom, 
     } catch (err) { st.err = String(err.message || err); draw(); }
   });
 
-  return { render: () => { draw(); load(); }, reload: load, st, when: (t) => whenText(t) };
+  // openAi: раскрыть раздел ИИ-помощника и прокрутить к нему
+  const openAi = () => { st.open.ai = true; draw(); host.querySelector('[data-fsec="ai"]')?.scrollIntoView({ block: 'start' }); };
+  return { render: () => { draw(); load(); }, reload: load, st, openAi, when: (t) => whenText(t) };
 }

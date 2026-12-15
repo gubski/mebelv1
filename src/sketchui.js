@@ -19,7 +19,7 @@ async function loadPdfjs() {
   return pdfjs;
 }
 
-export function createSketchUI({ current, onBuild }) {
+export function createSketchUI({ current, onBuild, onAi }) {
   const root = document.createElement('div');
   root.className = 'sk';
   root.hidden = true;
@@ -53,7 +53,8 @@ export function createSketchUI({ current, onBuild }) {
         <button data-a="detect">Найти линии заново</button>
       </div></details>
     </section>
-    <div class="sk-act"><p class="sk-stat" role="status"></p><div><button data-a="close">Отмена</button><button class="pri" data-a="build" disabled>Создать модель</button></div></div>
+    <div class="sk-act"><p class="sk-stat" role="status"></p><div><button data-a="close">Отмена</button><button class="pri" data-a="build" disabled>Создать модель</button></div>
+      ${onAi ? '<button class="ghost sk-ai" data-a="ai" disabled title="Отправить эскиз ИИ-помощнику (Claude, ваш ключ): он сам поймёт секции, ящики и двери">Не получается? Через ИИ (онлайн)…</button>' : ''}</div>
   </aside>
   <div class="sk-stage"><canvas></canvas><p class="sk-empty">Перетащите сюда чертёж, эскиз, фото или PDF<br>или нажмите «Выбрать картинку или PDF…» слева</p></div>`;
   document.body.append(root);
@@ -193,6 +194,7 @@ export function createSketchUI({ current, onBuild }) {
     root.querySelectorAll('[data-step]').forEach((el) => { const n = +el.dataset.step; el.hidden = n > reached; el.classList.toggle('done', n < reached && n < 3); });
     $('[data-a="build"]').disabled = !ready;
     $('[data-a="detect"]').disabled = !ready;
+    const ai = $('[data-a="ai"]'); if (ai) ai.disabled = !S.img;
     if (S.v.length || S.h.length) {
       const cnt = (arr, t) => arr.filter((l) => l.type === t).length;
       stat(`Найдено: перегородок ${cnt(S.v, 'part')}, стыков створок ${cnt(S.v, 'leaf')}, полок ${cnt(S.h, 'shelf')}, линий ящиков ${cnt(S.h, 'drawer')}${cnt(S.h, 'plinth') ? ', есть цоколь' : ''}.`);
@@ -307,6 +309,13 @@ export function createSketchUI({ current, onBuild }) {
     if (a === 'back') back();
     if (a === 'all' && S.img) { S.crop = { x: 0, y: 0, w: S.img.width, h: S.img.height }; S.v = []; S.h = []; S.det = null; detect(); }
     if (a === 'detect') detect();
+    if (a === 'ai' && S.img && onAi) {
+      // в ИИ уходит обведённый вид (или весь лист), размеры — как введены
+      const r = S.crop || { x: 0, y: 0, w: S.img.width, h: S.img.height }, c = document.createElement('canvas');
+      c.width = Math.max(1, Math.round(r.w)); c.height = Math.max(1, Math.round(r.h));
+      c.getContext('2d').drawImage(S.img, r.x, r.y, r.w, r.h, 0, 0, c.width, c.height);
+      const d = dims(); close(); onAi(c, { W: d.W, H: d.H, D: d.D });
+    }
     if (a === 'build') {
       const d = dims();
       if (!S.crop) return;

@@ -1,6 +1,6 @@
 // Собирает приложение в один файл dist/mebel.html, который открывается двойным щелчком, без сервера и интернета.
 import { build } from 'esbuild';
-import { readFileSync, writeFileSync, mkdirSync } from 'node:fs';
+import { readFileSync, writeFileSync, mkdirSync, readdirSync } from 'node:fs';
 import { resolve } from 'node:path';
 
 // Рабочий поток pdf.js встраивается в файл как текст и запускается из Blob — интернет не нужен.
@@ -24,7 +24,16 @@ const workerBundle = {
 
 // Лицензии сторонних библиотек, встроенных в файл (MIT/Apache требуют приложить текст лицензии):
 // import LIC from 'virtual:licenses' → [{name, version, license, url, text}].
-const BUNDLED = [['three', 'https://threejs.org'], ['fflate', 'https://github.com/101arrowz/fflate'], ['pdfjs-dist', 'https://mozilla.github.io/pdf.js/']];
+const BUNDLED = [['three', 'https://threejs.org'], ['fflate', 'https://github.com/101arrowz/fflate'], ['pdfjs-dist', 'https://mozilla.github.io/pdf.js/'],
+  ['@anthropic-ai/sdk', 'https://github.com/anthropics/anthropic-sdk-typescript'], ['@opentelemetry/api', 'https://github.com/open-telemetry/opentelemetry-js'],
+  ['standardwebhooks', 'https://github.com/standard-webhooks/standard-webhooks'], ['@stablelib/base64', 'https://github.com/StableLib/stablelib'], ['fast-sha256', 'https://github.com/dchest/fast-sha256-js']];
+// текст лицензии: все файлы LICENSE*/NOTICE пакета; если их нет — стандартный текст MIT с автором из package.json
+const MIT = (who) => `MIT License\n\nCopyright (c) ${who}\n\nPermission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files (the "Software"), to deal in the Software without restriction, including without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is furnished to do so, subject to the following conditions:\n\nThe above copyright notice and this permission notice shall be included in all copies or substantial portions of the Software.\n\nTHE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.\n`;
+function licText(n, pk) {
+  const fs = readdirSync(`node_modules/${n}`).filter((f) => /^(licen[cs]e|notice)/i.test(f)).sort();
+  if (fs.length) return fs.map((f) => readFileSync(`node_modules/${n}/${f}`, 'utf8')).join('\n\n');
+  const a = pk.author; return MIT(typeof a === 'string' ? a : a?.name || `${n} authors`);
+}
 const licenses = {
   name: 'licenses',
   setup(b) {
@@ -33,7 +42,7 @@ const licenses = {
       loader: 'json',
       contents: JSON.stringify(BUNDLED.map(([n, url]) => {
         const pk = JSON.parse(readFileSync(`node_modules/${n}/package.json`, 'utf8'));
-        return { name: n === 'pdfjs-dist' ? 'PDF.js' : n === 'three' ? 'three.js' : n, version: pk.version, license: pk.license, url, text: readFileSync(`node_modules/${n}/LICENSE`, 'utf8') };
+        return { name: n === 'pdfjs-dist' ? 'PDF.js' : n === 'three' ? 'three.js' : n, version: pk.version, license: pk.license, url, text: licText(n, pk) };
       })),
     }));
   },

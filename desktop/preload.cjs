@@ -16,7 +16,8 @@ contextBridge.exposeInMainWorld('desktop', {
   // синхронизация: папка «Мебель 3D» в Google Диске; onChanged — файлы в папке изменились (пришли с другого компьютера)
   sync: { info: call('sync:info'), move: call('sync:move'), choose: call('sync:choose'),
     onChanged: (fn) => { const h = (e, what) => fn(what); ipcRenderer.on('fs:changed', h); return () => ipcRenderer.removeListener('fs:changed', h); } },
-  // онлайн-преобразование DWG/SKP/MAX/RVT через Autodesk (ключи пользователя; окно их не получает)
   exp: { list: call('exp:list'), show: call('exp:show'), open: call('exp:open'), forget: call('exp:forget') },
   data: { root: call('app:data'), open: call('app:openData') },
+  // ключ ИИ-помощника: хранится зашифрованным системой в служебной папке
+  ai: { get: call('ai:get'), set: call('ai:set'), clear: call('ai:clear'), safe: call('ai:safe') },
 });

@@ -30,6 +30,7 @@
       "settings.cjs",
       "syncfs.cjs",
       "syncipc.cjs",
+      "aikey.cjs",
       "app/**"
     ],
     "win": {

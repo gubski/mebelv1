@@ -17,7 +17,7 @@ The Program helps you design furniture and rooms: it builds a 3D model by rules,
 ## 3. Your projects and files
 
 1. Everything you create in the Program (projects, drawings, exports) is yours. We do not receive your projects and have no access to them.
-2. You are responsible for files you load into the Program (models, textures, files from other programs, photos): you must have the right to use them. Manufacturers' materials (for example decor catalogues, BIM models) are used under their owners' rules.
+2. You are responsible for files you load into the Program (textures, files from other programs, photos, sketches): you must have the right to use them. Manufacturers' materials (for example decor catalogues and photos) are used under their owners' rules.
 3. If your projects contain information about other people (for example a client's name and address), you are responsible for handling it under the law of your country.
 
 ## 4. Calculations and checks are help, not a guarantee
@@ -40,7 +40,7 @@ To the extent permitted by law, we are not liable for indirect losses, lost prof
 
 ## 8. Trademarks
 
-Names of other companies and products mentioned in the Program (for example EGGER, Bazis-Mebelshchik, ArchiCAD, Revit, AutoCAD, SketchUp, 3ds Max, BIMobject, Google Drive, Claude, Anthropic) belong to their owners and are used only to indicate compatibility. We are not affiliated with these companies and do not represent them.
+Names of other companies and products mentioned in the Program (for example EGGER, Bazis-Mebelshchik, Google Drive, Claude, Anthropic) belong to their owners and are used only to indicate compatibility. We are not affiliated with these companies and do not represent them.
 
 ## 9. Changes
 

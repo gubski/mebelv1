@@ -25,6 +25,7 @@ function uiStrings() {
     const t = fs.readFileSync(path.join(SRC, f), 'utf8');
     if (f.endsWith('.html')) { segs(t.replace(/<script[\s\S]*?<\/script>|<style[\s\S]*?<\/style>/g, ''), f); continue; }
     if (!f.endsWith('.js')) continue;
+    if (t.startsWith('// i18n: prompts')) continue; // тексты запросов к ИИ — не интерфейс
     walk.full(acorn.parse(t, { ecmaVersion: 'latest', sourceType: 'module' }), (n) => {
       if (n.type === 'Literal' && typeof n.value === 'string') segs(n.value, f);
       if (n.type === 'Property' && n.key.type === 'Literal' && typeof n.key.value === 'string') segs(n.key.value, f);

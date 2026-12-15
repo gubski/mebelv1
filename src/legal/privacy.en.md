@@ -16,7 +16,7 @@ This policy explains what data the «Мебель 3D» (Furniture 3D) program (t
 On your device:
 
 - **projects** (furniture and rooms): sizes, parts, materials, names you type, thumbnails;
-- **library** ("Downloads"): model and texture files you added and their descriptions;
+- **library** ("Downloads"): colours and textures (pictures) you added and their descriptions;
 - **settings**: language, theme, interface mode, window size, recent colours, the record that you accepted the terms;
 - **texture cache** — pictures the Program drew itself so it does not have to draw them again;
 - in the desktop version — an **export log** (which files you saved and where).
@@ -28,7 +28,7 @@ Information about other people gets into the Program only if you type it yoursel
 ## 2. What the Program sends to the internet
 
 - **Nothing without your action.** The Program does not check for updates or send error reports or statistics.
-- **Links to websites** (for example model websites) open in your browser; those sites have their own rules.
+- **Links to websites** (for example decor makers' websites) open in your browser; those sites have their own rules.
 - **AI assistant** (if you turned it on): the project data needed for the chosen action (for example sizes, parts, materials, a 3D view picture or your photo) is sent to Anthropic PBC with your key. The Program shows what will be sent before sending. Anthropic handles this data under its own rules (its commercial API terms and privacy policy). We do not receive this data. See "AI assistant terms".
 
 ## 3. Sync through Google Drive
