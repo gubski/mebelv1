@@ -1,28 +1,48 @@
-// Сохранённые проекты («Мои файлы»). Проект = изделие + помещение (если есть) + миниатюра.
+// Сохранённые проекты («Мои файлы»). Два вида проектов, каждый сам по себе:
+//  • изделие — один предмет мебели (поля изделия + pid, saved, thumb, b3dSide);
+//  • помещение — комната с модулями: { project: 'room', pid, name, saved, thumb, room }.
 // Настольная версия: файлы «Название.mebel.json» в папке Документы/Мебель 3D/Проекты (window.desktop.proj,
 // см. desktop/store.cjs). Браузер: IndexedDB «mebel3d-proj». Node (тесты): память.
-// Формат файла тот же, что у «Сохранить проект»: изделие целиком + поля pid, saved, thumb, room, b3dSide.
+// Старые файлы, где изделие и помещение лежали вместе (поле room у изделия), тоже открываются.
 import { migrate } from './model.js';
 import { migrateRoom } from './room.js';
 
 export const newPid = () => `p${Date.now().toString(36)}${Math.random().toString(36).slice(2, 7)}`;
+const clone = (o) => JSON.parse(JSON.stringify(o));
 
-// Что пишется в файл. side — сжатые данные файла Базиса (base64) или null.
-export function projectData(m, RM, { thumb = '', side = null, saved = Date.now() } = {}) {
-  const d = { ...JSON.parse(JSON.stringify(m)), saved };
+// Проект-изделие. side — сжатые данные файла Базиса (base64) или null.
+export function projectData(m, RM = null, { thumb = '', side = null, saved = Date.now() } = {}) {
+  const d = { ...clone(m), saved };
   if (thumb) d.thumb = thumb;
-  if (RM) d.room = JSON.parse(JSON.stringify(RM));
+  if (RM) d.room = clone(RM); // только для совместимости (тесты, старый формат)
   if (side) d.b3dSide = side;
   return d;
 }
-// Обратно: изделие, помещение и данные Базиса из файла проекта (или из старого файла «Сохранить проект»).
+// Проект-помещение
+export function roomData(RM, { thumb = '', saved = Date.now() } = {}) {
+  const d = { project: 'room', pid: RM.pid, name: RM.name || 'Помещение', saved, room: clone(RM) };
+  if (thumb) d.thumb = thumb;
+  return d;
+}
+export const isRoomProject = (d) => !!(d && d.project === 'room' && d.room);
+// Обратно: { m | null, RM | null, side, thumb, saved }
 export function fromProject(data) {
+  if (isRoomProject(data)) {
+    const RM = migrateRoom(data.room);
+    if (!RM) throw new Error('помещение в файле испорчено');
+    if (data.pid) RM.pid = data.pid;
+    return { m: null, RM, side: null, thumb: data.thumb || '', saved: data.saved || 0 };
+  }
   if (!data || typeof data !== 'object' || !data.rules) throw new Error('это не проект программы');
   const { room, b3dSide, thumb, saved, ...m } = data;
   return { m: migrate(m), RM: room ? migrateRoom(room) : null, side: b3dSide || null, thumb: thumb || '', saved: saved || 0 };
 }
 // Краткое описание для списка
 export function summaryOf(d, extra = {}) {
+  if (isRoomProject(d)) {
+    return { pid: d.pid, project: 'room', name: d.name || d.room.name || 'Помещение', thumb: d.thumb || '', saved: d.saved || 0,
+      room: { name: d.room.name || 'Помещение', items: (d.room.items || []).length, roomType: d.room.roomType, W: d.room.room?.W, D: d.room.room?.D }, ...extra };
+  }
   return {
     pid: d.pid, name: d.name || 'Без названия', kind: d.kind, type: d.type, W: d.W, H: d.H, D: d.D, thumb: d.thumb || '',
     saved: d.saved || 0, room: d.room ? { name: d.room.name || 'Помещение', items: (d.room.items || []).length } : null, side: !!d.b3dSide, ...extra,

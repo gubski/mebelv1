@@ -844,3 +844,22 @@ td.fl-acts{padding:4px 6px;justify-content:flex-end;text-align:right}
 .st-recent .rl span{color:var(--mut);font-size:12px}
 @media (max-width:720px){ .fl{padding:12px} .fl-grid{grid-template-columns:repeat(auto-fill,minmax(160px,1fr))} .tab-next{bottom:10px;right:10px} }
 .start-box h1{font-weight:600}
+
+/* ---------- Два рабочих места: «Изделие» и «Помещение» ---------- */
+.space{display:flex;border:1px solid var(--line);border-radius:10px;padding:2px;gap:2px;background:var(--soft);flex:0 0 auto}
+.space button{border:0;min-height:30px;padding:0 14px;background:transparent;color:var(--mut);font-weight:500}
+.space button[aria-pressed=true]{background:var(--panel);color:var(--ink);box-shadow:0 1px 3px rgba(20,30,50,.15)}
+body:not(.sp-room) .only-room,body.sp-room .only-furn{display:none}
+.tabs button:disabled{opacity:.4}
+.crumb{display:flex;align-items:center;gap:8px;font-size:13px}
+.crumb[hidden]{display:none}
+.crumb button{min-height:30px;padding:0 10px;font-size:13px}
+.crumb{background:var(--soft);border-color:var(--line)}
+.crumb .cr-it{color:var(--mut)}
+.crumb .cr-it b{color:var(--ink);font-weight:600}
+.fl-kind{display:inline-block;justify-self:start;font-size:11px;letter-spacing:.02em;text-transform:uppercase;color:var(--mut)}
+.fl-kind.room{color:var(--acc)}
+.fl-show{margin:0}
+@media (max-width:720px){ .space button{padding:0 10px} }
+.top .space+.pname{flex:0 1 220px}
+body.sp-room #menu .only-furn{display:none}

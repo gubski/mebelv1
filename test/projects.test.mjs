@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { newPid, projectData, fromProject, summaryOf, sortProjects, projList, projRead, projWrite, projDelete, whenText } from '../src/projects.js';
+import { newPid, projectData, roomData, isRoomProject, fromProject, summaryOf, sortProjects, projList, projRead, projWrite, projDelete, whenText } from '../src/projects.js';
 import { exampleWardrobe, newProduct } from '../src/model.js';
 import { newRoom, addItem } from '../src/room.js';
 
@@ -47,4 +47,24 @@ test('проекты: дата словами', () => {
   assert.match(whenText(new Date(2026, 10, 3, 12).getTime(), now), /3 ноября/);
   assert.match(whenText(new Date(2025, 10, 3, 12).getTime(), now), /2025/);
   assert.equal(whenText(0), '');
+});
+
+test('проекты: помещение — отдельный проект, изделие в нём не хранится', async () => {
+  const R = newRoom('kitchen'); R.pid = newPid(); R.name = 'Кухня Петровых';
+  addItem(R, { a: 'fridge', name: 'Холодильник', W: 600, H: 2000, D: 650 }, 'b');
+  const d = roomData(R, { thumb: 'data:x', saved: 7 });
+  assert.ok(isRoomProject(d)); assert.equal(d.rules, undefined); assert.equal(d.pid, R.pid); assert.equal(d.name, 'Кухня Петровых');
+  const r = fromProject(JSON.parse(JSON.stringify(d)));
+  assert.equal(r.m, null); assert.equal(r.RM.pid, R.pid); assert.equal(r.RM.items.length, R.items.length); assert.equal(r.thumb, 'data:x');
+  const s = summaryOf(d);
+  assert.equal(s.project, 'room'); assert.equal(s.room.items, R.items.length); assert.equal(s.kind, undefined);
+  // изделие и помещение лежат рядом в одном списке, но это разные записи
+  const m = exampleWardrobe(); m.pid = newPid();
+  await projWrite(projectData(m, null, { saved: 8 }));
+  await projWrite(d);
+  const list = await projList();
+  assert.ok(list.some((p) => p.pid === R.pid && p.project === 'room'));
+  assert.ok(list.some((p) => p.pid === m.pid && !p.project && !p.room));
+  assert.ok(isRoomProject(await projRead(R.pid)));
+  assert.throws(() => fromProject({ project: 'room', room: { type: 'cabinet' } }));
 });

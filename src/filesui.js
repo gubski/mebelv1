@@ -11,8 +11,8 @@ const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '
 const DT = () => (typeof window !== 'undefined' && window.desktop) || null;
 const TEX_NAMES = { wood: 'Дерево', oak: 'Дуб', walnut: 'Орех', wenge: 'Венге', board: 'Структура плиты', concrete: 'Бетон', marble: 'Мрамор', stone: 'Камень', linen: 'Текстиль', metal: 'Металл', parquet: 'Паркет', plaster: 'Штукатурка', tiles: 'Плитка' };
 
-export function createFiles(host, { current, onOpen, onNew, onOpenFile, onSaveCopy, onDownload, lib, onLibShow, onLibDel, onToLib }) {
-  const st = { q: '', busy: '', err: '', open: { proj: true, lib: true, exp: true, mem: false } };
+export function createFiles(host, { current, onOpen, onNew, onNewRoom, onOpenFile, onSaveCopy, onDownload, lib, onLibShow, onLibDel, onToLib }) {
+  const st = { q: '', show: '', busy: '', err: '', open: { proj: true, lib: true, exp: true, mem: false } };
   let projects = [], exps = [], tex = [], side = [], est = null, persisted = null, roots = {};
 
   async function load() {
@@ -31,25 +31,29 @@ export function createFiles(host, { current, onOpen, onNew, onOpenFile, onSaveCo
     <summary><span class="fl-n">${n}</span><span class="fl-t">${title}</span><span class="fl-sub">${sub}</span></summary><div class="fl-in">${body}</div></details>`;
 
   function projHtml() {
-    const cur = current(), list = sortProjects(projects, st.q);
+    const cur = current(), all = sortProjects(projects, st.q);
+    const isRoom = (p) => p.project === 'room', nR = all.filter(isRoom).length;
+    const list = all.filter((p) => !st.show || (st.show === 'room') === isRoom(p));
     const where = projIsFolder()
       ? `Каждый проект — отдельный файл в папке <b>${esc(roots.proj || 'Документы/Мебель 3D/Проекты')}</b>. Его можно скопировать на другой компьютер или отправить.`
       : 'Проекты хранятся в этом браузере. Чтобы перенести проект на другой компьютер, нажмите «В файл».';
     const card = (p) => {
-      const k = PRODUCTS[p.kind]?.name || (p.type === 'free' ? 'Своё изделие' : 'Изделие');
-      const on = p.pid === cur.pid;
+      const on = cur.pids.includes(p.pid);
+      const what = isRoom(p)
+        ? `<span class="fl-kind room">Помещение</span><span>${p.room.W ? `${p.room.W}×${p.room.D} · ` : ''}модулей и техники: ${p.room.items}</span>`
+        : `<span class="fl-kind">Изделие</span><span>${esc(PRODUCTS[p.kind]?.name || (p.type === 'free' ? 'Своё изделие' : 'Изделие'))}${p.W ? ` · ${p.W}×${p.H}×${p.D}` : ''}</span>${p.room ? `<span>+ помещение «${esc(p.room.name)}» (старый файл)</span>` : ''}`;
       return `<div class="fl-card ${on ? 'on' : ''}">
-        <div class="fl-th">${p.thumb ? `<img src="${esc(p.thumb)}" alt="">` : '<span>нет снимка</span>'}</div>
+        <div class="fl-th">${p.thumb ? `<img src="${esc(p.thumb)}" alt="">` : `<span>${isRoom(p) ? 'снимок появится после 3D-вида' : 'нет снимка'}</span>`}</div>
         <div class="fl-meta"><b>${esc(p.name)}</b>
-          <span>${esc(k)}${p.W ? ` · ${p.W}×${p.H}×${p.D}` : ''}</span>
-          ${p.room ? `<span>Помещение «${esc(p.room.name)}» · модулей: ${p.room.items}</span>` : ''}
+          ${what}
           <span class="fl-dim">${on ? 'Открыт сейчас · ' : ''}${whenText(p.saved)}${p.size ? ` · ${fmtSize(p.size)}` : ''}</span></div>
         <div class="fl-acts">${on ? '' : `<button data-fp="open" data-pid="${esc(p.pid)}">Открыть</button>`}<button data-fp="copy" data-pid="${esc(p.pid)}">Копия</button><button data-fp="file" data-pid="${esc(p.pid)}">В файл</button><button class="ghost" data-fp="del" data-pid="${esc(p.pid)}">Удалить</button></div>
       </div>`;
     };
     return `<p class="fl-note">${where} Открытый проект сохраняется сам после каждой правки.</p>
       <div class="fl-bar"><input type="search" data-fq placeholder="Найти по названию" value="${esc(st.q)}">
-        <button data-fa="new">Новый проект</button><button data-fa="copycur">Сохранить копию открытого</button><button data-fa="openfile">Открыть файл…</button>
+        <span class="seg fl-show"><button data-fs="" aria-pressed="${!st.show}">Все ${all.length}</button><button data-fs="furn" aria-pressed="${st.show === 'furn'}">Изделия ${all.length - nR}</button><button data-fs="room" aria-pressed="${st.show === 'room'}">Помещения ${nR}</button></span>
+        <button data-fa="new">Новое изделие</button><button data-fa="newroom">Новое помещение</button><button data-fa="copycur">Сохранить копию открытого</button><button data-fa="openfile">Открыть файл…</button>
         ${projIsFolder() ? '<button data-fa="projdir">Показать папку</button>' : ''}</div>
       ${list.length ? `<div class="fl-grid">${list.map(card).join('')}</div>` : `<p class="fl-empty">${st.q ? 'Ничего не нашлось.' : 'Пока нет сохранённых проектов. Начните новый — он появится здесь после первой правки.'}</p>`}`;
   }
@@ -122,12 +126,14 @@ export function createFiles(host, { current, onOpen, onNew, onOpenFile, onSaveCo
         if (fp === 'copy') { await onSaveCopy(await projRead(pid)); await load(); return; }
         if (fp === 'file') { const d = await projRead(pid); onDownload(d); return; }
         if (fp === 'del') {
-          const cur = pid === current().pid;
+          const cur = current().pids.includes(pid);
           if (!confirm(`Удалить проект «${p.name}»?${projIsFolder() ? ' Файл попадёт в Корзину.' : ''}${cur ? ' Он открыт сейчас: при следующей правке сохранится снова.' : ''}`)) return;
           await projDelete(pid); await load(); return;
         }
       }
+      if ('fs' in b.dataset) { st.show = b.dataset.fs; draw(); return; }
       if (fa === 'new') onNew();
+      if (fa === 'newroom') onNewRoom();
       if (fa === 'openfile') onOpenFile();
       if (fa === 'copycur') { await onSaveCopy(null); await load(); }
       if (fa === 'projdir') projOpenFolder();

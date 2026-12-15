@@ -1,4 +1,4 @@
-// «Мои файлы» в настольной версии: проекты — обычные файлы в папке Документы/Мебель 3D/Проекты
+// «Мои файлы» в настольной версии: проекты (изделия и помещения) — обычные файлы в папке Документы/Мебель 3D/Проекты
 // (один проект = один файл «Название.mebel.json», его можно скопировать на другой компьютер или положить руками),
 // и журнал выгрузок — что программа сохранила через «Сохранить как» (раскрой, DXF, снимки…).
 const { app, ipcMain, shell } = require('electron');
@@ -23,6 +23,10 @@ function uniqueFile(name) {
 // краткое описание проекта для списка (без самой модели)
 function summary(file, text, st) {
   const d = JSON.parse(text);
+  if (d && d.project === 'room' && d.room) { // проект-помещение
+    return { file, pid: d.pid || `file:${file}`, project: 'room', name: d.name || d.room.name || 'Помещение', thumb: d.thumb || '', saved: d.saved || st.mtimeMs, size: st.size,
+      room: { name: d.room.name || 'Помещение', items: (d.room.items || []).length, roomType: d.room.roomType, W: d.room.room?.W, D: d.room.room?.D } };
+  }
   if (!d || typeof d !== 'object' || !d.rules) return null; // не проект программы
   return {
     file, pid: d.pid || `file:${file}`, name: d.name || file.replace(/\.mebel\.json$|\.json$/i, ''), kind: d.kind, type: d.type,

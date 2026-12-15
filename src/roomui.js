@@ -259,7 +259,7 @@ export function createRoomUI({ host, get, commit, onEdit, onSelect, notify }) {
       ${free ? `<div class="row2"><button data-ra="rot" data-d="-90">↺ Повернуть</button><button data-ra="rot" data-d="90">↻ Повернуть</button></div>` : ''}
       ${it.m && it.level !== 'wall' && RM.roomType === 'kitchen' ? `<div class="row2"><label class="tog inl"><input type="checkbox" data-ritf="sink" ${it.sink ? 'checked' : ''}> Мойка</label><label class="tog inl"><input type="checkbox" data-ritf="hob" ${it.hob ? 'checked' : ''}> Варочная</label></div>` : ''}
       <div class="row2">${it.m ? '<button class="pri" data-ra="edit">Изменить модуль…</button>' : ''}<button data-ra="dup">Копия рядом</button><button data-ra="del" data-id="${it.id}">Удалить</button></div>
-      ${it.m ? '<p class="hint">«Изменить» открывает модуль в обычном редакторе: секции, двери, ящики, «Дизайнер», «Мастерская».</p>' : ''}</section>`;
+      ${it.m ? '<p class="hint">«Изменить» открывает модуль на вкладках «Модуль», «Дизайнер», «Мастерская» этого помещения. Отдельное изделие (вверху «Изделие») при этом не меняется.</p>' : ''}</section>`;
   }
 
   // ---------- Действия ----------
