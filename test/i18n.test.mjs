@@ -21,7 +21,7 @@ function uiStrings() {
     s.split(/<[^>]*>|<[^>]*$|^[^<]*?>|&[a-z]+;|&#\d+;/).forEach((x) => add(x, f));
   };
   for (const f of fs.readdirSync(SRC)) {
-    if (f === 'lang-en.js' || f === 'i18n.js') continue;
+    if (f === 'lang-en.js' || f === 'i18n.js' || !path.extname(f)) continue; // папки (src/legal — документы на двух языках) пропускаем
     const t = fs.readFileSync(path.join(SRC, f), 'utf8');
     if (f.endsWith('.html')) { segs(t.replace(/<script[\s\S]*?<\/script>|<style[\s\S]*?<\/style>/g, ''), f); continue; }
     if (!f.endsWith('.js')) continue;

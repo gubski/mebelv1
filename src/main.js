@@ -3,6 +3,7 @@ import { ISLAND_ENDS, ISLAND_DEFAULT, exampleWardrobe, newProduct, migrate, comp
 import { solve, setSectionWidth, setCompHeight } from './layout.js';
 import { build, cutList, sameParts, decorInfo, slideCount, thickAx, TILT_AX } from './rules.js';
 import { CORNER_NAMES, faceAxes, panelOutline } from './shape.js';
+import { ensureConsent, openLegal } from './legal.js';
 import { decorPal } from './decorpal.js';
 import { createView } from './view3d.js';
 import { createPartView, EDGE_COLORS } from './partview.js';
@@ -1586,6 +1587,9 @@ document.querySelectorAll('[data-mode]').forEach((b) => { b.onclick = () => setM
 document.querySelectorAll('[data-space]').forEach((b) => { b.onclick = () => setSpace(b.dataset.space); });
 setMode(simple() ? 'simple' : 'full');
 if (simple()) openStart();
+// правовые документы: окно согласия при первом запуске (поверх всего), документы — из меню и «Моих файлов»
+window.mebelLegal = openLegal;
+ensureConsent({ onLang: () => { setLang(lang === 'en' ? 'ru' : 'en'); langLabels(); } });
 knownErr = new Set(issues.filter((x) => x.level === 'error').map((x) => x.id));
 
 // ---------- Телефон: внизу «Настройки · Модель · Итог», на экране один раздел ----------

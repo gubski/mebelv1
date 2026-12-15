@@ -22,9 +22,26 @@ const workerBundle = {
   },
 };
 
+// Лицензии сторонних библиотек, встроенных в файл (MIT/Apache требуют приложить текст лицензии):
+// import LIC from 'virtual:licenses' → [{name, version, license, url, text}].
+const BUNDLED = [['three', 'https://threejs.org'], ['fflate', 'https://github.com/101arrowz/fflate'], ['pdfjs-dist', 'https://mozilla.github.io/pdf.js/']];
+const licenses = {
+  name: 'licenses',
+  setup(b) {
+    b.onResolve({ filter: /^virtual:licenses$/ }, () => ({ path: 'licenses', namespace: 'lic' }));
+    b.onLoad({ filter: /.*/, namespace: 'lic' }, () => ({
+      loader: 'json',
+      contents: JSON.stringify(BUNDLED.map(([n, url]) => {
+        const pk = JSON.parse(readFileSync(`node_modules/${n}/package.json`, 'utf8'));
+        return { name: n === 'pdfjs-dist' ? 'PDF.js' : n === 'three' ? 'three.js' : n, version: pk.version, license: pk.license, url, text: readFileSync(`node_modules/${n}/LICENSE`, 'utf8') };
+      })),
+    }));
+  },
+};
+
 const res = await build({
   entryPoints: ['src/main.js'], bundle: true, minify: true, format: 'iife',
-  write: false, outdir: 'dist', loader: { '.css': 'css' }, legalComments: 'none', plugins: [workerAsText, workerBundle],
+  write: false, outdir: 'dist', loader: { '.css': 'css', '.md': 'text' }, legalComments: 'none', plugins: [workerAsText, workerBundle, licenses],
 });
 const js = res.outputFiles.find((f) => f.path.endsWith('.js')).text;
 const css = res.outputFiles.find((f) => f.path.endsWith('.css')).text;

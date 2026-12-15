@@ -57,7 +57,7 @@ const EN = {
   'Закрыть окно': 'Close window', 'Выход': 'Exit', 'Правка': 'Edit', 'Вырезать': 'Cut', 'Копировать': 'Copy', 'Вставить': 'Paste',
   'Выделить всё': 'Select all', 'Вид': 'View', 'Перезапустить страницу': 'Reload page', 'Обычный размер': 'Actual size', 'Крупнее': 'Zoom in',
   'Мельче': 'Zoom out', 'Во весь экран': 'Full screen', 'Инструменты разработчика': 'Developer tools', 'Справка': 'Help', 'Версия': 'Version',
-  'Где хранятся данные программы': 'Where the program data is stored', 'Сохранить файл': 'Save file', 'Сохранить': 'Save',
+  'Где хранятся данные программы': 'Where the program data is stored', 'Правовая информация': 'Legal information', 'Политика конфиденциальности': 'Privacy policy', 'Сохранить файл': 'Save file', 'Сохранить': 'Save',
 };
 const T = (s) => (lang === 'en' && EN[s]) || s;
 function buildMenu() {
@@ -86,6 +86,9 @@ function buildMenu() {
     { label: T('Справка'), submenu: [
       { label: `${T('Версия')} ${app.getVersion()}`, enabled: false },
       { label: T('Где хранятся данные программы'), click: () => shell.openPath(app.getPath('userData')) },
+      { type: 'separator' },
+      { label: T('Правовая информация'), click: () => run("window.mebelLegal?.('terms')") },
+      { label: T('Политика конфиденциальности'), click: () => run("window.mebelLegal?.('privacy')") },
     ] },
   ];
   Menu.setApplicationMenu(Menu.buildFromTemplate(tpl));

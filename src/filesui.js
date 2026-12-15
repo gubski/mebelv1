@@ -6,6 +6,7 @@ import { projList, projRead, projDelete, projIsFolder, projFolder, projOpenFolde
 import { fmtSize, libIsFolder, libRoot, libOpen } from './library.js';
 import { texCacheInfo, texCacheClear } from './textures.js';
 import { sideInfo } from './b3dstore.js';
+import { DOCS, LEGAL, consent, revokeConsent, ensureConsent, openLegal } from './legal.js';
 
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const DT = () => (typeof window !== 'undefined' && window.desktop) || null;
@@ -95,6 +96,14 @@ export function createFiles(host, { current, onOpen, onNew, onNewRoom, onOpenFil
       ${DT()?.data ? `<p class="fl-note">Настройки и эта память лежат в папке программы: <b>${esc(roots.data || '')}</b> <button data-fa="datadir">Показать</button></p>` : ''}`;
   }
 
+  // документы и отметка о согласии (хранится только на этом компьютере)
+  function legalHtml() {
+    const c = consent();
+    return `<div class="fl-bar">${DOCS.map((d) => `<button data-fa="legal" data-doc="${d.id}">${d.title}</button>`).join('')}</div>
+      <p class="fl-note">${c ? `Условия (версия ${LEGAL.version}) приняты ${esc(new Date(c.at).toLocaleString())}.` : 'Условия ещё не приняты.'}
+      Мы не собираем ваши данные; cookie, реклама и аналитика не используются. ${c ? '<button class="ghost" data-fa="revoke">Отозвать согласие</button>' : ''}</p>`;
+  }
+
   function draw() {
     const nLib = lib.list().filter((e) => !e.fresh).length;
     host.innerHTML = `<div class="fl">
@@ -104,6 +113,7 @@ export function createFiles(host, { current, onOpen, onNew, onNewRoom, onOpenFil
       ${sec('lib', 2, 'Скачанные модели и текстуры', `${nLib}`, libHtml())}
       ${sec('exp', 3, 'Выгрузки', DT()?.exp ? `${exps.length}` : '', expHtml())}
       ${sec('mem', 4, 'Память программы', tex.length ? fmtSize(tex.reduce((a, t) => a + t.size, 0)) : '', memHtml())}
+      ${sec('legal', 5, 'Правовая информация', '', legalHtml())}
     </div>`;
   }
 
@@ -132,6 +142,8 @@ export function createFiles(host, { current, onOpen, onNew, onNewRoom, onOpenFil
         }
       }
       if ('fs' in b.dataset) { st.show = b.dataset.fs; draw(); return; }
+      if (fa === 'legal') openLegal(b.dataset.doc);
+      if (fa === 'revoke' && confirm('Отозвать согласие? Программа снова попросит принять условия, а без согласия работать в ней нельзя. Ваши файлы останутся.')) { revokeConsent(); draw(); ensureConsent({ onDone: draw }); }
       if (fa === 'new') onNew();
       if (fa === 'newroom') onNewRoom();
       if (fa === 'openfile') onOpenFile();
