@@ -72,16 +72,16 @@
     </div>
     <div id="asm" class="pane">
       <div class="tools">
-        <label class="inl">Фасады
+        <label class="inl no-obj">Фасады
           <select data-act="fronts-view"><option value="solid">Сплошные</option><option value="ghost">Прозрачные</option><option value="hidden">Скрыть</option></select>
         </label>
         <button id="doorsbtn" aria-pressed="false" title="Открыть все двери и ящики. Одну дверь — двойной щелчок по ней">Открыть двери</button>
-        <button id="paintbtn" aria-pressed="false">Покраска</button>
-        <button id="movebtn" aria-pressed="false" title="Тяните полку вверх-вниз или перегородку влево-вправо. Alt — без шага">Двигать</button>
+        <button id="paintbtn" class="no-obj" aria-pressed="false">Покраска</button>
+        <button id="movebtn" class="no-obj" aria-pressed="false" title="Тяните полку вверх-вниз или перегородку влево-вправо. Alt — без шага">Двигать</button>
         <div class="views seg" role="group" aria-label="Вид" title="Вращать — левая кнопка мыши, сдвигать — правая, приближать — колесо (к курсору)">
           <button data-act="view-preset" data-v="iso">3/4</button><button data-act="view-preset" data-v="front">Спереди</button><button data-act="view-preset" data-v="side">Сбоку</button><button data-act="view-preset" data-v="top">Сверху</button>
         </div>
-        <details class="dd look" id="lookdd"><summary title="Разнести детали и сделать корпус прозрачным, чтобы видеть, как всё собрано">Вид</summary>
+        <details class="dd look no-obj" id="lookdd"><summary title="Разнести детали и сделать корпус прозрачным, чтобы видеть, как всё собрано">Вид</summary>
           <div class="ddm look-m">
             <label>Разнести детали<input type="range" min="0" max="1" step="0.02" value="0" data-look="explode"></label>
             <label>Прозрачность<input type="range" min="0" max="1" step="0.02" value="0" data-look="ghost"></label>
@@ -104,6 +104,7 @@
     </div>
     <div id="room" class="pane rpane" hidden></div>
     <div id="design" class="pane dz" hidden></div>
+    <div id="objpane" class="pane" hidden></div>
     <div id="ws" class="pane ws" hidden></div>
     <div id="cost" class="pane cost" hidden></div>
     <div id="lib" class="pane lib" hidden></div>

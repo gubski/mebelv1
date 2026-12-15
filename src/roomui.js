@@ -23,7 +23,7 @@ export function createRoomUI({ host, get, commit, onEdit, onSelect, notify }) {
       <span class="rt-wall seg" role="group" aria-label="Стена">${Object.entries(WALLS).map(([k, v]) => `<button data-rw="${k}">${esc(v.replace(' стена', ''))}</button>`).join('')}</span>
       <span class="hint rt-hint"></span>
     </div>
-    <div class="rstage"><div class="rview view"></div><div class="rsvg" hidden></div></div>`;
+    <div class="rstage"><div class="rview view"></div><div class="rsvg" hidden></div><div class="rsel-bar" hidden></div></div>`;
   const svgHost = host.querySelector('.rsvg'), viewHost = host.querySelector('.rview');
 
   // ---------- Центр ----------
@@ -37,6 +37,18 @@ export function createRoomUI({ host, get, commit, onEdit, onSelect, notify }) {
     viewHost.hidden = st.view !== '3d' || !RM;
     svgHost.hidden = st.view === '3d' && !!RM;
     if (!RM) { svgHost.innerHTML = chooserHtml(); return; }
+    // выбранная вещь: панель действий поверх 3D и плана
+    const bar = host.querySelector('.rsel-bar'), sit = sel ? RM.items.find((x) => x.id === sel) : null;
+    bar.hidden = !sit;
+    if (sit) {
+      const d = dimsOf(sit);
+      bar.innerHTML = `<span class="rsb-n"><b>${esc(itemName(sit))}</b><span class="hint">${R(d.W)} × ${R(d.H)} × ${R(d.D)}</span></span>
+        <button class="pri" data-ra="edit" data-id="${sit.id}" title="${sit.m ? 'Открыть модуль на вкладках «Модуль», «Дизайнер», «Мастерская»' : 'Открыть эту вещь отдельно'}">Открыть</button>
+        <button data-ra="dup" data-id="${sit.id}">Копия</button>
+        <button data-ra="rot" data-d="90" data-id="${sit.id}" title="Повернуть на 90°">↻</button>
+        <button class="danger" data-ra="del" data-id="${sit.id}" title="Удалить (клавиша Delete)">Удалить</button>
+        <button class="x" data-ra="unsel" aria-label="Снять выбор">×</button>`;
+    }
     const cb = host.querySelector('[data-rrule="collide"]'); if (cb) cb.checked = RM.rules?.collide !== false;
     if (st.view === '3d') { view.updateRoom(RM, b, { walls: st.walls, sel, floor: roomFloor(RM) }); view.select(sel ? b.parts.filter((p) => p.item === sel).map((p) => p.id).concat([`${sel}:appl`]) : null); return; }
     svgHost.innerHTML = st.view === 'plan' ? planSvg(RM, b, sel) : wallSvg(RM, b, st.wall, sel);
@@ -297,7 +309,8 @@ export function createRoomUI({ host, get, commit, onEdit, onSelect, notify }) {
     if (a === 'dup') commit((RM) => { const src = item(RM, id); const c = JSON.parse(JSON.stringify(src)); c.id = newId('i'); if (c.wall === 'free') { c.cx += dimsOf(c).W + 50; } else Object.assign(c, nextSpot(RM, c, c.wall)); RM.items.push(c); onSelect(c.id); });
     if (a === 'mv-l' || a === 'mv-r') commit((RM) => swapNeighbour(RM, item(RM, id), a === 'mv-l' ? -1 : 1));
     if (a === 'to-wall') commit((RM) => { const it = item(RM, id), w = t.dataset.w; if (w === 'free') { const bx = get().b.items.find((x) => x.it.id === id)?.box; it.wall = 'free'; it.cx = bx ? bx[0] + bx[3] / 2 : RM.room.W / 2; it.cz = bx ? bx[2] + bx[5] / 2 : RM.room.D / 2; it.rot = 0; } else Object.assign(it, nextSpot(RM, it, w)); });
-    if (a === 'rot') commit((RM) => { const it = item(RM, id); it.rot = ((it.rot || 0) + +t.dataset.d + 360) % 360; });
+    if (a === 'rot') commit((RM) => { const it = item(RM, id); if (it.wall !== 'free') { const bx = get().b.items.find((x) => x.it.id === id)?.box; it.cx = bx ? bx[0] + bx[3] / 2 : RM.room.W / 2; it.cz = bx ? bx[2] + bx[5] / 2 : RM.room.D / 2; it.rot = { b: 0, l: 90, r: 270, f: 180 }[it.wall] || 0; it.wall = 'free'; } it.rot = ((it.rot || 0) + +t.dataset.d + 360) % 360; });
+    if (a === 'unsel') onSelect(null);
     if (a === 'rfix') { const x = issues[+t.dataset.i]; commit((RM) => { x.fixes[+t.dataset.f].apply(RM); }); }
     if (a === 'rshow') { const x = issues[+t.dataset.i]; onSelect(x.items[0]); }
     if (a === 'ws-room') notify('ws-room');

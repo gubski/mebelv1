@@ -949,3 +949,30 @@ body.hide-l .edge-tog.l span::before{content:"›";font-size:16px}
 .fl-how{margin-top:8px}
 .fl-how summary{cursor:pointer;color:var(--acc)}
 .fl-how ol{line-height:1.55;padding-left:20px}
+/* выбранная вещь в помещении: панель действий поверх 3D и плана */
+.rsel-bar{position:absolute;left:50%;bottom:16px;transform:translateX(-50%);z-index:6;display:flex;align-items:center;gap:6px;padding:6px 6px 6px 14px;background:var(--panel);border:1px solid var(--line);border-radius:12px;box-shadow:0 12px 32px -14px rgba(20,30,50,.45);max-width:calc(100% - 24px)}
+.rsel-bar[hidden]{display:none}
+.rsel-bar button:active:not(:disabled){transform:none}
+.rsb-n{display:flex;flex-direction:column;line-height:1.2;margin-right:6px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.rsb-n b{overflow:hidden;text-overflow:ellipsis}
+.rsel-bar .x{border:0;min-width:30px;padding:0 6px;color:var(--mut)}
+button.danger{color:#b42318}
+button.danger:hover:not(:disabled){background:#fdecea;border-color:#f3b9b2}
+body.dark button.danger{color:#ff8a7a}
+body.dark button.danger:hover:not(:disabled){background:#3a2220;border-color:#6b3a34}
+/* покупная вещь, открытая на вкладках модуля */
+.objcard{height:100%;overflow:auto;padding:28px 24px}
+.oc-in{max-width:720px;margin:0 auto;display:grid;gap:16px}
+.oc-head{display:flex;gap:16px;align-items:center}
+.oc-head img{width:120px;height:90px;object-fit:contain;border:1px solid var(--line);border-radius:10px;background:var(--paper)}
+.oc-head h2{margin:0 0 4px;font-size:20px}
+.objcard .dims{display:grid;grid-template-columns:repeat(4,1fr);gap:10px}
+.objcard .dims label{display:grid;gap:4px;font-size:12px;color:var(--mut)}
+.objcard .row2{display:flex;gap:8px;flex-wrap:wrap}
+.oc-warn{margin:0;padding:12px 14px;border-radius:10px;background:var(--warnbg);color:var(--ink);font-size:13px}
+.oc-pick{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px;max-height:60vh;overflow:auto}
+.oc-pick button{display:grid;gap:4px;padding:8px;height:auto;text-align:left;justify-items:start}
+.oc-pick img,.oc-pick .nt{width:100%;height:90px;object-fit:contain;border-radius:6px;background:var(--soft)}
+.oc-pick span{font-size:12px;color:var(--mut)}
+body.obj-mode #asm .no-obj{display:none}
+#objpane{overflow:auto}
