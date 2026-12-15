@@ -1183,6 +1183,8 @@ export const EN = {
   "Сначала поставьте в помещение хотя бы один модуль": "First place at least one module in the room",
   "Сначала поставьте в помещение хотя бы один модуль (шкаф, тумбу…)": "First place at least one module in the room (cabinet, base unit…)",
   "Снимок PNG": "PNG snapshot",
+  "Снимок Full HD (1920×1080)": "Full HD picture (1920×1080)",
+  "Снимок 4K (3840×2160)": "4K picture (3840×2160)",
   "Снять выделение": "Clear selection",
   "Со стеклом": "With glass",
   "Собирайте стоя или уменьшите высоту.": "Assemble standing or reduce the height.",

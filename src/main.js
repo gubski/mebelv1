@@ -1241,7 +1241,13 @@ function exportAs(kind) {
   // проект из Базиса: фурнитура, штанги и смета исходного файла едут внутри проекта (сжатыми)
   if (kind === 'json') projNow().then((d) => download(`${safe()}.mebel.json`, JSON.stringify(d), 'application/json'));
   if (kind === 'b3d') exportBasis();
-  if (kind === 'png') fetch(view.snapshot()).then((r) => r.blob()).then((b) => download(`${safe()}.png`, b));
+  if (kind === 'png' || kind === 'png4k') {
+    // снимок в высоком разрешении: Full HD 1920×1080 или 4K 3840×2160; в помещении — его 3D-вид
+    const big = kind === 'png4k', size = big ? { w: 3840, h: 2160 } : { w: 1920, h: 1080 };
+    const v = space === 'room' && tab === 'room' && roomUI.st.view === '3d' ? rview : view;
+    const nm = space === 'room' && v === rview ? (RM.name || 'Помещение').replace(/[^\p{L}\p{N}_-]+/gu, '_') : safe();
+    fetch(v.snapshot(size)).then((r) => r.blob()).then((b) => download(`${nm}_${big ? '4K' : 'FullHD'}.png`, b));
+  }
 }
 
 // Окно «Из эскиза»
@@ -1260,7 +1266,7 @@ $('#menu').addEventListener('click', (e) => {
   if (w === 'files') setTab('files');
   if (w === 'cut') openCutList();
   if (w === 'spec') { showSide('r', true); setTab('asm'); $('#specs').scrollTop = 0; document.querySelectorAll('#specs details').forEach((d) => { d.open = true; }); }
-  if (['csv', 'obj', 'dxf', 'json', 'png', 'b3d'].includes(w)) exportAs(w);
+  if (['csv', 'obj', 'dxf', 'json', 'png', 'png4k', 'b3d'].includes(w)) exportAs(w);
   b.closest('details')?.removeAttribute('open');
 });
 $('#file').addEventListener('change', async (e) => {

@@ -1065,7 +1065,24 @@ export function createView(host, { onPick, onHolo = () => {}, onMove = () => {},
     reframe: (m) => frame(m),
     setZoom, zoom,
     onZoom(fn) { onZoom = fn; },
-    snapshot: () => renderer.domElement.toDataURL('image/png'),
+    // снимок: без размера — как на экране; {w, h} — отрисовать заново в этом размере (Full HD, 4K), экран не меняется
+    snapshot(o = null) {
+      if (!o) return renderer.domElement.toDataURL('image/png');
+      const pr = renderer.getPixelRatio(), cw = host.clientWidth, ch = host.clientHeight, asp = camera.aspect;
+      const max = renderer.capabilities.maxTextureSize || 4096, k = Math.min(1, max / Math.max(o.w, o.h));
+      const w = Math.round(o.w * k), h = Math.round(o.h * k);
+      // кадр шире/уже экрана: камера та же, по высоте как на экране
+      try {
+        renderer.setPixelRatio(1); renderer.setSize(w, h, false);
+        camera.aspect = w / h; camera.updateProjectionMatrix();
+        composer.setPixelRatio(1); composer.setSize(w, h);
+        if (real && !holo.on) composer.render(); else renderer.render(scene, camera);
+        return renderer.domElement.toDataURL('image/png');
+      } finally {
+        renderer.setPixelRatio(pr); camera.aspect = asp; resize();
+        if (!cw || !ch) camera.updateProjectionMatrix();
+      }
+    },
     setOpen: setOpenAll,
     toggleDoors: toggle,
     setMove(v) { moveOn = v; if (!v) renderer.domElement.style.cursor = ''; },
