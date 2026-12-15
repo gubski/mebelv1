@@ -8,6 +8,8 @@ import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer
 import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { GTAOPass } from 'three/examples/jsm/postprocessing/GTAOPass.js';
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
+import { FullScreenQuad } from 'three/examples/jsm/postprocessing/Pass.js';
+import { WebGLPathTracer, DenoiseMaterial } from 'three-gpu-pathtracer';
 import { texSet, boxUV, SURFACE } from './textures.js';
 import { handlePlace } from './drill.js';
 import { hardwarePlace } from './hardware.js';
@@ -18,13 +20,14 @@ export function createView(host, { onPick, onHolo = () => {}, onMove = () => {},
   const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
   renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
   renderer.shadowMap.enabled = true;
-  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  renderer.shadowMap.type = THREE.PCFShadowMap; // мягкость — shadow.radius (PCFSoft в three 0.18x убран)
   host.appendChild(renderer.domElement);
   // «Реалистично»: студийный свет-отражение (RoomEnvironment — программно, без картинок), мягкие тени,
   // затенение в углах и стыках (GTAO), скруглённые на 1 мм кромки деталей, лак с бликом.
   // Выключается в меню «Вид» — для слабых компьютеров.
   let real = true, shellShown = false;
-  const envTex = new THREE.PMREMGenerator(renderer).fromScene(new RoomEnvironment(), 0.04).texture;
+  const envScene = new RoomEnvironment();
+  const envTex = new THREE.PMREMGenerator(renderer).fromScene(envScene, 0.04).texture;
 
   const scene = new THREE.Scene();
   scene.background = new THREE.Color('#eef0f3');
@@ -59,6 +62,45 @@ export function createView(host, { onPick, onHolo = () => {}, onMove = () => {},
   gtao.blendIntensity = 0.75;
   composer.addPass(gtao);
   composer.addPass(new OutputPass());
+  // Свет: 'studio' (ровный студийный), 'day' (солнце, в помещении — через окно), 'evening' (тёплые лампы, подсветка).
+  let light = 'studio', lastRoom = null;
+  const rig = new THREE.Group(); scene.add(rig);
+  const lampMat = new THREE.MeshStandardMaterial({ color: '#ffffff', emissive: '#ffd9a8', emissiveIntensity: 6, roughness: 0.4 });
+  const SUN0 = [-2.2, 4.2, 3.2];
+  const ledMat = new THREE.MeshStandardMaterial({ color: '#fff6dd', emissive: '#ffe9b0', emissiveIntensity: 1.4 });
+  function applyLight() {
+    rig.clear();
+    const night = light === 'evening', day = light === 'day', R = roomMode ? lastRoom : null;
+    sun.visible = !night;
+    sun.color.set(day ? '#fff0d8' : '#ffffff');
+    sun.intensity = real ? (day ? 3.4 : 1.6) : 1.6;
+    if (real) { scene.environmentIntensity = night ? 0.06 : day ? 0.65 : 0.5; hemi.intensity = night ? 0.04 : 0.35; renderer.toneMappingExposure = night ? 1.15 : 0.92; }
+    ledMat.emissiveIntensity = night ? 4 : 1.4;
+    // солнце: в помещении днём — снаружи через первое окно (пятно света на полу), иначе как обычно
+    if (R) {
+      const { W: RW, H: RH, D: RD } = R.room, win = day ? (R.openings || []).find((o) => o.kind === 'window') : null;
+      if (win) {
+        const c = win.u + win.w / 2, out = 3.2, up = (win.y + win.h) * S + 2.2;
+        const pos = { b: [(c - RW / 2) * S + 0.9, up, -RD / 2 * S - out], l: [-RW / 2 * S - out, up, (RD - c - RD / 2) * S + 0.9], r: [RW / 2 * S + out, up, (c - RD / 2) * S - 0.9] }[win.wall];
+        if (pos) sun.position.set(...pos);
+      } else sun.position.set(RW * S * 0.3, RH * S * 2, RD * S * 1.2);
+      if (night) {
+        // потолочные светильники сеткой ~1,5 м, чуть ниже потолка
+        const nx = Math.max(1, Math.round(RW / 1600)), nz = Math.max(1, Math.round(RD / 1600));
+        for (let i = 0; i < nx; i++) for (let j = 0; j < nz; j++) {
+          const x = ((i + 0.5) / nx - 0.5) * RW * S, z = ((j + 0.5) / nz - 0.5) * RD * S, y = (RH - 30) * S;
+          const pl = new THREE.PointLight('#ffe4c4', 9, 0, 2); pl.position.set(x, y - 0.06, z); rig.add(pl);
+          const disc = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, 0.02, 24), lampMat); disc.position.set(x, y, z); rig.add(disc);
+        }
+      }
+    } else {
+      sun.position.set(...(day ? [-3.0, 3.6, 2.4] : SUN0));
+      if (night && curM) {
+        const H = (curM.H || 2000) * S, W = (curM.W || 1000) * S;
+        for (const sx of [-1, 1]) { const pl = new THREE.PointLight('#ffd6a0', 7, 0, 2); pl.position.set(sx * (W / 2 + 0.6), H + 0.5, 1.4); rig.add(pl); }
+      }
+    }
+  }
   function applyQuality() {
     scene.environment = real ? envTex : null;
     renderer.toneMapping = real ? THREE.NeutralToneMapping : THREE.NoToneMapping;
@@ -70,6 +112,7 @@ export function createView(host, { onPick, onHolo = () => {}, onMove = () => {},
     floor.material = real && !shellShown ? studioFloor : shadowFloor; // в помещении свой пол
     studioFloor.color.copy(scene.background).multiplyScalar(1.12);
     scene.fog = real ? new THREE.Fog(scene.background, 14, 38) : null;
+    applyLight();
   }
 
   const group = new THREE.Group();
@@ -361,6 +404,8 @@ export function createView(host, { onPick, onHolo = () => {}, onMove = () => {},
     meshes = []; units = []; root = group; pre = ''; curItem = null; roomMode = false; target = group; hwGroups = [];
     shellOn(false); gizmoOn(null);
     drawModel(m, built);
+    Object.assign(sun.shadow.camera, { left: -3, right: 3, top: 3, bottom: -3 }); sun.shadow.camera.updateProjectionMatrix();
+    applyLight();
     buildDims(m);
     const size = `${m.W}|${m.H}|${m.D}`;
     if (!framed || size !== lastSize) { frame(m); framed = true; lastSize = size; }
@@ -369,7 +414,6 @@ export function createView(host, { onPick, onHolo = () => {}, onMove = () => {},
 
   // Наполнение: штанга, опоры и аксессуары дизайнера.
   const metal = new THREE.MeshStandardMaterial({ color: '#b8bcc2', metalness: 0.8, roughness: 0.3 });
-  const ledMat = new THREE.MeshStandardMaterial({ color: '#fff6dd', emissive: '#ffe9b0', emissiveIntensity: 1.4 });
   const mirrorMat = new THREE.MeshStandardMaterial({ color: '#c9d6de', metalness: 0.35, roughness: 0.08, emissive: '#3a4a55', emissiveIntensity: 0.25 });
   const rod = (a, b, r = 4) => {
     const len = a.distanceTo(b);
@@ -723,7 +767,7 @@ export function createView(host, { onPick, onHolo = () => {}, onMove = () => {},
     // тени на всю комнату
     const k = Math.max(RW, RD) * S * 0.75 + 0.5;
     Object.assign(sun.shadow.camera, { left: -k, right: k, top: k, bottom: -k }); sun.shadow.camera.updateProjectionMatrix();
-    sun.position.set(RW * S * 0.3, RH * S * 2, RD * S * 1.2);
+    lastRoom = R; applyLight();
     for (const e of b.items) {
       const it = e.it;
       const holder = new THREE.Group();
@@ -793,6 +837,7 @@ export function createView(host, { onPick, onHolo = () => {}, onMove = () => {},
     settle();
   }
   function frameRoom(R) {
+    if (camera.fov !== 35) { camera.fov = 35; camera.updateProjectionMatrix(); }
     const { W: RW, H: RH, D: RD } = R.room, r = Math.max(RW, RD) * S;
     controls.target.set(0, RH * S * 0.32, -RD * S * 0.12);
     camera.position.set(r * 0.55, RH * S * 1.6, RD * S * 0.5 + r * 1.45);
@@ -825,6 +870,7 @@ export function createView(host, { onPick, onHolo = () => {}, onMove = () => {},
 
   let baseDist = 1, onZoom = () => {};
   function frame(m) {
+    if (camera.fov !== 35) { camera.fov = 35; camera.updateProjectionMatrix(); }
     const r = Math.max(m.W, m.H, m.D) * S;
     controls.target.set(0, m.H * S * 0.5, 0);
     camera.position.set(r * 0.9, m.H * S * 0.62, r * 1.9 + m.D * S);
@@ -1056,8 +1102,28 @@ export function createView(host, { onPick, onHolo = () => {}, onMove = () => {},
   });
 
   // Готовые виды: спереди, сбоку, сверху, 3/4
+  // «Как фото»: камера на высоте глаз, смотрит горизонтально — вертикали остаются вертикальными,
+  // объектив пошире (как у интерьерного фотографа). В помещении — от передней стены внутрь.
+  function eyeView() {
+    camera.fov = 50; camera.updateProjectionMatrix();
+    const vf = (camera.fov * Math.PI) / 360, hf = Math.atan(Math.tan(vf) * camera.aspect);
+    if (roomMode) {
+      const { W: RW, D: RD } = curM, y = 1.55;
+      camera.fov = 60; camera.updateProjectionMatrix();
+      camera.position.set(RW * S * 0.15, y, RD * S / 2 - 0.1);
+      controls.target.set(-RW * S * 0.05, 0.85, -RD * S / 2); // чуть вниз — видно и столешницу, и низ
+    } else {
+      const W = curM.W * S, H = curM.H * S, D = curM.D * S, y = Math.min(1.6, Math.max(0.9, H * 0.62));
+      const dist = Math.max(W * 1.15 / 2 / Math.tan(hf), Math.max(H - y, y) * 1.2 / Math.tan(vf)) + D;
+      camera.position.set(W * 0.32, y, dist);
+      controls.target.set(0, y - 0.05, 0);
+    }
+    controls.update();
+  }
   function viewPreset(v) {
     if (!curM) return;
+    if (v === 'eye') return eyeView();
+    if (camera.fov !== 35) { camera.fov = 35; camera.updateProjectionMatrix(); }
     const t = new THREE.Vector3(0, curM.H * S * (roomMode ? 0.35 : 0.5), 0), dist = baseDist;
     controls.target.copy(t);
     if (v === 'front') camera.position.set(0, t.y, dist);
@@ -1084,11 +1150,69 @@ export function createView(host, { onPick, onHolo = () => {}, onMove = () => {},
   renderer.setAnimationLoop((time) => { if (!host.clientWidth || !host.clientHeight) { loopT = time; return; } // скрытый вид не рисуем
     const dt = Math.min(0.1, (time - loopT) / 1000 || 0); loopT = time; applyMotion(false, dt); animateHolo(time); controls.update(); if (real && !holo.on) composer.render(); else renderer.render(scene, camera); });
 
+  // ---------- «Фото»: честный расчёт света (трассировка путей) ----------
+  // Отдельный рендерер и холст: живой вид не трогаем. Сцена та же: на время подготовки прячем служебное
+  // (рёбра, размеры, стрелки, подсветку выбора), потом сразу возвращаем — дальше считается копия.
+  // o: { w, h, samples, host (куда показать холст), onProgress(n, total), stop() → true чтобы закончить }
+  async function photo(o) {
+    // three 0.187 убрал этот кусок шейдера, а трассировщик 0.0.28 его подключает (функции из него не нужны при переводе куба в развёртку)
+    if (THREE.ShaderChunk.cube_uv_reflection_fragment === undefined) THREE.ShaderChunk.cube_uv_reflection_fragment = '';
+    const w = Math.max(64, Math.round(o.w)), h = Math.max(64, Math.round(o.h)), total = o.samples || 256;
+    const pr = new THREE.WebGLRenderer({ antialias: false, preserveDrawingBuffer: true });
+    pr.setPixelRatio(1); pr.setSize(w, h, false);
+    pr.toneMapping = THREE.NeutralToneMapping; pr.toneMappingExposure = o.exposure ?? (light === 'evening' ? 1.1 : 0.85);
+    if (o.host) { o.host.innerHTML = ''; o.host.appendChild(pr.domElement); }
+    const cam = camera.clone(); cam.aspect = w / h; cam.updateProjectionMatrix();
+    // окружение для расчёта: та же «студия», но в кубической карте этого рендерера
+    const cubeRT = new THREE.WebGLCubeRenderTarget(512, { type: THREE.HalfFloatType });
+    new THREE.CubeCamera(0.05, 50, cubeRT).update(pr, envScene);
+    const undo = [];
+    const swap = (obj, k, v) => { undo.push([obj, k, obj[k]]); obj[k] = v; };
+    scene.traverse((c) => {
+      if (!c.visible) return;
+      if (c.isLine || c.isLineSegments || c.isSprite || c.isPoints) swap(c, 'visible', false);
+      else if (c.isMesh && c.material === selMat && c.userData.base) swap(c, 'material', c.userData.base);
+    });
+    swap(gizmoHelper, 'visible', false); swap(dimsG, 'visible', false);
+    if (shellShown) swap(floor, 'visible', false); else swap(floor, 'material', studioFloor);
+    swap(scene, 'environment', cubeRT.texture); swap(scene, 'fog', null);
+    swap(scene, 'environmentIntensity', o.envIntensity ?? (light === 'evening' ? 0.06 : light === 'day' ? 0.6 : 0.5));
+    const pt = new WebGLPathTracer(pr);
+    Object.assign(pt, { renderDelay: 0, minSamples: 1, fadeDuration: 0, rasterizeScene: true, filterGlossyFactor: 0.4, bounces: 8, transmissiveBounces: 6, multipleImportanceSampling: true });
+    pt.tiles.set(w * h > 2.5e6 ? 3 : 2, w * h > 2.5e6 ? 3 : 2); // большой кадр — по кусочкам, чтобы видеокарта не «зависала»
+    let url = null;
+    try {
+      pt.setScene(scene, cam);
+    } finally {
+      for (let i = undo.length - 1; i >= 0; i--) { const [obj, k, v] = undo[i]; obj[k] = v; }
+    }
+    try {
+      const tick = () => new Promise((r) => requestAnimationFrame(r));
+      // показ: тонировка как в живом виде + лёгкое сглаживание «зерна» (края деталей не размываются)
+      const dq = new FullScreenQuad(new DenoiseMaterial({ map: pt.target.texture, sigma: 2.5, kSigma: 1, threshold: 0.1, premultipliedAlpha: pr.getContextAttributes().premultipliedAlpha }));
+      pt.renderToCanvas = false;
+      let shown = 0;
+      while (pt.samples < total && !o.stop?.()) {
+        pt.renderSample();
+        const n = Math.floor(pt.samples);
+        if (n !== shown) { shown = n; dq.material.threshold = n > 200 ? 0.03 : n > 60 ? 0.06 : 0.1; dq.render(pr); o.onProgress?.(n, total); }
+        await tick();
+      }
+      dq.render(pr); dq.material.dispose();
+      url = pr.domElement.toDataURL('image/png');
+      return { url, samples: Math.floor(pt.samples), w, h };
+    } finally {
+      pt.dispose(); cubeRT.dispose();
+      if (!o.keepCanvas) { pr.dispose(); pr.forceContextLoss(); }
+    }
+  }
+
   return {
     update,
     updateRoom,
     setLook(o) {
       if ('real' in o && !!o.real !== real) { real = !!o.real; applyQuality(); lastDraw?.(); }
+      if ('light' in o && o.light !== light) { light = ['day', 'evening'].includes(o.light) ? o.light : 'studio'; applyLight(); }
       Object.assign(look, o); applyLook();
     },
     // тёмная тема: тёмный фон сцены (голограмма потом вернётся к этому же фону)
@@ -1119,6 +1243,7 @@ export function createView(host, { onPick, onHolo = () => {}, onMove = () => {},
         if (!cw || !ch) camera.updateProjectionMatrix();
       }
     },
+    photo,
     setOpen: setOpenAll,
     toggleDoors: toggle,
     setMove(v) { moveOn = v; if (!v) renderer.domElement.style.cursor = ''; },

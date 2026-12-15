@@ -24,6 +24,7 @@ import { buildRoom, checkRoom, migrateRoom, roomAsProject, itemName, newRoom, ad
 import { createRoomUI } from './roomui.js';
 import { createFiles } from './filesui.js';
 import { createAiGen } from './aiui.js';
+import { createPhoto } from './photoui.js';
 import { newPid, projectData, roomData, fromProject, projWrite, projList, projRead, sortProjects, projIsFolder, isRoomProject, projDevice, projHere, projLeave } from './projects.js';
 import { drillMap } from './drill.js';
 import { hwInfo } from './hardware.js';
@@ -254,6 +255,13 @@ const lib = createLibrary($('#lib'), {
 });
 try { if (localStorage.getItem(THEMEKEY) === 'dark') setTheme(true); } catch (e) { /* нет хранилища */ }
 // «Реалистично» в меню «Вид»: выбор запоминается (на слабом компьютере можно выключить)
+// Свет: Студия / День (солнце в окне) / Вечер (лампы) — для обоих видов, запоминается
+function setLight(v) {
+  view.setLook({ light: v }); rview.setLook({ light: v });
+  document.querySelectorAll('[data-look="light"]').forEach((x) => { x.value = v; });
+  try { localStorage.setItem('mebel3d.light', v); } catch (e) { /* нет хранилища */ }
+}
+try { const l = localStorage.getItem('mebel3d.light'); if (l) setTimeout(() => setLight(l), 0); } catch (e) { /* нет хранилища */ }
 try { if (localStorage.getItem('mebel3d.real') === '0') { view.setLook({ real: false }); rview.setLook({ real: false }); const c = document.querySelector('[data-look="real"]'); if (c) c.checked = false; } } catch (e) { /* нет хранилища */ }
 roomUI.setView(rview);
 // Выбранный на плане модуль становится открытым модулем помещения: на вкладках «Модуль», «Дизайнер»,
@@ -723,7 +731,8 @@ document.addEventListener('click', (e) => {
   if (a === 'next-step') { const n = nextStep(); if (n) setTab(n); return; }
   if (a === 'theme') setTheme(!document.body.classList.contains('dark'));
   if (a === 'lang') { setLang(lang === 'en' ? 'ru' : 'en'); langLabels(); }
-  if (a === 'look-reset') { view.setLook({ explode: 0, ghost: 0, dims: false, hw: true }); document.querySelectorAll('[data-look]').forEach((x) => { if (x.type === 'checkbox') { if (x.dataset.look !== 'real') x.checked = x.dataset.look === 'hw'; } else x.value = 0; }); }
+  if (a === 'photo') photo.open();
+  if (a === 'look-reset') { view.setLook({ explode: 0, ghost: 0, dims: false, hw: true }); document.querySelectorAll('[data-look]').forEach((x) => { if (x.type === 'checkbox') { if (x.dataset.look !== 'real') x.checked = x.dataset.look === 'hw'; } else if (x.tagName !== 'SELECT') x.value = 0; }); }
   if (a === 'step-prev') openSteps(stepAt - 1);
   if (a === 'step-next') { if (stepAt < issues.length - 1) openSteps(stepAt + 1); else { closeModal(); view.select(null); } }
 });
@@ -926,6 +935,7 @@ function rerenderFinish(target) {
 // живой предпросмотр цвета у ползунков RGB, без пересчёта модели
 document.addEventListener('input', (e) => {
   const el = e.target;
+  if (el.dataset.look === 'light') { setLight(el.value); return; }
   if (el.dataset.look) { const v = el.type === 'checkbox' ? el.checked : +el.value; view.setLook({ [el.dataset.look]: v }); if (el.dataset.look === 'real') { rview.setLook({ real: v }); try { localStorage.setItem('mebel3d.real', v ? '1' : '0'); } catch (e2) { /* нет хранилища */ } } return; }
   if (el.dataset.kind !== 'ch' || !el.closest('.fin')) return;
   const lab = el.closest('.rgbl');
@@ -1342,6 +1352,12 @@ function openCutList() {
 }
 
 const safe = () => m.name.replace(/[^\p{L}\p{N}_-]+/gu, '_');
+// «Фото»: реалистичный расчёт света в отдельном окне; в помещении — его 3D-вид
+const roomShown = () => space === 'room' && tab === 'room' && roomUI.st.view === '3d';
+const photo = createPhoto({
+  download,
+  current: () => (roomShown() ? { view: rview, host: roomUI.viewHost, name: (RM?.name || 'Помещение').replace(/[^\p{L}\p{N}_-]+/gu, '_') } : { view, host: $('#view'), name: safe() }),
+});
 function exportAs(kind) {
   if (kind === 'csv') download(`${safe()}_раскрой.csv`, toCSV(m, built), 'text/csv');
   if (kind === 'obj') download(`${safe()}.obj`, toOBJ(m, built));
@@ -1377,6 +1393,7 @@ $('#menu').addEventListener('click', (e) => {
   if (w === 'example') { setSpace('furn', null); commit(() => { m = exampleWardrobe(); }); setTab('asm'); view.reframe(m); }
   if (w === 'open') $('#file').click();
   if (w === 'sketch') { setSpace('furn'); sketch.open(); }
+  if (w === 'photo') photo.open();
   if (w === 'ai-piece' || w === 'ai-room') aiGen.open(w === 'ai-room' ? 'room' : 'piece');
   if (w === 'start') openStart();
   if (w === 'files') setTab('files');

@@ -17,10 +17,11 @@ export function createRoomUI({ host, get, commit, onEdit, onSelect, notify, onAi
   host.innerHTML = `<div class="tools rtools">
       <div class="seg" role="group" aria-label="Как показать">
         <button data-rv="3d">3D</button><button data-rv="plan">План</button><button data-rv="wall">Развёртка стены</button></div>
-      <span class="rt-3d"><button data-ra="doors">Открыть двери</button>
+      <span class="rt-3d"><button data-ra="doors">Открыть двери</button><button data-act="photo" title="Реалистичная картинка помещения: честный расчёт света, отражения, мягкие тени. Без интернета">Фото</button>
         <label class="tog inl"><input type="checkbox" data-rk="walls" checked> Стены</label>
         <label class="tog inl" title="Вкл: модули не заходят друг в друга и в стены. Выкл: ставьте куда угодно, хоть внахлёст"><input type="checkbox" data-rrule="collide" checked> Столкновения</label>
-        <span class="seg"><button data-ra="v-iso">3/4</button><button data-ra="v-front">Спереди</button><button data-ra="v-top">Сверху</button></span></span>
+        <span class="seg"><button data-ra="v-iso">3/4</button><button data-ra="v-front">Спереди</button><button data-ra="v-top">Сверху</button><button data-ra="v-eye" title="Камера на высоте глаз, вертикали прямые — как на фото">Как фото</button></span>
+        <select data-look="light" title="Свет"><option value="studio">Студия</option><option value="day">День</option><option value="evening">Вечер</option></select></span>
       <span class="rt-wall seg" role="group" aria-label="Стена">${Object.entries(WALLS).map(([k, v]) => `<button data-rw="${k}">${esc(v.replace(' стена', ''))}</button>`).join('')}</span>
       <span class="hint rt-hint"></span>
     </div>
@@ -306,6 +307,7 @@ export function createRoomUI({ host, get, commit, onEdit, onSelect, notify, onAi
     if (a === 'v-iso') view.viewPreset('iso');
     if (a === 'v-front') view.viewPreset('front');
     if (a === 'v-top') view.viewPreset('top');
+    if (a === 'v-eye') view.viewPreset('eye');
     if (a === 'op-add') commit((RM) => { const k = t.dataset.k; RM.openings.push({ id: newId('o'), kind: k, wall: k === 'window' ? 'b' : 'f', u: 300, w: k === 'window' ? 1200 : 900, y: 850, h: k === 'window' ? 1400 : 2100 }); });
     if (a === 'op-del') commit((RM) => { RM.openings.splice(+t.dataset.i, 1); });
     if (a === 'del') { commit((RM) => { RM.items = RM.items.filter((x) => x.id !== id); }); if (id === sel) onSelect(null); }

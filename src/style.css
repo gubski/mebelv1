@@ -1036,3 +1036,25 @@ body.dark .ai-ok{color:#7fd093}
 .ai-off{color:var(--mut)}
 .lnk{background:none;border:0;padding:0;color:var(--acc);text-decoration:underline;cursor:pointer;font:inherit}
 .sk-ai{margin-top:8px;width:100%}
+
+/* «Фото»: реалистичный расчёт света */
+.ph-ov{position:fixed;inset:0;z-index:1500;background:rgba(20,24,30,.55);display:flex;align-items:center;justify-content:center;padding:16px}
+.ph-dlg{background:var(--panel);color:var(--ink);border-radius:14px;width:min(1100px,100%);max-height:94vh;overflow:auto;padding:16px 20px;box-shadow:0 20px 60px rgba(0,0,0,.3)}
+.ph-top{display:flex;align-items:baseline;gap:10px;margin-bottom:10px}
+.ph-top h2{margin:0;font-size:19px}
+.ph-sub{color:var(--mut);font-size:13px;flex:1}
+.ph-dlg .x{background:none;border:0;font-size:22px;cursor:pointer;color:var(--mut)}
+.ph-pic{background:#e9ebee;border-radius:8px;min-height:240px;display:flex;align-items:center;justify-content:center;overflow:hidden}
+.ph-pic canvas,.ph-pic img{display:block;max-width:100%;max-height:68vh;width:auto;height:auto}
+.ph-hint{color:#555;padding:30px;text-align:center;max-width:520px}
+.ph-bar{height:4px;background:var(--line);border-radius:2px;margin-top:10px;overflow:hidden}
+.ph-bar i{display:block;height:100%;background:var(--acc);width:0;transition:width .2s}
+.ph-st{font-size:13px;color:var(--mut);min-height:18px;margin:6px 0}
+.ph-opts{display:flex;gap:14px;flex-wrap:wrap}
+.ph-opts label{display:flex;flex-direction:column;gap:3px;font-size:13px}
+.ph-acts{display:flex;gap:8px;margin-top:12px;flex-wrap:wrap}
+.rtools .rt-3d{display:inline-flex;flex-wrap:wrap;align-items:center;gap:8px 12px}
+.rtools .rt-3d>button{white-space:nowrap}
+.rtools .seg button{white-space:nowrap}
+.rtools select[data-look]{width:auto;min-height:0;padding:4px 8px}
+.look select[data-look]{width:auto;margin-left:8px}
