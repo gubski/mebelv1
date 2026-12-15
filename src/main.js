@@ -12,7 +12,6 @@ import { createSketchUI } from './sketchui.js';
 import { check } from './checks.js';
 import { swatchUrl, registerLibTexture, forgetLibTexture } from './textures.js';
 import { createLibrary } from './libui.js';
-import { loadModel } from './libload.js';
 import { fileBlob, libDel } from './library.js';
 import { createWorkshop } from './workshop.js';
 import { createCost } from './costs.js';
@@ -141,10 +140,8 @@ function step(dir) {
   render();
 }
 
-const libModelOf = (id) => lib.ready.then(() => { const e = lib.list().find((x) => x.id === id); return e ? loadModel(e) : null; });
 const view = createView($('#view'), {
   onPick: (p, o) => { if (objIt()) return; onPick(p, o); },
-  libModel: (id) => libModelOf(id),
   onHolo: (on) => { if (on) { sel = []; renderSpecs(); } },
   // перетащили полку или перегородку в режиме «Двигать»: соседние размеры меняются, общий — нет
   onMove: ({ kind, si, ci, d }) => commit((m) => {
@@ -203,11 +200,9 @@ function setTheme(dark) {
 const rview = createView(roomUI.viewHost, {
   onPick: (p) => { roomSel = p?.item || null; pickModule(roomSel); renderRoomSide(); roomUI.render(); },
   roomDrag: { calc: roomUI.dragCalc, commit: roomUI.dragCommit },
-  // модели из библиотеки «Загрузки» (файл на этом компьютере)
-  libModel: (id) => libModelOf(id),
 });
 
-// ---------- Загрузки (библиотека моделей и текстур) ----------
+// ---------- Загрузки (цвета и текстуры) ----------
 // Фото декора → холст не больше 2048 px по длинной стороне. Огромные снимки (3685×7937 из пакета EGGER) иначе
 // съедают память видеокарты, и при нескольких таких декорах часть текстур выходит чёрной; заодно CMYK/ICC/progressive
 // JPEG перерисовываются в обычный RGB.
@@ -250,26 +245,9 @@ function syncLibTextures(list) {
 }
 const lib = createLibrary($('#lib'), {
   onNew: (k) => openWizard(k),
-  onToRoom: (e) => {
-    setSpace('room', null);
-    if (!RM) commitRoom(() => ({ replace: newRoom('living') }));
-    commitRoom((R) => { const r = addItem(R, { lib: e.id, name: e.name, W: e.dims?.[0], H: e.dims?.[1], D: e.dims?.[2] }, roomUI.st.to || 'b'); roomSel = r.it.id; });
-    setTab('room');
-  },
   onTexture: (e, target) => { if (space === 'room' && !editing) setSpace('furn', null); commit((mm) => { mm.decor[target] = `#ffffff|lib:${e.id}`; }); setTab('asm'); },
   onChanged: (list) => syncLibTextures(list),
   swatch: (k, c) => texImg(k, c),
-  // коробку заменили настоящей моделью (онлайн, Autodesk): вещи в помещении сразу показывают её
-  onConverted: (oldId, ne) => {
-    const n = RM ? RM.items.filter((x) => x.lib === oldId).length : 0;
-    if (n) {
-      const was = space;
-      commitRoom((R) => { R.items.forEach((x) => { if (x.lib === oldId) { x.lib = ne.id; if (ne.dims?.length === 3) [x.W, x.H, x.D] = ne.dims.map(Math.round); } }); });
-      if (was !== 'room') setSpace(was, null);
-    }
-    showNote(`Готово: «${ne.name}» теперь настоящая 3D-модель${n ? ` (заменена в помещении: ${n})` : ''}.`);
-  },
-  onApsSetup: () => { files.st.open.aps = true; setTab('files'); showNote('Сначала впишите ключи Autodesk — раздел «Онлайн-преобразование» ниже.'); },
 });
 try { if (localStorage.getItem(THEMEKEY) === 'dark') setTheme(true); } catch (e) { /* нет хранилища */ }
 // «Реалистично» в меню «Вид»: выбор запоминается (на слабом компьютере можно выключить)
@@ -314,8 +292,7 @@ function showObj3d(it) {
   view.updateRoom(R2, buildRoom(R2), { walls: false, floor: roomFloor(RM) });
 }
 function objKind(it) {
-  const e = it.lib ? lib.list().find((x) => x.id === it.lib) : null;
-  if (it.lib) return { e, text: e ? (e.proxy ? `Из «Загрузок» (${esc((e.bim?.formats || []).join(', ').toUpperCase() || 'файл')}) — заменитель: коробка с картинкой` : 'Из «Загрузок» — настоящая 3D-модель') : 'Из «Загрузок» — файла нет на этом компьютере' };
+  if (it.lib) return { e: null, text: 'Старая загруженная модель — показана коробкой. Замените её изделием из каталога.' };
   return { e: null, text: it.a ? 'Техника или мебель для плана' : 'Вещь для плана' };
 }
 function objCardHtml(it) {
@@ -325,24 +302,8 @@ function objCardHtml(it) {
     <div class="oc-head">${e?.thumb ? `<img src="${esc(e.thumb)}" alt="">` : ''}<div><h2>${esc(itemName(it))}</h2><p class="hint">${k.text}</p></div></div>
     <div class="dims"><label>Ширина<input type="number" data-oc="W" value="${rr(d.W)}"></label><label>Высота<input type="number" data-oc="H" value="${rr(d.H)}"></label><label>Глубина<input type="number" data-oc="D" value="${rr(d.D)}"></label><label>От пола<input type="number" data-oc="y" value="${rr(it.y)}"></label></div>
     <div class="row2"><button data-act="oc-rot">↻ Повернуть</button><button data-act="oc-dup">Копия рядом</button><button data-act="oc-plan">Показать на плане</button><button class="danger" data-act="obj-del">Удалить</button></div>
-    <p class="hint">Покупная вещь: в раскрой, чертежи и присадку не входит. В помещении её можно двигать мышью и менять размер здесь — модель растягивается под размер.</p>
-    ${e?.proxy ? `<p class="oc-warn"><b>Почему это коробка.</b> Файл ${esc((e.bim?.formats || []).join(', ').toUpperCase())} хранит форму в закрытом формате (его читает только программа-автор), поэтому из него взяты только название, размеры и картинка. Чтобы здесь была настоящая модель, которую видно со всех сторон, скачайте ту же вещь у производителя в формате <b>FBX, OBJ, GLB, 3DS, IFC</b> или <b>GSM</b> (на BIMobject — кнопка «Download», выберите один из них) и перетащите в «Загрузки». Потом «Заменить модель» ниже.</p>` : ''}
-    ${it.lib ? `<div class="row2">${lib.canConvert(it.lib) ? '<button class="pri" data-act="oc-online">Сделать настоящую 3D-модель онлайн</button>' : ''}<button data-act="oc-swap">Заменить модель из «Загрузок»…</button></div>` : ''}
+    <p class="hint">Покупная вещь: в раскрой, чертежи и присадку не входит. В помещении её можно двигать мышью и менять размер здесь.</p>
   </div></div>`;
-}
-// Заменить модель вещи на другую из «Загрузок» (например, коробку RFA — на настоящую FBX)
-function swapLibModel(id) {
-  const ms = lib.list().filter((e) => e.kind === 'model' && !e.fresh).sort((a, b) => (!!a.proxy - !!b.proxy) || a.name.localeCompare(b.name, 'ru'));
-  if (!ms.length) { showNote('В «Загрузках» пока нет моделей. Перетащите туда файл FBX, OBJ, GLB, 3DS, IFC или GSM.'); return; }
-  openModal('Заменить модель', `<p class="hint">Выберите модель. Место и поворот останутся, размер станет как у новой модели.</p>
-    <div class="oc-pick">${ms.map((e) => `<button data-act="oc-swap-to" data-id="${esc(e.id)}">${e.thumb ? `<img src="${esc(e.thumb)}" alt="">` : '<span class="nt"></span>'}<b>${esc(e.name)}</b><span>${e.proxy ? 'коробка с картинкой' : '3D-модель'}</span></button>`).join('')}</div>`);
-  modal.onclick = (ev) => {
-    const b = ev.target.closest('[data-act="oc-swap-to"]');
-    if (!b) return;
-    const e = ms.find((x) => x.id === b.dataset.id);
-    closeModal();
-    commitRoom((R) => { const it = R.items.find((x) => x.id === id); if (!it) return; it.lib = e.id; it.name = e.name; if (e.dims?.length === 3) { [it.W, it.H, it.D] = e.dims.map(Math.round); } });
-  };
 }
 // Копия модуля → новое отдельное изделие (в «Изделие»); в помещении модуль остаётся как был
 async function moduleToFurn() {
@@ -754,8 +715,6 @@ document.addEventListener('click', (e) => {
   if (a === 'oc-rot' && objIt()) commitRoom((R) => { const it = R.items.find((x) => x.id === objFocus); if (it.wall !== 'free') { const bx = RB.items.find((x) => x.it.id === it.id)?.box; it.cx = bx ? bx[0] + bx[3] / 2 : R.room.W / 2; it.cz = bx ? bx[2] + bx[5] / 2 : R.room.D / 2; it.rot = { b: 0, l: 90, r: 270, f: 180 }[it.wall] || 0; it.wall = 'free'; } it.rot = ((it.rot || 0) + 90) % 360; });
   if (a === 'oc-dup' && objIt()) commitRoom((R) => { const s0 = R.items.find((x) => x.id === objFocus), c = JSON.parse(JSON.stringify(s0)); c.id = newId('i'); if (c.wall === 'free') c.cx += dimsOf(c).W + 50; else c.u = (c.u || 0) + dimsOf(c).W + 20; R.items.push(c); roomSel = c.id; objFocus = c.id; });
   if (a === 'oc-plan') { roomSel = objFocus; setTab('room'); }
-  if (a === 'oc-swap' && objIt()) swapLibModel(objFocus);
-  if (a === 'oc-online' && objIt()) { const id = objIt().lib; lib.st.side = 'rest'; lib.st.sel = id; setTab('lib'); lib.convertOnline(id); }
 
   if (a === 'toast-close') hideToast();
   if (a === 'next-step') { const n = nextStep(); if (n) setTab(n); return; }

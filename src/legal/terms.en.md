@@ -29,7 +29,6 @@ The Program helps you design furniture and rooms: it builds a 3D model by rules,
 
 1. Sync through Google Drive works through the Google Drive program you install; Google's terms apply to it.
 2. The AI assistant is off by default. If you turn it on, the "AI assistant terms" apply.
-3. Online model conversion works through Autodesk Platform Services with your own Autodesk keys. You follow Autodesk's terms, pay for their service if it is paid for you, and send only files you have the right to. The shape you get is an approximation of the original model; check sizes yourself.
 
 ## 6. No warranty
 
@@ -41,7 +40,7 @@ To the extent permitted by law, we are not liable for indirect losses, lost prof
 
 ## 8. Trademarks
 
-Names of other companies and products mentioned in the Program (for example EGGER, Bazis-Mebelshchik, ArchiCAD, Revit, AutoCAD, SketchUp, 3ds Max, BIMobject, Google Drive, Claude, Anthropic, Autodesk) belong to their owners and are used only to indicate compatibility. We are not affiliated with these companies and do not represent them.
+Names of other companies and products mentioned in the Program (for example EGGER, Bazis-Mebelshchik, ArchiCAD, Revit, AutoCAD, SketchUp, 3ds Max, BIMobject, Google Drive, Claude, Anthropic) belong to their owners and are used only to indicate compatibility. We are not affiliated with these companies and do not represent them.
 
 ## 9. Changes
 

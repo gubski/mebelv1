@@ -17,8 +17,6 @@ contextBridge.exposeInMainWorld('desktop', {
   sync: { info: call('sync:info'), move: call('sync:move'), choose: call('sync:choose'),
     onChanged: (fn) => { const h = (e, what) => fn(what); ipcRenderer.on('fs:changed', h); return () => ipcRenderer.removeListener('fs:changed', h); } },
   // онлайн-преобразование DWG/SKP/MAX/RVT через Autodesk (ключи пользователя; окно их не получает)
-  aps: { status: call('aps:status'), set: call('aps:set'), clear: call('aps:clear'), convert: call('aps:convert'),
-    onProgress: (fn) => { const h = (e, t) => fn(t); ipcRenderer.on('aps:progress', h); return () => ipcRenderer.removeListener('aps:progress', h); } },
   exp: { list: call('exp:list'), show: call('exp:show'), open: call('exp:open'), forget: call('exp:forget') },
   data: { root: call('app:data'), open: call('app:openData') },
 });

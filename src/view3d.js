@@ -14,7 +14,7 @@ import { hardwarePlace } from './hardware.js';
 
 const S = 0.001; // мм → метры
 
-export function createView(host, { onPick, onHolo = () => {}, onMove = () => {}, roomDrag = null, libModel = null }) {
+export function createView(host, { onPick, onHolo = () => {}, onMove = () => {}, roomDrag = null }) {
   const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
   renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
   renderer.shadowMap.enabled = true;
@@ -749,19 +749,8 @@ export function createView(host, { onPick, onHolo = () => {}, onMove = () => {},
         const A = it.a, tag = { id: `${it.id}:appl`, item: it.id, name: it.name, mat: 'appl', key: 'appl' };
         const col = opt.applColors?.[A] || '#dcdfe3';
         if (it.lib) {
-          // модель из библиотеки: пока грузится (или если файла нет на этом компьютере) — полупрозрачная коробка
-          const ph = addBox(tag, [0, 0, 0, it.W, it.H, it.D], libPhMat);
-          const gen = roomGen;
-          libModel?.(it.lib)?.then((r) => {
-            if (!r || gen !== roomGen) return;
-            const o = r.obj.clone(true);
-            // свои габариты в помещении можно менять — растягиваем модель под них
-            o.scale.set((r.obj.scale.x * it.W) / (r.dims[0] || 1) * S, (r.obj.scale.y * it.H) / (r.dims[1] || 1) * S, (r.obj.scale.z * it.D) / (r.dims[2] || 1) * S);
-            o.position.set(-it.W / 2 * S, 0, -it.D / 2 * S);
-            o.traverse((x) => { if (x.isMesh) { x.userData.part = tag; meshes.push(x); } });
-            inner.add(o);
-            ph.visible = false; meshes = meshes.filter((x) => x !== ph);
-          }).catch(() => {});
+          // старая загруженная модель (3D-модели больше не загружаются) — полупрозрачная коробка её размера
+          addBox(tag, [0, 0, 0, it.W, it.H, it.D], libPhMat);
         } else if (A === 'bed160' || A === 'bed90') {
           // куски не заходят друг в друга: общие грани в одной плоскости мерцают
           addBox(tag, [0, 0, 80, it.W, 350, it.D - 80], applMat('#cbb79a'));

@@ -1,64 +1,33 @@
-// Библиотека: 3D-модели и текстуры, которые пользователь сам скачал из интернета (BIMobject и т. п.)
-// и положил в программу. Хранится на этом компьютере (IndexedDB браузера / настольной программы),
-// в файл приложения и в проект не попадает: проект хранит только ссылку «lib:<id>».
-// «Свои» (Home) — то, что знает сама программа: изделия, декоры, фурнитура. «Из сети» (Rest) — импорт.
+// Библиотека: цвета и текстуры (фото декоров), которые пользователь сам скачал и положил в программу.
+// 3D-модели из интернета (BIM и т. п.) программа больше не загружает: мебель берётся из встроенного каталога.
+// Хранится на этом компьютере (IndexedDB браузера / папка настольной программы), в файл приложения и в проект
+// не попадает: проект хранит только ссылку «lib:<id>». «Свои» (Home) — то, что знает сама программа.
 
-export const LIB_CATS = ['Шкафы и стеллажи', 'Столы', 'Стулья и кресла', 'Диваны', 'Кровати', 'Кухня и техника', 'Сантехника', 'Освещение', 'Декор', 'Кромка', 'Фурнитура', 'Прочее'];
-export const MODEL_EXT = ['glb', 'gltf', 'obj', 'fbx', 'dae', '3ds', 'stl', 'zip', 'ifc', 'gsm', 'rfa', 'rvt', 'skp', 'max', 'dwg'];
-// форматы, где сама форма закрыта: программа берёт название, размеры и картинку, а в 3D ставит коробку
-export const PROXY_EXT = ['rfa', 'rvt', 'skp', 'max', 'dwg'];
-export const AUX_EXT = ['mtl', 'bin', 'jpg', 'jpeg', 'png', 'webp', 'tga', 'bmp', 'mat'];
+export const LIB_CATS = ['Декор', 'Кромка', 'Ткань', 'Камень', 'Металл', 'Прочее'];
 export const IMG_EXT = ['jpg', 'jpeg', 'png', 'webp'];
+export const AUX_EXT = ['zip'];
 // Откуда брать (только ссылки: файлы скачиваются в обычном браузере, вход и условия — на стороне сайта)
 export const SOURCES = [
-  { name: 'BIMobject', url: 'https://www.bimobject.com/en-us/categories/furniture', what: 'Модели мебели и техники от производителей', formats: 'FBX, OBJ, 3DS, IFC, GSM, RFA, SKP, DWG', note: 'Нужен бесплатный вход. Обычно разрешено использовать в своих проектах, но не распространять дальше.' },
   { name: 'EGGER', url: 'https://www.egger.com', what: 'Фото декоров ЛДСП EGGER: найдите код (H3157, F186…) и скачайте изображение декора', formats: 'JPG', note: 'Оставьте код в имени файла — фото само привяжется к декору. Может понадобиться бесплатная регистрация.' },
   { name: 'Сайт производителя декоров', url: '', what: 'Сканы декоров ЛДСП (Kronospan, Lamarty…)', formats: 'JPG, PNG', note: 'Используйте как текстуру: укажите настоящий размер куска в мм.' },
-  { name: 'Свои файлы', url: '', what: 'Модели из SketchUp/3ds Max/Blender, сохранённые в FBX, OBJ, glTF', formats: 'GLB, FBX, OBJ, DAE, 3DS, STL', note: '' },
+  { name: 'Свои фото', url: '', what: 'Снимки образцов ткани, камня, металла, шпона', formats: 'JPG, PNG, WebP', note: 'Снимайте ровно, при рассеянном свете.' },
 ];
-// Что программа не умеет читать — подсказка, во что пересохранить
-export const NOT_SUPPORTED = { mat: 'Библиотека материалов 3ds Max: в ней только ссылки на картинки — добавьте сами картинки текстур (JPG, PNG)', adsklib: 'Библиотека материалов Autodesk: добавьте картинки текстур (JPG, PNG) из той же папки', pln: 'ArchiCAD-проект: экспорт в IFC или OBJ/3DS', blend: 'Blender: экспорт в glTF (.glb)' };
+// 3D-модели больше не читаются — понятная подсказка вместо ошибки
+const MODEL_LIKE = ['glb', 'gltf', 'obj', 'fbx', 'dae', '3ds', 'stl', 'ifc', 'gsm', 'rfa', 'rvt', 'skp', 'max', 'dwg', 'mtl', 'mat', 'adsklib'];
+export const NO_MODELS = '3D-модели из интернета программа не загружает. Выберите похожее изделие во встроенном каталоге («Загрузки › Свои») или сделайте его по фото/эскизу. Сюда можно класть цвета и текстуры: JPG, PNG, WebP.';
 
 export const extOf = (name) => (String(name).toLowerCase().match(/\.([a-z0-9]+)$/) || [])[1] || '';
 export const baseName = (p) => String(p).split(/[\\/]/).pop();
 
-// Брошено сразу много файлов: одна вещь в нескольких форматах (Aperi: GSM + RFA + DWG) — один набор;
-// несколько вещей в одном формате (четыре дивана .rfa) — каждая отдельно; картинки — каждая отдельно.
-// files — [{ name }] → [[files…], …]
-const SELF = ['glb', 'fbx', '3ds', 'stl', 'ifc', 'gsm', 'rfa', 'rvt', 'skp', 'max', 'dwg', 'dae'];
-export function splitImport(files) {
-  const imgs = files.filter((f) => IMG_EXT.includes(extOf(f.name)));
-  const rest = files.filter((f) => !IMG_EXT.includes(extOf(f.name)));
-  const models = rest.filter((f) => SELF.includes(extOf(f.name)));
-  if (!rest.length) return imgs.map((f) => [f]);
-  const exts = new Set(models.map((f) => extOf(f.name)));
-  if (models.length > 1 && exts.size === 1 && models.length === rest.length) {
-    // одинаковые самостоятельные файлы: каждый — своя вещь; картинки — отдельными текстурами
-    return [...models.map((f) => [f]), ...imgs.map((f) => [f])];
-  }
-  return [files];
-}
-
-// Что за набор файлов: модель, текстура или непонятно. files — [{ name }].
+// Что за набор файлов: текстура или непонятно. files — [{ name }].
 export function classify(files) {
   const exts = files.map((f) => extOf(f.name));
-  const main = ['glb', 'gltf', 'fbx', 'obj', 'dae', '3ds', 'zip', 'ifc', 'gsm', 'stl', 'rfa', 'skp', 'max', 'dwg', 'rvt'].find((e) => exts.includes(e));
-  if (main) return { kind: 'model', main: files[exts.indexOf(main)].name };
-  const bad = exts.find((e) => NOT_SUPPORTED[e]);
-  if (bad) return { kind: null, why: NOT_SUPPORTED[bad] };
   if (exts.length && exts.every((e) => IMG_EXT.includes(e))) return { kind: 'texture', main: files[0].name };
-  return { kind: null, why: 'Этот формат не читается. Подходят: GLB, glTF, FBX, OBJ (+MTL), DAE, 3DS, STL, IFC, ArchiCAD GSM, Revit RFA/RVT, SketchUp SKP, 3ds Max MAX, AutoCAD DWG, ZIP с ними; картинки JPG/PNG/WebP — как текстуры.' };
+  if (exts.some((e) => MODEL_LIKE.includes(e))) return { kind: null, why: NO_MODELS };
+  const im = files.find((f) => IMG_EXT.includes(extOf(f.name)));
+  if (im) return { kind: 'texture', main: im.name };
+  return { kind: null, why: 'Этот формат не читается. Подходят картинки JPG, PNG, WebP (или ZIP с ними).' };
 }
-
-// В каких единицах модель: по самой большой стороне (мебель — от 0,2 до 4 м). Возвращает множитель до мм.
-export function guessUnit(maxSide) {
-  if (!(maxSide > 0)) return 1;
-  if (maxSide < 8) return 1000;   // метры
-  if (maxSide < 450) return 10;   // сантиметры
-  if (maxSide > 40000) return 0.1; // десятые доли мм — редко
-  return 1;                        // миллиметры
-}
-export const UNITS = { 1000: 'метры', 10: 'сантиметры', 25.4: 'дюймы', 1: 'миллиметры' };
 
 // Красивое имя из имени файла: «IKEA_PAX_wardrobe-200.fbx» → «IKEA PAX wardrobe 200»
 // Фото декора: код (H3157, F186, U999, W1100), настоящий размер куска в мм и что это.
@@ -78,33 +47,22 @@ export function texMeta(file, w, h) {
   const name = base.replace(/[_ ]\d{3,4}x\d{3,4}.*$/i, '').replace(/_(A3|ST\d+_endlos|endlos|\d+dpi).*$/i, '').replace(/[_]+/g, ' ').replace(/\s+-\s+/g, ' ').replace(/\s+/g, ' ').trim();
   return { code, cat: 'Декор', tile, src, name: name || niceName(base) };
 }
-export const niceName = (file) => baseName(file).replace(/\.[^.]+$/, '').replace(/[_-]+/g, ' ').replace(/\s+/g, ' ').trim() || 'Модель';
-
-// Категория по словам в имени (рус./англ.)
-const CAT_WORDS = [
-  ['Шкафы и стеллажи', /wardrobe|cabinet|closet|shelf|shelv|bookcase|шкаф|стеллаж|полк|комод|dresser|chest/i],
-  ['Столы', /table|desk|mesa|стол/i], ['Диваны', /sofa|sofá|couch|диван|canap|chaise longue|rinconera/i], ['Стулья и кресла', /chair|stool|armchair|seating|silla|sillón|butaca|стул|кресл|табурет/i],
- ['Кровати', /bed|кроват/i],
-  ['Кухня и техника', /kitchen|fridge|oven|hob|dishwash|washer|кухн|холодил|духов|плит|посудом|стирал/i],
-  ['Сантехника', /sink|basin|bath|shower|wc|toilet|раковин|ванн|душ|смесител/i],
-  ['Освещение', /lamp|light|pendant|светил|ламп|люстр/i], ['Фурнитура', /hinge|handle|runner|slide|петл|ручк|направляющ/i],
-];
-export const guessCat = (name) => (CAT_WORDS.find(([, r]) => r.test(name)) || ['Прочее'])[0];
+export const niceName = (file) => baseName(file).replace(/\.[^.]+$/, '').replace(/[_-]+/g, ' ').replace(/\s+/g, ' ').trim() || 'Текстура';
 
 // Новая запись библиотеки
 let n = 0;
 export function newEntry(o) {
   return {
-    id: `l${Date.now().toString(36)}${(n++).toString(36)}`, kind: 'model', name: 'Без названия', cat: 'Прочее',
+    id: `l${Date.now().toString(36)}${(n++).toString(36)}`, kind: 'texture', name: 'Без названия', cat: 'Декор',
     maker: '', source: '', license: '', added: new Date().toISOString().slice(0, 10),
-    files: [], size: 0, thumb: '', dims: null, unit: 1, rx: 0, ry: 0, tile: [600, 600], ...o,
+    files: [], size: 0, thumb: '', tile: [600, 600], ...o,
   };
 }
 
 // Поиск и фильтр
 export function filterLib(list, { q = '', cat = '', kind = '' } = {}) {
   const s = q.trim().toLowerCase();
-  return list.filter((e) => !e.fresh && (!cat || e.cat === cat) && (!kind || e.kind === kind) && (!s || `${e.name || ''} ${e.maker || ''} ${e.source || ''} ${e.cat || ''}`.toLowerCase().includes(s)))
+  return list.filter((e) => !e.fresh && e.kind !== 'model' && (!cat || e.cat === cat) && (!kind || e.kind === kind) && (!s || `${e.name || ''} ${e.maker || ''} ${e.source || ''} ${e.cat || ''}`.toLowerCase().includes(s)))
     .sort((a, b) => (b.added || '').localeCompare(a.added || '') || String(a.name || '').localeCompare(String(b.name || '')));
 }
 
@@ -169,3 +127,19 @@ export const libRoot = () => DL()?.root();
 export const libOpen = (dir) => DL()?.open(dir);
 export const libChoose = () => DL()?.choose();
 export const fmtSize = (b) => (b > 1048576 ? `${(b / 1048576).toFixed(1).replace('.', ',')} МБ` : `${Math.max(1, Math.round(b / 1024))} КБ`);
+
+// Картинка → размеры, средний цвет и маленькая картинка для карточки (только в браузере/окне программы).
+export async function imageInfo(blob) {
+  const url = URL.createObjectURL(blob);
+  try {
+    const img = await new Promise((ok, no) => { const i = new Image(); i.onload = () => ok(i); i.onerror = () => no(new Error('Картинка не читается')); i.src = url; });
+    const c = document.createElement('canvas'), k = 160 / Math.max(img.width, img.height);
+    c.width = Math.round(img.width * k); c.height = Math.round(img.height * k);
+    c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+    // средний цвет (для кнопки декора и для однотонных декоров)
+    const px = c.getContext('2d').getImageData(0, 0, c.width, c.height).data, sum = [0, 0, 0];
+    for (let i = 0; i < px.length; i += 4) { sum[0] += px[i]; sum[1] += px[i + 1]; sum[2] += px[i + 2]; }
+    const n = px.length / 4, avg = `#${sum.map((v) => Math.round(v / n).toString(16).padStart(2, '0')).join('')}`;
+    return { w: img.width, h: img.height, avg, thumb: c.toDataURL('image/jpeg', 0.85) };
+  } finally { URL.revokeObjectURL(url); }
+}

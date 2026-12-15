@@ -1,48 +1,33 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { classify, splitImport, guessUnit, guessCat, niceName, newEntry, filterLib, libAll, libPut, libDel } from '../src/library.js';
+import { classify, NO_MODELS, niceName, newEntry, filterLib, libAll, libPut, libDel } from '../src/library.js';
 import { splitFinish, texName, LIB_TEX_NAMES } from '../src/model.js';
 import { decorInfo } from '../src/rules.js';
 import { newRoom, addItem, buildRoom, itemBox } from '../src/room.js';
 
-test('библиотека: какие файлы что значат', () => {
-  assert.equal(classify([{ name: 'chair.FBX' }]).kind, 'model');
-  assert.equal(classify([{ name: 'a.obj' }, { name: 'a.mtl' }, { name: 'wood.jpg' }]).main, 'a.obj');
-  assert.equal(classify([{ name: 'oak.jpg' }, { name: 'oak2.png' }]).kind, 'texture');
-  // BIM: Revit, SketchUp, 3ds Max, AutoCAD — коробка с картинкой; IFC и ArchiCAD — настоящая форма
-  for (const n of ['sofa.skp', 'sofa.rfa', 'pod.max', 'chair.dwg', 'club.rvt', 'chair.gsm', 'house.ifc']) assert.equal(classify([{ name: n }]).kind, 'model', n);
-  const mat = classify([{ name: 'materials.mat' }]);
-  assert.equal(mat.kind, null); assert.match(mat.why, /3ds Max/);
-  // один предмет в нескольких форматах — один набор; четыре дивана .rfa — четыре записи
-  assert.equal(splitImport([{ name: 'a.gsm' }, { name: 'a.rfa' }, { name: 'a_2D.dwg' }, { name: 'a_3D.dwg' }]).length, 1);
-  assert.equal(splitImport([{ name: 'a.rfa' }, { name: 'b.rfa' }, { name: 'c.rfa' }, { name: 'd.rfa' }]).length, 4);
-  assert.equal(splitImport([{ name: 'oak.jpg' }, { name: 'ash.jpg' }]).length, 2);
-  assert.equal(splitImport([{ name: 'a.obj' }, { name: 'a.mtl' }, { name: 'wood.jpg' }]).length, 1);
+test('библиотека: только цвета и текстуры, 3D-модели — понятный отказ', () => {
+  assert.equal(classify([{ name: 'oak.jpg' }]).kind, 'texture');
+  assert.equal(classify([{ name: 'oak.WEBP' }]).kind, 'texture');
+  for (const n of ['chair.FBX', 'a.obj', 'sofa.skp', 'sofa.rfa', 'pod.max', 'chair.dwg', 'club.rvt', 'chair.gsm', 'house.ifc', 'materials.mat']) {
+    const c = classify([{ name: n }]);
+    assert.equal(c.kind, null, n); assert.equal(c.why, NO_MODELS, n);
+  }
   assert.equal(classify([{ name: 'x.docx' }]).kind, null);
-});
-
-test('библиотека: единицы, раздел, имя', () => {
-  assert.equal(guessUnit(2.1), 1000, 'метры');
-  assert.equal(guessUnit(120), 10, 'сантиметры');
-  assert.equal(guessUnit(1800), 1, 'миллиметры');
-  assert.equal(guessCat('Wardrobe_PAX'), 'Шкафы и стеллажи');
-  assert.equal(guessCat('Стол обеденный'), 'Столы');
-  assert.equal(guessCat('xyz'), 'Прочее');
-  assert.equal(guessCat('Alameda - sofá 2 piezas'), 'Диваны');
-  assert.equal(guessCat('Seating-LAMMHULTS-Aperi-Easychair'), 'Стулья и кресла');
-  assert.equal(niceName('folder/IKEA_PAX-wardrobe.fbx'), 'IKEA PAX wardrobe');
+  assert.equal(niceName('folder/H3157_oak-scan.jpg'), 'H3157 oak scan');
 });
 
 test('библиотека: хранение и поиск', async () => {
-  const a = newEntry({ name: 'Диван Б', cat: 'Диваны', maker: 'Фабрика', added: '2026-01-01' });
-  const b = newEntry({ kind: 'texture', name: 'Орех скан', cat: 'Декор', added: '2026-02-01' });
-  await libPut(a); await libPut(b);
+  const a = newEntry({ name: 'Ткань букле', cat: 'Ткань', maker: 'Фабрика', added: '2026-01-01' });
+  const b = newEntry({ name: 'Орех скан', cat: 'Декор', added: '2026-02-01' });
+  const old = newEntry({ kind: 'model', name: 'Диван (старая модель)', added: '2026-03-01' });
+  await libPut(a); await libPut(b); await libPut(old);
   const all = await libAll();
-  assert.equal(all.length, 2);
-  assert.deepEqual(filterLib(all, { kind: 'texture' }).map((e) => e.id), [b.id]);
+  assert.equal(all.length, 3);
+  assert.equal(a.kind, 'texture');
+  assert.deepEqual(filterLib(all).map((e) => e.id), [b.id, a.id], 'новые сверху, старые модели не показываются');
   assert.deepEqual(filterLib(all, { q: 'фабр' }).map((e) => e.id), [a.id]);
-  assert.equal(filterLib(all)[0].id, b.id, 'новые сверху');
-  await libDel(a.id);
+  assert.deepEqual(filterLib(all, { cat: 'Декор' }).map((e) => e.id), [b.id]);
+  await libDel(a.id); await libDel(old.id);
   assert.equal((await libAll()).length, 1);
 });
 
@@ -56,7 +41,7 @@ test('текстура из библиотеки в отделке: ключ lib
   assert.match(decorInfo('#ffffff|lib:unknown').name, /библиотеки/);
 });
 
-test('модель из библиотеки в помещении: габариты, без деталей', () => {
+test('старая модель из библиотеки в помещении (из прежних проектов): габариты, без деталей', () => {
   const R = newRoom('living');
   const { it } = addItem(R, { lib: 'l9', name: 'Стол', W: 1200.4, H: 760, D: 700 }, 'b');
   assert.equal(it.lib, 'l9'); assert.equal(it.W, 1200);

@@ -1,5 +1,5 @@
 // Вкладка «Мои файлы»: всё, что программа хранит на этом компьютере, — по порядку:
-// 1) проекты, 2) скачанные модели и текстуры («Загрузки»), 3) выгрузки (что сохранено через «Сохранить как»,
+// 1) проекты, 2) скачанные цвета и текстуры («Загрузки»), 3) выгрузки (что сохранено через «Сохранить как»,
 // только в настольной версии), 4) память программы (готовые текстуры, данные файлов Базиса, место на диске).
 import { PRODUCTS } from './model.js';
 import { projList, projRead, projDelete, projIsFolder, projFolder, projOpenFolder, sortProjects, whenText } from './projects.js';
@@ -14,7 +14,7 @@ const TEX_NAMES = { wood: 'Дерево', oak: 'Дуб', walnut: 'Орех', wen
 
 export function createFiles(host, { current, onMoved, onOpen, onNew, onNewRoom, onOpenFile, onSaveCopy, onDownload, lib, onLibShow, onLibDel, onToLib }) {
   const st = { q: '', show: '', busy: '', err: '', open: { sync: false, proj: true, lib: true, exp: true, mem: false } };
-  let projects = [], exps = [], tex = [], side = [], est = null, persisted = null, roots = {}, sync = null, aps = null;
+  let projects = [], exps = [], tex = [], side = [], est = null, persisted = null, roots = {}, sync = null;
 
   async function load() {
     st.err = '';
@@ -25,7 +25,6 @@ export function createFiles(host, { current, onMoved, onOpen, onNew, onNewRoom, 
     try { est = navigator.storage?.estimate ? await navigator.storage.estimate() : null; } catch { est = null; }
     try { persisted = navigator.storage?.persisted ? await navigator.storage.persisted() : null; } catch { persisted = null; }
     try { sync = DT()?.sync ? await DT().sync.info() : null; } catch { sync = null; }
-    try { aps = DT()?.aps ? await DT().aps.status() : null; } catch { aps = null; }
     try { roots = { proj: await projFolder(), lib: libIsFolder() ? await libRoot() : '', data: DT()?.data ? await DT().data.root() : '' }; } catch { roots = {}; }
     draw();
   }
@@ -85,13 +84,13 @@ export function createFiles(host, { current, onMoved, onOpen, onNew, onNewRoom, 
   function libHtml() {
     const all = lib.list().filter((e) => !e.fresh), tx = all.filter((e) => e.kind === 'texture'), md = all.filter((e) => e.kind === 'model');
     const sz = (a) => a.reduce((s, e) => s + (e.size || (e.files || []).reduce((t, f) => t + (f.size || 0), 0)), 0);
-    const where = libIsFolder() ? `Папка <b>${esc(roots.lib || 'Документы/Мебель 3D/Библиотека')}</b> — по папке на модель или текстуру.` : 'Хранятся в этом браузере.';
-    const row = (e) => `<tr><td class="fl-mini">${e.thumb ? `<img src="${esc(e.thumb)}" alt="">` : ''}</td><td>${esc(e.name)}</td><td>${e.kind === 'model' ? 'Модель' : 'Текстура'}</td><td>${esc(e.cat || '')}</td>
+    const where = libIsFolder() ? `Папка <b>${esc(roots.lib || 'Документы/Мебель 3D/Библиотека')}</b> — по папке на текстуру.` : 'Хранятся в этом браузере.';
+    const row = (e) => `<tr><td class="fl-mini">${e.thumb ? `<img src="${esc(e.thumb)}" alt="">` : ''}</td><td>${esc(e.name)}</td><td>${e.kind === 'model' ? 'Старая модель' : 'Текстура'}</td><td>${esc(e.cat || '')}</td>
       <td class="num">${fmtSize(sz([e]))}</td><td class="fl-acts"><button data-fl="show" data-id="${esc(e.id)}">Подробнее</button><button class="ghost" data-fl="del" data-id="${esc(e.id)}">Удалить</button></td></tr>`;
     const group = (title, a) => (a.length ? `<h4>${title} <span class="fl-dim">${a.length} · ${fmtSize(sz(a))}</span></h4><div class="fl-tw"><table class="fl-tab"><tbody>${a.map(row).join('')}</tbody></table></div>` : '');
-    return `<p class="fl-note">Модели и картинки, которые вы скачали из интернета и добавили во вкладку «Загрузки». ${where}</p>
+    return `<p class="fl-note">Цвета и текстуры, которые вы скачали из интернета и добавили во вкладку «Загрузки». ${where}</p>
       <div class="fl-bar"><button data-fa="tolib">Добавить файлы…</button>${libIsFolder() ? '<button data-fa="libdir">Показать папку</button>' : ''}</div>
-      ${all.length ? group('Текстуры (декоры)', tx) + group('Модели', md) : '<p class="fl-empty">Пока ничего не скачано. Во вкладке «Загрузки» есть ссылки, где брать модели и текстуры.</p>'}`;
+      ${all.length ? group('Текстуры (декоры)', tx) + group('Старые 3D-модели (больше не используются — можно удалить)', md) : '<p class="fl-empty">Пока ничего не скачано. Во вкладке «Загрузки» есть ссылки, где брать цвета и текстуры.</p>'}`;
   }
 
   function expHtml() {
@@ -119,24 +118,6 @@ export function createFiles(host, { current, onMoved, onOpen, onNew, onNewRoom, 
       ${DT()?.data ? `<p class="fl-note">Настройки и эта память лежат в папке программы: <b>${esc(roots.data || '')}</b> <button data-fa="datadir">Показать</button></p>` : ''}`;
   }
 
-  // онлайн-преобразование DWG / SketchUp / 3ds Max / Revit через Autodesk — свои ключи пользователя
-  function apsHtml() {
-    if (!DT()?.aps) return '<p class="fl-note">Работает в настольной программе «Мебель 3D» (Windows, Mac).</p>';
-    const how = `<ol class="fl-how"><li>Откройте <a href="https://aps.autodesk.com" target="_blank" rel="noopener">aps.autodesk.com</a> и войдите (учётная запись Autodesk бесплатная).</li>
-      <li>«My Apps› Create application»: любое название, тип <b>Server-to-Server</b> (или Traditional Web App).</li>
-      <li>В приложении включите API <b>Model Derivative</b> и <b>Data Management</b>.</li>
-      <li>Скопируйте <b>Client ID</b> и <b>Client Secret</b> сюда и нажмите «Сохранить».</li></ol>
-      <p class="fl-note">Плату и лимиты за преобразование устанавливает Autodesk (у них есть бесплатный уровень) — смотрите условия на сайте Autodesk. Файл уходит в Autodesk только когда вы нажимаете «Сделать настоящую 3D-модель онлайн», и программа удаляет его там сразу после преобразования.</p>`;
-    if (aps?.has) return `<p>Ключи сохранены на этом компьютере${aps.safe ? ' (зашифрованы системой)' : ''}: Client ID <b>${esc(aps.id)}</b>.</p>
-      <p class="fl-note">Что можно преобразовать: AutoCAD DWG (3D), SketchUp SKP, 3ds Max MAX, Revit RVT. Семейства Revit (RFA) Autodesk не преобразует. Кнопка — в «Загрузках» у модели-коробки.</p>
-      <div class="fl-bar"><button class="ghost" data-fa="apsclear">Удалить ключи</button></div>${how}`;
-    return `<p>Модели из закрытых форматов (DWG, SKP, MAX, RVT) программа сама прочитать не может — они приходят коробкой с картинкой. Служба Autodesk превращает их в настоящую 3D-модель. Нужны свои ключи Autodesk (один раз).</p>
-      ${how}
-      <div class="fl-aps"><label>Client ID<input data-aps="id" autocomplete="off" spellcheck="false"></label><label>Client Secret<input data-aps="secret" type="password" autocomplete="off"></label>
-      <button class="pri" data-fa="apsset">Сохранить</button></div>
-      <p class="fl-note">Ключи хранятся только на этом компьютере, зашифрованными; в проекты, Google Диск и к нам они не попадают.</p>`;
-  }
-
   // документы и отметка о согласии (хранится только на этом компьютере)
   function legalHtml() {
     const c = consent();
@@ -152,11 +133,10 @@ export function createFiles(host, { current, onMoved, onOpen, onNew, onNewRoom, 
       ${st.err ? `<p class="fl-err">${esc(st.err)}</p>` : ''}${st.busy ? `<p class="fl-dim">${esc(st.busy)}</p>` : ''}
       ${sec('sync', 1, 'Где хранятся файлы', sync ? (sync.kind ? sync.kindName : 'этот компьютер') : '', syncHtml())}
       ${sec('proj', 2, 'Проекты', `${projects.length}`, projHtml())}
-      ${sec('lib', 3, 'Скачанные модели и текстуры', `${nLib}`, libHtml())}
+      ${sec('lib', 3, 'Скачанные цвета и текстуры', `${nLib}`, libHtml())}
       ${sec('exp', 4, 'Выгрузки', DT()?.exp ? `${exps.length}` : '', expHtml())}
       ${sec('mem', 5, 'Память программы', tex.length ? fmtSize(tex.reduce((a, t) => a + t.size, 0)) : '', memHtml())}
-      ${sec('aps', 6, 'Онлайн-преобразование (Autodesk)', aps ? (aps.has ? 'включено' : 'выключено') : '', apsHtml())}
-      ${sec('legal', 7, 'Правовая информация', '', legalHtml())}
+      ${sec('legal', 6, 'Правовая информация', '', legalHtml())}
     </div>`;
   }
 
@@ -202,13 +182,6 @@ export function createFiles(host, { current, onMoved, onOpen, onNew, onNewRoom, 
         alert(`Готово. Теперь файлы хранятся в «${r.home}». Перенесено проектов: ${r.proj}, записей библиотеки: ${r.lib}${r.same ? `, уже были там: ${r.same}` : ''}.`);
         await load();
       }
-      if (fa === 'apsset') {
-        const id = host.querySelector('[data-aps="id"]').value, secret = host.querySelector('[data-aps="secret"]').value;
-        st.busy = 'Проверяю ключи у Autodesk…'; draw();
-        const r = await DT().aps.set(id, secret);
-        st.busy = ''; await load(); if (!r.ok) { st.err = r.error; st.open.aps = true; draw(); } return;
-      }
-      if (fa === 'apsclear' && confirm('Удалить ключи Autodesk с этого компьютера? Онлайн-преобразование выключится.')) { await DT().aps.clear(); await load(); }
       if (fa === 'libdir') libOpen();
       if (fa === 'tolib') onToLib();
       if (fa === 'datadir') DT()?.data?.open();

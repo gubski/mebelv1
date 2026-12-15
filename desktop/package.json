@@ -30,8 +30,6 @@
       "settings.cjs",
       "syncfs.cjs",
       "syncipc.cjs",
-      "aps.cjs",
-      "apsipc.cjs",
       "app/**"
     ],
     "win": {
