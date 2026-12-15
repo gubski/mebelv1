@@ -1,0 +1,83 @@
+// «Мои файлы» в настольной версии: проекты — обычные файлы в папке Документы/Мебель 3D/Проекты
+// (один проект = один файл «Название.mebel.json», его можно скопировать на другой компьютер или положить руками),
+// и журнал выгрузок — что программа сохранила через «Сохранить как» (раскрой, DXF, снимки…).
+const { app, ipcMain, shell } = require('electron');
+const path = require('path'), fs = require('fs');
+
+const NAME = 'Мебель 3D';
+const projRoot = () => { const r = path.join(app.getPath('documents'), NAME, 'Проекты'); fs.mkdirSync(r, { recursive: true }); return r; };
+const safeName = (s) => String(s || 'Проект').replace(/[\\/:*?"<>|\x00-\x1f]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 80) || 'Проект';
+const EXT = '.mebel.json';
+// только имя файла прямо в папке проектов, без подпапок и «..»
+function projFile(name) {
+  const n = String(name || '');
+  if (!n || n !== path.basename(n) || !n.toLowerCase().endsWith('.json') || n.startsWith('.')) throw new Error('Неверное имя файла проекта');
+  return path.join(projRoot(), n);
+}
+function uniqueFile(name) {
+  const base = safeName(name);
+  let n = base + EXT, i = 2;
+  while (fs.existsSync(path.join(projRoot(), n))) n = `${base} (${i++})${EXT}`;
+  return n;
+}
+// краткое описание проекта для списка (без самой модели)
+function summary(file, text, st) {
+  const d = JSON.parse(text);
+  if (!d || typeof d !== 'object' || !d.rules) return null; // не проект программы
+  return {
+    file, pid: d.pid || `file:${file}`, name: d.name || file.replace(/\.mebel\.json$|\.json$/i, ''), kind: d.kind, type: d.type,
+    W: d.W, H: d.H, D: d.D, thumb: d.thumb || '', saved: d.saved || st.mtimeMs, size: st.size,
+    room: d.room ? { name: d.room.name || 'Помещение', items: (d.room.items || []).length } : null, side: !!d.b3dSide,
+  };
+}
+function projList() {
+  const r = projRoot(), out = [];
+  for (const f of fs.readdirSync(r)) {
+    if (f.startsWith('.') || !f.toLowerCase().endsWith('.json')) continue;
+    try { const p = path.join(r, f), st = fs.statSync(p); if (!st.isFile()) continue; const s = summary(f, fs.readFileSync(p, 'utf8'), st); if (s) out.push(s); } catch { /* испорченный файл — пропускаем */ }
+  }
+  return out;
+}
+// запись: новый файл получает имя по названию проекта; если название поменялось — файл переименовывается
+function projWrite(file, name, text) {
+  let f = file;
+  if (f && !fs.existsSync(projFile(f))) f = null;
+  if (!f) f = uniqueFile(name);
+  else if (!f.startsWith(safeName(name) + EXT) && !f.startsWith(safeName(name) + ' (')) {
+    const nf = uniqueFile(name);
+    fs.renameSync(projFile(f), projFile(nf)); f = nf;
+  }
+  const p = projFile(f), tmp = p + '.tmp';
+  fs.writeFileSync(tmp, text); fs.renameSync(tmp, p); // сначала во временный файл — при сбое старый проект цел
+  return f;
+}
+
+// ---------- журнал выгрузок ----------
+const logFile = () => path.join(app.getPath('userData'), 'exports.json');
+const readLog = () => { try { const a = JSON.parse(fs.readFileSync(logFile(), 'utf8')); return Array.isArray(a) ? a : []; } catch { return []; } };
+function logExport(p) {
+  try {
+    const st = fs.statSync(p), a = readLog().filter((x) => x.path !== p);
+    a.unshift({ id: `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`, name: path.basename(p), path: p, size: st.size, date: Date.now() });
+    fs.writeFileSync(logFile(), JSON.stringify(a.slice(0, 300), null, 1));
+  } catch { /* журнал не обязателен */ }
+}
+const expList = () => readLog().map((x) => ({ ...x, exists: fs.existsSync(x.path) }));
+// открываем только то, что есть в журнале (окно не может попросить открыть произвольный путь)
+const expPath = (id) => { const x = readLog().find((e) => e.id === id); if (!x) throw new Error('Нет такой записи'); return x.path; };
+
+function register() {
+  ipcMain.handle('proj:root', () => projRoot());
+  ipcMain.handle('proj:list', () => projList());
+  ipcMain.handle('proj:read', (e, file) => fs.readFileSync(projFile(file), 'utf8'));
+  ipcMain.handle('proj:write', (e, file, name, text) => projWrite(file, name, String(text)));
+  ipcMain.handle('proj:remove', async (e, file) => { await shell.trashItem(projFile(file)); return true; });
+  ipcMain.handle('proj:open', () => shell.openPath(projRoot()));
+  ipcMain.handle('exp:list', () => expList());
+  ipcMain.handle('exp:show', (e, id) => { shell.showItemInFolder(expPath(id)); return true; });
+  ipcMain.handle('exp:open', (e, id) => shell.openPath(expPath(id)));
+  ipcMain.handle('exp:forget', (e, id) => { try { fs.writeFileSync(logFile(), JSON.stringify(readLog().filter((x) => x.id !== id), null, 1)); } catch { /* ничего */ } return true; });
+  ipcMain.handle('app:data', () => app.getPath('userData'));
+  ipcMain.handle('app:openData', () => shell.openPath(app.getPath('userData')));
+}
+module.exports = { register, logExport, projRoot };

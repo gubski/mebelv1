@@ -36,3 +36,16 @@ export async function getSide(ref) {
     } catch (e) { res(null); }
   });
 }
+
+// Для «Мои файлы»: сколько места занимают данные файлов Базиса
+export async function sideInfo() {
+  const d = await db();
+  if (!d) return [...mem].map(([key, u8]) => ({ key, size: u8?.length || 0 }));
+  return new Promise((res) => {
+    try {
+      const out = [], rq = d.transaction(ST).objectStore(ST).openCursor();
+      rq.onsuccess = () => { const c = rq.result; if (!c) return res(out); out.push({ key: String(c.key), size: c.value?.length || c.value?.byteLength || 0 }); c.continue(); };
+      rq.onerror = () => res(out);
+    } catch (e) { res([]); }
+  });
+}

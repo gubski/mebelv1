@@ -26,6 +26,7 @@
       "main.cjs",
       "preload.cjs",
       "libfs.cjs",
+      "store.cjs",
       "app/**"
     ],
     "win": {

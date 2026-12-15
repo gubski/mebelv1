@@ -98,6 +98,23 @@ async function cachePut(kind, v) {
     rk.onsuccess = () => { for (const k of rk.result) if (String(k).startsWith(`${kind}@`) && k !== keyOf(kind)) os.delete(k); };
   } catch { /* нет места — не страшно, нарисуем в следующий раз */ }
 }
+// Для «Мои файлы»: что лежит в памяти текстур (готовые большие карты) и очистка — карты нарисуются заново
+export async function texCacheInfo() {
+  const d = await db();
+  if (!d) return [];
+  return new Promise((res) => {
+    try {
+      const out = [], rq = d.transaction(ST).objectStore(ST).openCursor();
+      rq.onsuccess = () => { const c = rq.result; if (!c) return res(out); const v = c.value || {}; out.push({ key: String(c.key), kind: String(c.key).split('@')[0], size: ['col', 'nor', 'rou'].reduce((a, k) => a + (v[k]?.size || 0), 0) }); c.continue(); };
+      rq.onerror = () => res(out);
+    } catch { res([]); }
+  });
+}
+export async function texCacheClear() {
+  const d = await db();
+  if (!d) return;
+  await new Promise((res) => { try { const t = d.transaction(ST, 'readwrite'); t.objectStore(ST).clear(); t.oncomplete = res; t.onerror = res; } catch { res(); } });
+}
 const toBlob = (c, q) => new Promise((r) => c.toBlob((b) => r(b), 'image/webp', q));
 async function fromBlob(b, N) {
   const bm = await createImageBitmap(b, { colorSpaceConversion: 'none', premultiplyAlpha: 'none' });

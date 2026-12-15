@@ -3,6 +3,7 @@
 const { app, BrowserWindow, Menu, dialog, shell, session } = require('electron');
 const path = require('path'), fs = require('fs');
 const libfs = require('./libfs.cjs');
+const store = require('./store.cjs');
 
 const NAME = 'Мебель 3D';
 app.setName(NAME);
@@ -42,6 +43,8 @@ function createWindow() {
 function hookDownloads() {
   session.defaultSession.on('will-download', (e, item) => {
     item.setSaveDialogOptions({ title: 'Сохранить файл', defaultPath: path.join(saveDir(), item.getFilename()), buttonLabel: 'Сохранить' });
+    // сохранённое попадает в «Мои файлы → Выгрузки»
+    item.once('done', (ev, state) => { if (state === 'completed' && item.getSavePath()) store.logExport(item.getSavePath()); });
   });
 }
 
@@ -53,6 +56,7 @@ function buildMenu() {
     { label: 'Файл', submenu: [
       { label: 'Открыть проект…', accelerator: 'CmdOrCtrl+O', click: () => run("document.getElementById('file')?.click()") },
       { label: 'Папка с сохранёнными файлами', click: () => shell.openPath(saveDir()) },
+      { label: 'Папка проектов', click: () => shell.openPath(store.projRoot()) },
       { label: 'Папка библиотеки (Загрузки)', click: () => shell.openPath(libfs.root()) },
       { type: 'separator' },
       mac ? { role: 'close', label: 'Закрыть окно' } : { role: 'quit', label: 'Выход' },
@@ -77,6 +81,6 @@ function buildMenu() {
 }
 
 app.on('second-instance', () => { if (win) { if (win.isMinimized()) win.restore(); win.focus(); } });
-app.whenReady().then(() => { libfs.register(); hookDownloads(); buildMenu(); createWindow(); });
+app.whenReady().then(() => { libfs.register(); store.register(); hookDownloads(); buildMenu(); createWindow(); });
 app.on('window-all-closed', () => { if (process.platform !== 'darwin') app.quit(); });
 app.on('activate', () => { if (!BrowserWindow.getAllWindows().length) createWindow(); });

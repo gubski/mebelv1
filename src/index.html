@@ -17,7 +17,8 @@
       <button data-w="new">Новый проект (вопросы)…</button>
       <button data-w="example">Пример: шкаф 30605977</button>
       <button data-w="open">Открыть проект или файл Базиса…</button>
-      <button data-w="json">Сохранить проект</button>
+      <button data-w="json">Сохранить проект в файл</button>
+      <button data-w="files">Мои файлы (все проекты)</button>
     </div></details>
     <button class="adv" data-w="spec">Спецификация</button>
     <button class="adv" data-w="cut">Карта раскроя</button>
@@ -34,7 +35,8 @@
       <button data-w="csv">Раскрой для Excel (CSV)</button>
       <button data-w="png">Снимок PNG</button>
       <button data-w="b3d">В Базис-Мебельщик (.b3d)</button>
-      <button data-w="json">Сохранить проект</button>
+      <button data-w="json">Сохранить проект в файл</button>
+      <button data-w="files">Мои файлы (все проекты)</button>
       <button data-w="open">Открыть проект или файл Базиса…</button>
     </div></details>
   </nav>
@@ -49,14 +51,17 @@
   <div class="split" data-side="l" role="separator" aria-orientation="vertical" title="Потяните, чтобы изменить ширину. Двойной щелчок — сброс."></div>
   <section class="stage">
     <div class="tabs" role="tablist">
+      <button role="tab" data-tab="files" aria-selected="false" class="t-files" title="Сохранённые проекты, скачанные модели и текстуры, выгрузки, память программы">Мои файлы</button>
+      <span class="tsep" aria-hidden="true"></span>
       <button role="tab" data-tab="room" aria-selected="false" title="Комната целиком: стены, окна, модули, техника">Помещение</button>
-      <button role="tab" data-tab="asm" aria-selected="true">Сборка</button>
-      <button role="tab" data-tab="parts" aria-selected="false" class="adv">Детали</button>
-      <button role="tab" data-tab="design" aria-selected="false">Дизайнер</button>
-      <button role="tab" data-tab="ws" aria-selected="false">Мастерская</button>
-      <button role="tab" data-tab="cost" aria-selected="false" title="Что и сколько купить: листы, кромка, столешница, фурнитура">Стоимость</button>
-      <button role="tab" data-tab="free" aria-selected="false" title="Собрать изделие из отдельных панелей">С нуля</button>
-      <button role="tab" data-tab="lib" aria-selected="false" title="Свои изделия и декоры; модели и текстуры, скачанные из интернета">Загрузки</button>
+      <button role="tab" data-tab="asm" aria-selected="true" class="t-step" title="Шаг 1: изделие, размеры, наполнение, цвет">Сборка</button>
+      <button role="tab" data-tab="design" aria-selected="false" class="t-step" title="Шаг 2: полки, ящики, двери на чертеже">Дизайнер</button>
+      <button role="tab" data-tab="parts" aria-selected="false" class="t-step adv" title="Каждая деталь отдельно">Детали</button>
+      <button role="tab" data-tab="ws" aria-selected="false" class="t-step" title="Раскрой, чертежи, присадка, этикетки, схема сборки">Мастерская</button>
+      <button role="tab" data-tab="cost" aria-selected="false" class="t-step" title="Что и сколько купить: листы, кромка, столешница, фурнитура">Стоимость</button>
+      <span class="tsep" aria-hidden="true"></span>
+      <button role="tab" data-tab="free" aria-selected="false" class="t-aux" title="Собрать изделие из отдельных панелей">С нуля</button>
+      <button role="tab" data-tab="lib" aria-selected="false" class="t-aux" title="Свои изделия и декоры; модели и текстуры, скачанные из интернета">Загрузки</button>
     </div>
     <div id="asm" class="pane">
       <div class="tools">
@@ -95,6 +100,8 @@
     <div id="ws" class="pane ws" hidden></div>
     <div id="cost" class="pane cost" hidden></div>
     <div id="lib" class="pane lib" hidden></div>
+    <div id="files" class="pane files" hidden></div>
+    <button class="tab-next" data-act="next-step" hidden></button>
     <div id="free" class="pane dz fz" hidden></div>
     <div id="parts" class="pane parts" hidden>
       <div id="plist" class="plist"></div>

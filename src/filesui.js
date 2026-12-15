@@ -1,0 +1,148 @@
+// Вкладка «Мои файлы»: всё, что программа хранит на этом компьютере, — по порядку:
+// 1) проекты, 2) скачанные модели и текстуры («Загрузки»), 3) выгрузки (что сохранено через «Сохранить как»,
+// только в настольной версии), 4) память программы (готовые текстуры, данные файлов Базиса, место на диске).
+import { PRODUCTS } from './model.js';
+import { projList, projRead, projDelete, projIsFolder, projFolder, projOpenFolder, sortProjects, whenText } from './projects.js';
+import { fmtSize, libIsFolder, libRoot, libOpen } from './library.js';
+import { texCacheInfo, texCacheClear } from './textures.js';
+import { sideInfo } from './b3dstore.js';
+
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const DT = () => (typeof window !== 'undefined' && window.desktop) || null;
+const TEX_NAMES = { wood: 'Дерево', oak: 'Дуб', walnut: 'Орех', wenge: 'Венге', board: 'Структура плиты', concrete: 'Бетон', marble: 'Мрамор', stone: 'Камень', linen: 'Текстиль', metal: 'Металл', parquet: 'Паркет', plaster: 'Штукатурка', tiles: 'Плитка' };
+
+export function createFiles(host, { current, onOpen, onNew, onOpenFile, onSaveCopy, onDownload, lib, onLibShow, onLibDel, onToLib }) {
+  const st = { q: '', busy: '', err: '', open: { proj: true, lib: true, exp: true, mem: false } };
+  let projects = [], exps = [], tex = [], side = [], est = null, persisted = null, roots = {};
+
+  async function load() {
+    st.err = '';
+    try { projects = await projList(); } catch (e) { projects = []; st.err = `Проекты не открылись: ${e.message || e}`; }
+    try { exps = DT()?.exp ? await DT().exp.list() : []; } catch { exps = []; }
+    try { tex = await texCacheInfo(); } catch { tex = []; }
+    try { side = await sideInfo(); } catch { side = []; }
+    try { est = navigator.storage?.estimate ? await navigator.storage.estimate() : null; } catch { est = null; }
+    try { persisted = navigator.storage?.persisted ? await navigator.storage.persisted() : null; } catch { persisted = null; }
+    try { roots = { proj: await projFolder(), lib: libIsFolder() ? await libRoot() : '', data: DT()?.data ? await DT().data.root() : '' }; } catch { roots = {}; }
+    draw();
+  }
+
+  const sec = (id, n, title, sub, body) => `<details class="fl-sec" data-fsec="${id}" ${st.open[id] ? 'open' : ''}>
+    <summary><span class="fl-n">${n}</span><span class="fl-t">${title}</span><span class="fl-sub">${sub}</span></summary><div class="fl-in">${body}</div></details>`;
+
+  function projHtml() {
+    const cur = current(), list = sortProjects(projects, st.q);
+    const where = projIsFolder()
+      ? `Каждый проект — отдельный файл в папке <b>${esc(roots.proj || 'Документы/Мебель 3D/Проекты')}</b>. Его можно скопировать на другой компьютер или отправить.`
+      : 'Проекты хранятся в этом браузере. Чтобы перенести проект на другой компьютер, нажмите «В файл».';
+    const card = (p) => {
+      const k = PRODUCTS[p.kind]?.name || (p.type === 'free' ? 'Своё изделие' : 'Изделие');
+      const on = p.pid === cur.pid;
+      return `<div class="fl-card ${on ? 'on' : ''}">
+        <div class="fl-th">${p.thumb ? `<img src="${esc(p.thumb)}" alt="">` : '<span>нет снимка</span>'}</div>
+        <div class="fl-meta"><b>${esc(p.name)}</b>
+          <span>${esc(k)}${p.W ? ` · ${p.W}×${p.H}×${p.D}` : ''}</span>
+          ${p.room ? `<span>Помещение «${esc(p.room.name)}» · модулей: ${p.room.items}</span>` : ''}
+          <span class="fl-dim">${on ? 'Открыт сейчас · ' : ''}${whenText(p.saved)}${p.size ? ` · ${fmtSize(p.size)}` : ''}</span></div>
+        <div class="fl-acts">${on ? '' : `<button data-fp="open" data-pid="${esc(p.pid)}">Открыть</button>`}<button data-fp="copy" data-pid="${esc(p.pid)}">Копия</button><button data-fp="file" data-pid="${esc(p.pid)}">В файл</button><button class="ghost" data-fp="del" data-pid="${esc(p.pid)}">Удалить</button></div>
+      </div>`;
+    };
+    return `<p class="fl-note">${where} Открытый проект сохраняется сам после каждой правки.</p>
+      <div class="fl-bar"><input type="search" data-fq placeholder="Найти по названию" value="${esc(st.q)}">
+        <button data-fa="new">Новый проект</button><button data-fa="copycur">Сохранить копию открытого</button><button data-fa="openfile">Открыть файл…</button>
+        ${projIsFolder() ? '<button data-fa="projdir">Показать папку</button>' : ''}</div>
+      ${list.length ? `<div class="fl-grid">${list.map(card).join('')}</div>` : `<p class="fl-empty">${st.q ? 'Ничего не нашлось.' : 'Пока нет сохранённых проектов. Начните новый — он появится здесь после первой правки.'}</p>`}`;
+  }
+
+  function libHtml() {
+    const all = lib.list().filter((e) => !e.fresh), tx = all.filter((e) => e.kind === 'texture'), md = all.filter((e) => e.kind === 'model');
+    const sz = (a) => a.reduce((s, e) => s + (e.size || (e.files || []).reduce((t, f) => t + (f.size || 0), 0)), 0);
+    const where = libIsFolder() ? `Папка <b>${esc(roots.lib || 'Документы/Мебель 3D/Библиотека')}</b> — по папке на модель или текстуру.` : 'Хранятся в этом браузере.';
+    const row = (e) => `<tr><td class="fl-mini">${e.thumb ? `<img src="${esc(e.thumb)}" alt="">` : ''}</td><td>${esc(e.name)}</td><td>${e.kind === 'model' ? 'Модель' : 'Текстура'}</td><td>${esc(e.cat || '')}</td>
+      <td class="num">${fmtSize(sz([e]))}</td><td class="fl-acts"><button data-fl="show" data-id="${esc(e.id)}">Подробнее</button><button class="ghost" data-fl="del" data-id="${esc(e.id)}">Удалить</button></td></tr>`;
+    const group = (title, a) => (a.length ? `<h4>${title} <span class="fl-dim">${a.length} · ${fmtSize(sz(a))}</span></h4><div class="fl-tw"><table class="fl-tab"><tbody>${a.map(row).join('')}</tbody></table></div>` : '');
+    return `<p class="fl-note">Модели и картинки, которые вы скачали из интернета и добавили во вкладку «Загрузки». ${where}</p>
+      <div class="fl-bar"><button data-fa="tolib">Добавить файлы…</button>${libIsFolder() ? '<button data-fa="libdir">Показать папку</button>' : ''}</div>
+      ${all.length ? group('Текстуры (декоры)', tx) + group('Модели', md) : '<p class="fl-empty">Пока ничего не скачано. Во вкладке «Загрузки» есть ссылки, где брать модели и текстуры.</p>'}`;
+  }
+
+  function expHtml() {
+    if (!DT()?.exp) return '<p class="fl-note">В браузере выгруженные файлы (раскрой, DXF, снимки) попадают в папку «Загрузки» самого браузера. В настольной программе их список будет здесь.</p>';
+    const row = (x) => `<tr class="${x.exists ? '' : 'gone'}"><td>${esc(x.name)}</td><td class="fl-dim">${whenText(x.date)}</td><td class="num">${fmtSize(x.size || 0)}</td>
+      <td class="fl-acts">${x.exists ? `<button data-fe="open" data-id="${esc(x.id)}">Открыть</button><button data-fe="show" data-id="${esc(x.id)}">В папке</button>` : '<span class="fl-dim">файл удалён или перенесён</span>'}<button class="ghost" data-fe="forget" data-id="${esc(x.id)}">Убрать</button></td></tr>`;
+    return `<p class="fl-note">Что программа сохранила через «Сохранить как»: раскрой, DXF, снимки, файлы для Базиса. Сами файлы лежат там, где вы их сохранили.</p>
+      ${exps.length ? `<div class="fl-tw"><table class="fl-tab"><tbody>${exps.slice(0, 100).map(row).join('')}</tbody></table></div>` : '<p class="fl-empty">Пока ничего не выгружали.</p>'}`;
+  }
+
+  function memHtml() {
+    const tsz = tex.reduce((a, t) => a + t.size, 0), ssz = side.reduce((a, t) => a + t.size, 0);
+    const kinds = [...new Set(tex.map((t) => TEX_NAMES[t.kind] || t.kind))].join(', ');
+    const place = est?.quota ? `Занято ${fmtSize(est.usage || 0)} из доступных ${fmtSize(est.quota)}.` : '';
+    const keep = persisted === null ? '' : persisted
+      ? '<p class="fl-ok">Данные защищены: браузер не удалит их сам при нехватке места.</p>'
+      : '<p class="fl-note">Браузер может сам очистить данные, если на диске мало места. <button data-fa="persist">Не удалять мои данные</button></p>';
+    return `<p class="fl-note">Служебное: программа держит это, чтобы работать быстрее. Проекты и загрузки здесь не считаются.</p>
+      <table class="fl-tab fl-kv"><tbody>
+        <tr><td>Готовые текстуры высокого качества</td><td>${tex.length ? `${tex.length} шт.: ${esc(kinds)}` : 'пока нет'}</td><td class="num">${tex.length ? fmtSize(tsz) : ''}</td>
+          <td class="fl-acts">${tex.length ? '<button class="ghost" data-fa="texclear" title="Текстуры нарисуются заново при следующем показе">Очистить</button>' : ''}</td></tr>
+        <tr><td>Данные файлов Базиса (фурнитура, смета)</td><td>${side.length ? `${side.length} шт.` : 'нет'}</td><td class="num">${side.length ? fmtSize(ssz) : ''}</td><td></td></tr>
+      </tbody></table>
+      ${place ? `<p class="fl-dim">${place}</p>` : ''}${keep}
+      ${DT()?.data ? `<p class="fl-note">Настройки и эта память лежат в папке программы: <b>${esc(roots.data || '')}</b> <button data-fa="datadir">Показать</button></p>` : ''}`;
+  }
+
+  function draw() {
+    const nLib = lib.list().filter((e) => !e.fresh).length;
+    host.innerHTML = `<div class="fl">
+      <div class="fl-head"><h2>Мои файлы</h2><p>Всё, что сохранено на этом компьютере, — по порядку.</p></div>
+      ${st.err ? `<p class="fl-err">${esc(st.err)}</p>` : ''}${st.busy ? `<p class="fl-dim">${esc(st.busy)}</p>` : ''}
+      ${sec('proj', 1, 'Проекты', `${projects.length}`, projHtml())}
+      ${sec('lib', 2, 'Скачанные модели и текстуры', `${nLib}`, libHtml())}
+      ${sec('exp', 3, 'Выгрузки', DT()?.exp ? `${exps.length}` : '', expHtml())}
+      ${sec('mem', 4, 'Память программы', tex.length ? fmtSize(tex.reduce((a, t) => a + t.size, 0)) : '', memHtml())}
+    </div>`;
+  }
+
+  const byPid = (pid) => projects.find((p) => p.pid === pid);
+  host.addEventListener('toggle', (ev) => { const d = ev.target; if (d.dataset?.fsec) st.open[d.dataset.fsec] = d.open; }, true);
+  host.addEventListener('input', (ev) => {
+    if (ev.target.dataset.fq === undefined) return;
+    st.q = ev.target.value; const pos = ev.target.selectionStart; draw();
+    const q = host.querySelector('[data-fq]'); q.focus(); q.setSelectionRange(pos, pos);
+  });
+  host.addEventListener('click', async (ev) => {
+    const b = ev.target.closest('button');
+    if (!b) return;
+    const { fp, fa, fl, fe, pid, id } = b.dataset;
+    try {
+      if (fp) {
+        const p = byPid(pid);
+        if (!p) return;
+        if (fp === 'open') { onOpen(await projRead(pid)); return; }
+        if (fp === 'copy') { await onSaveCopy(await projRead(pid)); await load(); return; }
+        if (fp === 'file') { const d = await projRead(pid); onDownload(d); return; }
+        if (fp === 'del') {
+          const cur = pid === current().pid;
+          if (!confirm(`Удалить проект «${p.name}»?${projIsFolder() ? ' Файл попадёт в Корзину.' : ''}${cur ? ' Он открыт сейчас: при следующей правке сохранится снова.' : ''}`)) return;
+          await projDelete(pid); await load(); return;
+        }
+      }
+      if (fa === 'new') onNew();
+      if (fa === 'openfile') onOpenFile();
+      if (fa === 'copycur') { await onSaveCopy(null); await load(); }
+      if (fa === 'projdir') projOpenFolder();
+      if (fa === 'libdir') libOpen();
+      if (fa === 'tolib') onToLib();
+      if (fa === 'datadir') DT()?.data?.open();
+      if (fa === 'texclear' && confirm('Очистить готовые текстуры? Они нарисуются заново, когда понадобятся (это несколько секунд).')) { await texCacheClear(); await load(); }
+      if (fa === 'persist') { try { await navigator.storage.persist(); } catch { /* браузер отказал */ } await load(); }
+      if (fl === 'show') onLibShow(id);
+      if (fl === 'del') { const e = lib.list().find((x) => x.id === id); if (e && confirm(`Удалить «${e.name}» из загрузок? В помещениях вместо модели останется коробка.`)) { await onLibDel(e); draw(); } }
+      if (fe === 'open') await DT().exp.open(id);
+      if (fe === 'show') await DT().exp.show(id);
+      if (fe === 'forget') { await DT().exp.forget(id); await load(); }
+    } catch (err) { st.err = String(err.message || err); draw(); }
+  });
+
+  return { render: () => { draw(); load(); }, reload: load, st, when: (t) => whenText(t) };
+}
