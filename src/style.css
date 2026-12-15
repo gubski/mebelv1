@@ -309,6 +309,7 @@ h3.cl .hint{margin:0}
 .draw-svg{width:100%;max-height:72vh;display:block}
 .dp{fill:#fff;stroke:#2b2f36;stroke-width:2;vector-effect:non-scaling-stroke}
 .dp-front{fill:#f7f9fc}.dp-back{fill:#efe8dc}.dp-box{fill:#fbfbf9;stroke:#9aa0a8}
+.dp-top{fill:#eef0ee;stroke:#8d9399}.dp-trim{fill:#ecdcb8}.dp-clad{fill:#f3e7e1}
 .dim line{stroke:#1f5fbf;stroke-width:1;vector-effect:non-scaling-stroke}
 .dim text{fill:#1f5fbf!important}
 .arr{fill:#1f5fbf}

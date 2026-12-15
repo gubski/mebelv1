@@ -49,7 +49,7 @@ export const ROOM_TYPES = {
       base('ovenBase', { name: 'Под духовку', W: 600, oven: true, hob: true }), base('kitchenBase', { name: 'Угловой', W: 900, corner: true, preset: 'doorShelf', leaves: 2 })],
     'Пеналы и техника': [base('kitchenPencil', { name: 'Пенал', W: 600 }), appl('fridge'), appl('dishwasher45'), appl('dishwasher60'), appl('stove'), appl('washer')],
     'Верхние модули': [upper('wall', { name: 'Навесной', W: 600, sec: 1 }), upper('wall', { name: 'Навесной 2 дверцы', W: 800 }), upper('wallLift', { name: 'Навесной, подъёмная дверь', W: 800 }), upper('wallOpen', { name: 'Открытая полка', W: 600 }), appl('hood')],
-    Остров: [{ k: 'island', level: 'free', name: 'Остров' }, appl('chair')],
+    Остров: [{ k: 'island', level: 'free', name: 'Остров' }, { k: 'islandRound', level: 'free', name: 'Остров с круглым торцом' }, appl('chair')],
   } },
   living: { name: 'Гостиная', W: 4500, D: 3800, H: 2700, catalog: {
     Хранение: [base('tv', { name: 'ТВ-тумба' }), base('shelving', { name: 'Стеллаж' }), base('bookcase', { name: 'Шкаф книжный' }), base('showcase', { name: 'Витрина' }), base('chest', { name: 'Комод' }), base('wardrobe', { name: 'Шкаф распашной' })],

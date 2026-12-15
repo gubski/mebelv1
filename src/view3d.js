@@ -155,7 +155,7 @@ export function createView(host, { onPick, onHolo = () => {}, onMove = () => {},
     outer.add(mover); mover.add(inner); root.add(outer);
     const [x, y, z, w, h, d] = p.box;
     const u = { p, outer, mover, inner, kind: 'fixed', center: P(x + w / 2, y + h / 2, z + d / 2), pre, tkey: pre + p.key };
-    if (p.name === 'Дверь' && p.hinge) {
+    if ((p.name === 'Дверь' || p.name === 'Дверь гнутая') && p.hinge) {
       // распашная — вокруг боковой кромки, подъёмная — вокруг верхней, откидная — вокруг нижней
       const mech = p.mech || 'hinge';
       if (mech === 'fold') {
@@ -172,10 +172,11 @@ export function createView(host, { onPick, onHolo = () => {}, onMove = () => {},
         units.push(u);
         return u;
       }
-      const pivot = mech === 'lift' ? P(x, y + h, z + d) : mech === 'flap' ? P(x, y, z + d) : P(p.hinge === 'r' ? x + w : x, 0, z + d);
+      // гнутая дверь круглого торца: петли у корпуса — ось задана в детали (pivot [x, z])
+      const pivot = p.pivot ? P(p.pivot[0], 0, p.pivot[1]) : mech === 'lift' ? P(x, y + h, z + d) : mech === 'flap' ? P(x, y, z + d) : P(p.hinge === 'r' ? x + w : x, 0, z + d);
       mover.position.copy(pivot); inner.position.copy(pivot).negate();
       u.kind = 'door'; u.okey = pre + p.key;
-      if (mech === 'hinge') { u.rot = 'y'; u.amt = (p.hinge === 'r' ? 1 : -1) * 1.75; }
+      if (mech === 'hinge') { u.rot = 'y'; u.amt = (p.hinge === 'r' ? 1 : -1) * (p.pivot ? 1.45 : 1.75); }
       else { u.rot = 'x'; u.amt = mech === 'lift' ? -1.35 : 1.5; }
     }
     if (p.name === 'Дверь-купе') {
@@ -219,6 +220,36 @@ export function createView(host, { onPick, onHolo = () => {}, onMove = () => {},
     meshes.push(mesh);
     return mesh;
   };
+  // фигурная деталь: контур в плане (x, z), вытянутый вверх (см. shape.js). Развёртка текстуры в мм:
+  // сверху/снизу — по плану, по бокам — вдоль контура и по высоте.
+  const addPrism = (p, pr, mat) => {
+    const sh = new THREE.Shape(pr.pts.map(([x, z]) => new THREE.Vector2(x * S, z * S)));
+    for (const hpts of pr.holes || []) sh.holes.push(new THREE.Path(hpts.map(([x, z]) => new THREE.Vector2(x * S, z * S))));
+    const bv = real && pr.bevel ? Math.min(pr.bevel, pr.h / 3) : 0;
+    const geo = new THREE.ExtrudeGeometry(sh, { depth: (pr.h - 2 * bv) * S, steps: 1, curveSegments: 1, bevelEnabled: bv > 0, bevelThickness: bv * S, bevelSize: bv * S, bevelSegments: 2 });
+    // контур лежит в плоскости XY, вытягивается по Z: поворачиваем так, чтобы Y контура стал Z мира, а вытяжка — вверх
+    geo.rotateX(Math.PI / 2);
+    geo.translate(-curM.W / 2 * S, (pr.y0 + pr.h - bv) * S, -curM.D / 2 * S);
+    geo.computeVertexNormals();
+    if (mat.map && mat.userData.tk) {
+      const ts = texSet(mat.userData.tk), pos = geo.attributes.position, nor = geo.attributes.normal, uv = geo.attributes.uv;
+      const k = 1 / S, tw = ts.tile[0], th = ts.tile[1];
+      for (let i = 0; i < pos.count; i++) {
+        const x = pos.getX(i) * k + curM.W / 2, y = pos.getY(i) * k, z = pos.getZ(i) * k + curM.D / 2, ny = Math.abs(nor.getY(i));
+        if (ny > 0.7) uv.setXY(i, x / tw, z / th);
+        else uv.setXY(i, (x * Math.abs(nor.getZ(i)) + z * Math.abs(nor.getX(i))) / tw, y / th);
+      }
+      uv.needsUpdate = true;
+    }
+    const mesh = new THREE.Mesh(geo, mat);
+    mesh.castShadow = mesh.receiveShadow = true;
+    mesh.userData.part = p;
+    // линии рёбер — только у гладких деталей (у рифлёных их сотни)
+    if (pr.pts.length < 80) mesh.add(new THREE.LineSegments(new THREE.EdgesGeometry(geo, 40), edgeMat));
+    target.add(mesh);
+    meshes.push(mesh);
+    return mesh;
+  };
   function drawModel(m, built) {
     curM = m; built0 = built;
     const style = m.style?.front || 'flat';
@@ -229,7 +260,8 @@ export function createView(host, { onPick, onHolo = () => {}, onMove = () => {},
       byKey.set(p.key, target);
       const pp = pre ? { ...p, id: pre + p.key, item: curItem } : p;
       const isFrontPanel = p.name === 'Дверь' || p.name === 'Фасад ящика';
-      if (!isFrontPanel || style === 'flat') addBox(pp, p.box, matFor(p));
+      if (p.prism) addPrism(pp, p.prism, matFor(p));
+      else if (!isFrontPanel || style === 'flat') addBox(pp, p.box, matFor(p));
       else frontStyled(pp, style, addBox);
       if (p.mirror) addBox(pp, [p.box[0] + 40, p.box[1] + 60, p.box[2] + p.box[5], p.box[3] - 80, p.box[4] - 120, 2], mirrorMat, false);
       if (isFrontPanel && fronts !== 'hidden') addHandle(m, p, target);
@@ -310,6 +342,29 @@ export function createView(host, { onPick, onHolo = () => {}, onMove = () => {},
     c.castShadow = true;
     return c;
   };
+  const hobMat = new THREE.MeshPhysicalMaterial({ color: '#0d0e10', roughness: 0.08, clearcoat: 1, clearcoatRoughness: 0.05 });
+  const hobLine = new THREE.MeshBasicMaterial({ color: '#4a4d52' });
+  const stoolFrame = new THREE.MeshStandardMaterial({ color: '#1d1e21', metalness: 0.6, roughness: 0.4 });
+  const stoolFabric = new THREE.MeshStandardMaterial({ color: '#e9e3d9', roughness: 0.95 });
+  // барный стул (для вида, эксперимент): чёрная рама, мягкое сиденье и полукруглая спинка, спинкой от острова
+  function barStool(e) {
+    const g = new THREE.Group(), h = e.h, a = 190;
+    const rodM = (p1, p2, r0) => { const c = rod(p1, p2, r0); c.material = stoolFrame; return c; };
+    const at = (dx, y, dz) => P(e.x + dx, y, e.z + dz);
+    for (const [dx, dz] of [[-a, -a], [a, -a], [a, a], [-a, a]]) g.add(rodM(at(dx * 1.08, 0, dz * 1.08), at(dx * 0.9, h - 40, dz * 0.9), 9));
+    for (const yy of [280, h - 40]) for (const [p1, p2] of [[[-a, -a], [a, -a]], [[a, -a], [a, a]], [[a, a], [-a, a]], [[-a, a], [-a, -a]]]) { const k = yy === 280 ? 1.04 : 0.9; g.add(rodM(at(p1[0] * k, yy, p1[1] * k), at(p2[0] * k, yy, p2[1] * k), 7)); }
+    // сиденье: мягкая «подушка» (тело вращения)
+    const prof = [[0, 0], [215, 0], [232, 18], [236, 45], [228, 72], [205, 85], [0, 88]].map(([r0, y0]) => new THREE.Vector2(r0 * S, y0 * S));
+    const seat = new THREE.Mesh(new THREE.LatheGeometry(prof, 48), stoolFabric);
+    seat.position.copy(at(0, h - 40, 0)); seat.castShadow = true; g.add(seat);
+    // спинка: дуга-«подкова» со стороны сидящего
+    const back = new THREE.Mesh(new THREE.TorusGeometry(205 * S, 45 * S, 16, 40, Math.PI * 1.15), stoolFabric);
+    back.rotation.x = -Math.PI / 2; back.rotation.z = Math.PI / 2 - (Math.PI * 1.15) / 2; // дуга спинки — со стороны сидящего (от острова)
+    back.scale.set(1, 1, 1.9);
+    back.position.copy(at(0, h + 105, 0)); back.castShadow = true; g.add(back);
+    for (const dx of [-a * 0.75, a * 0.75]) g.add(rodM(at(dx, h - 40, -a * 0.6), at(dx, h + 60, -a * 0.75), 7));
+    return g;
+  }
   function addExtra(m, e) {
     const g = new THREE.Group();
     const u = { p: { key: `extra-${units.length}` }, outer: new THREE.Group(), mover: new THREE.Group(), inner: g, kind: e.slide ? 'drawer' : 'fixed', slide: (e.slide || 0) * S, inner2: true, inside: { sec: e.sec, y: e.box ? e.box[1] + e.box[4] / 2 : e.y, x: e.box ? e.box[0] + e.box[3] / 2 : (e.x0 + e.x1) / 2 } };
@@ -324,6 +379,18 @@ export function createView(host, { onPick, onHolo = () => {}, onMove = () => {},
       leg.castShadow = true;
       g.add(leg);
     }
+    if (e.type === 'hob') {
+      // варочная панель: чёрное стекло
+      const [x, y, z, w, h, d] = e.box;
+      const hob = new THREE.Mesh(new THREE.BoxGeometry(w * S, h * S, d * S), hobMat);
+      hob.position.copy(P(x + w / 2, y + h / 2, z + d / 2)); hob.receiveShadow = true;
+      g.add(hob);
+      for (const [cx, cz, r0] of [[0.3, 0.32, 95], [0.7, 0.32, 80], [0.3, 0.72, 80], [0.7, 0.72, 95]]) {
+        const ring = new THREE.Mesh(new THREE.RingGeometry((r0 - 3) * S, r0 * S, 48), hobLine);
+        ring.rotation.x = -Math.PI / 2; ring.position.copy(P(x + w * cx, y + h + 0.3, z + d * cz)); g.add(ring);
+      }
+    }
+    if (e.type === 'stool') g.add(barStool(e));
     if (e.type === 'lift') {
       // пантограф: штанга на рычагах, крепится к боковинам
       g.add(rod(P(e.x0, e.y, e.z), P(e.x1, e.y, e.z), 12.5));

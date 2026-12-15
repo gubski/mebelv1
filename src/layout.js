@@ -31,7 +31,9 @@ export function distribute(total, items, key, pinnedId = null) {
   return warnings;
 }
 
-export const innerWidth = (m) => m.W - (m.sections.length + 1) * m.rules.t;
+// ширина корпуса: у острова круглые торцы (радиус D/2) стоят по бокам корпуса
+export const cabW = (m) => m.W - (m.island ? ({ r: 1, l: 1, both: 2, none: 0 }[m.island.ends] ?? 1) * (m.D / 2) : 0);
+export const innerWidth = (m) => cabW(m) - (m.sections.length + 1) * m.rules.t;
 // Высота основания (цоколь или опоры) и столешницы над корпусом.
 export const baseH = (m) => (m.rules.base === 'plinth' ? m.rules.plinth : m.rules.base === 'legs' ? m.rules.legH : 0);
 export const topH = (m) => (m.rules.top === 'countertop' ? m.rules.topT : 0);

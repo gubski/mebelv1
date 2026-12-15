@@ -14,6 +14,9 @@ export const DECORS = {
   black: { name: 'Чёрный', color: '#2a2b2e' },
   sage: { name: 'Шалфей', color: '#a9b8a0' },
   navy: { name: 'Тёмно-синий', color: '#2f3d55' },
+  marbleW: { name: 'Мрамор белый', color: '#ecebe7', tex: 'marble' },
+  brass: { name: 'Латунь', color: '#d8b779', tex: 'metal' },
+  powder: { name: 'Пудровый', color: '#d9c4b8' },
 };
 
 // Декоры EGGER (коды как у поставщика): ключ — код, например «H3157». brand — показываются отдельной группой.
@@ -80,6 +83,13 @@ export const HANDLES = {
   edge: { name: 'Профиль по торцу', hw: 'Ручка-профиль торцевая', holes: [], len: 0 },
   push: { name: 'Без ручек (push-to-open)', hw: 'Толкатель push-to-open', holes: [] },
 };
+// Остров с круглым торцом: ends — какие торцы круглые (r | l | both | none), seat — свес столешницы для сидения
+// со стороны облицовки, clad — облицовка 'flute' (рифлёная) | 'flat', rib/ribDepth/ribGap — рейки в мм,
+// endDoors — 2 гнутые двери в торце или 0 (глухая облицовка), endShelves — полок в торце, hob — варочная панель,
+// stools — барные стулья (пока только для вида, эксперимент).
+export const ISLAND_DEFAULT = { ends: 'r', seat: 300, clad: 'flute', rib: 30, ribDepth: 8, ribGap: 0, endDoors: 2, endShelves: 1, hob: true, stools: 2 };
+export const ISLAND_ENDS = { r: 'Правый круглый', l: 'Левый круглый', both: 'Оба круглые', none: 'Прямые' };
+export const islandEnds = (m) => (m.island ? { r: 1, l: 1, both: 2, none: 0 }[m.island.ends] ?? 1 : 0);
 export const STYLE_DEFAULT = { front: 'flat', handle: 'any', handleColor: '#2a2b2e' };
 
 // Наполнение от дизайнера (вкладка «Дизайнер»): аксессуары внутри отсека.
@@ -178,6 +188,8 @@ export const PRODUCTS = {
   wallShelf: { cat: 'Гостиная', name: 'Полка навесная', type: 'cabinet', W: 900, H: 300, D: 250, rules: { base: 'none', back: 0 }, sections: [['openOne', 1], ['openOne', 1]], lim: { W: [300, 2000], H: [150, 600], D: [150, 350] } },
   kitchenBase: { cat: 'Кухня', name: 'Тумба кухонная', type: 'cabinet', W: 600, H: 850, D: 560, rules: { base: 'legs', legH: 100, top: 'countertop', topOverFront: 40 }, sections: [['shelfDoorTop', 1]], lim: { W: [150, 1200], H: [700, 950], D: [300, 700] } },
   kitchenDrawers: { cat: 'Кухня', name: 'Тумба кухонная с ящиками', type: 'cabinet', W: 600, H: 850, D: 560, rules: { base: 'legs', legH: 100, top: 'countertop', topOverFront: 40 }, sections: [['threeDrawers', 1]], lim: { W: [300, 1200], H: [700, 950], D: [450, 700] } },
+  islandRound: { cat: 'Кухня', name: 'Остров с круглым торцом', type: 'cabinet', W: 2500, H: 920, D: 600, rules: { base: 'plinth', plinth: 100, plinthSetback: 60, top: 'countertop', topT: 30, topOverFront: 30, topOverSide: 0, back: 1 }, sections: [['doorShelf', 1], ['threeDrawers', 1], ['threeDrawers', 1], ['doorShelf', 1]],
+    tweak: (m) => { m.island = { ...ISLAND_DEFAULT }; m.decor = { body: 'white', front: 'walnut', top: 'marbleW', trim: 'brass', clad: 'powder' }; m.style.handle = 'push'; }, lim: { W: [1500, 4000], H: [800, 1000], D: [450, 900] } },
   island: { cat: 'Кухня', name: 'Остров кухонный', type: 'cabinet', W: 1800, H: 900, D: 600, rules: { base: 'legs', legH: 100, top: 'countertop', topOverFront: 40 }, sections: [['threeDrawers', 1], ['doorShelf', 2], ['threeDrawers', 1]], lim: { W: [900, 3000], H: [750, 1000], D: [500, 1200] } },
   sinkBase: { cat: 'Кухня', name: 'Тумба под мойку', type: 'cabinet', W: 800, H: 850, D: 560, rules: { base: 'legs', legH: 100, top: 'countertop', topOverFront: 40, back: 0 }, sections: [['oneDoor', 2]], lim: { W: [450, 1200], H: [700, 950], D: [450, 700] } },
   wall: { cat: 'Кухня', name: 'Шкаф навесной', type: 'cabinet', W: 800, H: 720, D: 320, rules: { base: 'none' }, sections: [['shelves', 2]], lim: { W: [150, 1200], H: [250, 1000], D: [200, 450] } },

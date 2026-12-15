@@ -3,7 +3,7 @@
 // Чистые функции: исправление получает модель и меняет её на месте.
 
 import { PRODUCTS, ACCESSORIES, INNER_SLOT, newId } from './model.js';
-import { baseH, topH } from './layout.js';
+import { baseH, topH, cabW } from './layout.js';
 import { slideCount, contact, overlap } from './rules.js';
 
 // Обычные размеры изделий, мм: [мин, макс]. Вне их — предупреждение, а не запрет.
@@ -68,7 +68,7 @@ function checkCabinet(m, add, keysOf, partList) {
   }
 
   // Секции должны помещаться в ширину.
-  const need = m.sections.reduce((a, s) => a + s.w, 0) + (n + 1) * t;
+  const need = m.sections.reduce((a, s) => a + s.w, 0) + (n + 1) * t + (m.W - cabW(m));
   if (need > m.W + 1) {
     add({ id: 'sec-sum', level: 'error', text: `Секции вместе ${R(need)} мм, а ширина изделия ${R(m.W)} мм.`, why: 'Секции (и двери на них) шире самого шкафа — так собрать нельзя.', keys: keysOf((p) => p.sec !== undefined && p.group === 'Фасады'),
       fixes: [{ label: `Ширина изделия ${R(need)} мм`, apply: (m) => { m.W = R(need); } }, { label: 'Поделить ширину поровну', apply: (m) => { unfixAll(m); m.sections.forEach((s) => { s.w = 1; }); } }] });

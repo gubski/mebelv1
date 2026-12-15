@@ -87,7 +87,10 @@ export function toDXF(m, built, holes = null) {
   rows.forEach((r, i) => {
     const w = r.L, h = r.Wd, lay = `CONTOUR_${String(r.mat).toUpperCase()}`;
     if (x + w > maxW) { x = 0; y -= rowH + 200; rowH = 0; }
-    line(lay, x, y, x + w, y); line(lay, x + w, y, x + w, y + h); line(lay, x + w, y + h, x, y + h); line(lay, x, y + h, x, y);
+    // фигурная деталь (ЧПУ): настоящий контур и вырезы; иначе прямоугольник
+    const poly = (pts) => pts.forEach(([u, v], k) => { const [u2, v2] = pts[(k + 1) % pts.length]; line(lay, x + u, y + v, x + u2, y + v2); });
+    if (r.outline) { poly(r.outline); (r.outlineHoles || []).forEach(poly); }
+    else { line(lay, x, y, x + w, y); line(lay, x + w, y, x + w, y + h); line(lay, x + w, y + h, x, y + h); line(lay, x, y + h, x, y); }
     text(x + 20, y + h / 2, Math.min(40, h / 4), `${i + 1}. ${r.name} ${fmt(r.L)}x${fmt(r.Wd)}x${r.T} - ${r.qty} шт`);
     for (const hl of (holes && holes.get(r.keys[0])) || []) {
       if (hl.face === 'E1' || hl.face === 'E2') {

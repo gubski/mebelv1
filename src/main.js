@@ -1,5 +1,5 @@
 import { lang, setLang, tr } from './i18n.js';
-import { exampleWardrobe, newProduct, migrate, compartment, newId, presetSection, TEXTURES, splitFinish, joinFinish, effTex, LIB_TEX_NAMES, DOOR_SYSTEMS, DOOR_MECH, HANDLE_DIRS, DECORS, BRAND_DECORS, linkDecorPhotos, FILLS, FRONTS, BASES, TOPS, PRODUCTS, SECTION_PRESETS, DEFAULT_RULES, DEFAULT_TABLE, DEFAULT_FREE, productOptions, normalizeFree, fromBasis } from './model.js';
+import { ISLAND_ENDS, ISLAND_DEFAULT, exampleWardrobe, newProduct, migrate, compartment, newId, presetSection, TEXTURES, splitFinish, joinFinish, effTex, LIB_TEX_NAMES, DOOR_SYSTEMS, DOOR_MECH, HANDLE_DIRS, DECORS, BRAND_DECORS, linkDecorPhotos, FILLS, FRONTS, BASES, TOPS, PRODUCTS, SECTION_PRESETS, DEFAULT_RULES, DEFAULT_TABLE, DEFAULT_FREE, productOptions, normalizeFree, fromBasis } from './model.js';
 import { solve, setSectionWidth, setCompHeight } from './layout.js';
 import { build, cutList, sameParts, decorInfo, slideCount } from './rules.js';
 import { decorPal } from './decorpal.js';
@@ -402,6 +402,7 @@ function renderPanel() {
     </div>
     ${more('fin-body', `${isCab || isFree ? 'Корпус' : 'Опоры'}: любой цвет RGB и текстура`, finishPicker('body'))}
     ${more('fin-front', `${isCab || isFree ? 'Фасады' : 'Столешница'}: любой цвет RGB и текстура`, finishPicker('front'))}
+    ${islandColors((k, name) => more(`fin-${k}`, `${name}: цвет и текстура`, finishPicker(k)))}
     <p class="hint">${Object.keys(m.paint).length ? `Покрашено отдельно: ${Object.keys(m.paint).length} дет. ` : ''}Покраска деталей — кнопка «Покраска» над 3D.</p>
   </section>`;
   const secs = !isCab ? '' : `
@@ -411,7 +412,7 @@ function renderPanel() {
     </div>
     ${m.sections.map((s, si) => secHtml(s, si)).join('')}
   </section>`;
-  $('#panel').innerHTML = dims + construct + mats + secs;
+  $('#panel').innerHTML = dims + islandHtml() + construct + mats + secs;
 }
 
 
@@ -426,6 +427,25 @@ const presetNames = () => Object.fromEntries(Object.entries(SECTION_PRESETS).map
 // у изделия «с нуля» габариты считаются по деталям — здесь только показываем
 const freeDimsHtml = () => `<p class="fz-dims"><b>${Math.round(m.W)} × ${Math.round(m.H)} × ${Math.round(m.D)}</b> мм · деталей: ${m.free.length}</p><button data-act="goto-free">Детали — во вкладке «С нуля»</button>`;
 
+// Остров с круглым торцом: торцы, облицовка, столешница, стулья
+const ISL_CLAD = { flute: 'Рифлёная (рейки)', flat: 'Гладкая' };
+const ISL_DOORS = { 2: 'Две гнутые двери', 0: 'Глухая облицовка' };
+function islandHtml() {
+  if (!m.island) return '';
+  const I = { ...ISLAND_DEFAULT, ...m.island };
+  const n = (label, k, v, attrs = '') => `<label>${label}<input type="number" step="any" data-act="isl" data-k="${k}" value="${v}" ${attrs}></label>`;
+  return `<section class="blk">${more('island', 'Остров: торцы, облицовка, столешница', `
+    <div class="dims two"><label>Торцы<select data-act="isl-s" data-k="ends">${opt(ISLAND_ENDS, I.ends)}</select></label>
+      <label>В круглом торце<select data-act="isl-s" data-k="endDoors">${opt(ISL_DOORS, String(I.endDoors))}</select></label></div>
+    <div class="dims two">${n('Полок в торце', 'endShelves', I.endShelves, 'min="0" max="4"')}${n('Свес для сидения', 'seat', I.seat, 'min="0" max="600"')}</div>
+    <div class="dims two"><label>Облицовка<select data-act="isl-s" data-k="clad">${opt(ISL_CLAD, I.clad)}</select></label><span></span></div>
+    ${I.clad === 'flute' ? `<div class="dims three">${n('Рейка, мм', 'rib', I.rib, 'min="8"')}${n('Глубина, мм', 'ribDepth', I.ribDepth, 'min="1"')}${n('Зазор, мм', 'ribGap', I.ribGap, 'min="0"')}</div>` : ''}
+    <div class="dims two"><label class="tog"><input type="checkbox" data-act="isl-b" data-k="hob" ${I.hob ? 'checked' : ''}> Варочная панель</label>
+      ${n('Барные стулья (для вида)', 'stools', I.stools, 'min="0" max="6"')}</div>
+    <p class="hint">Круглый торец: дно, крыша и полки — фрезеровка на ЧПУ (контур в DXF), двери и цоколь — гнутые (радиус и развёртка в списке деталей). Стулья пока только для вида — эксперимент.</p>`)}</section>`;
+}
+// цвета деталей острова: столешница, облицовка, цоколь
+const islandColors = (h) => (m.island ? [['top', 'Столешница'], ['clad', 'Облицовка'], ['trim', 'Цоколь']].map(([k, name]) => h(k, name)).join('') : '');
 function renderPanelSimple() {
   const r = m.rules, isCab = m.type === 'cabinet';
   const step = (n, title, body) => `<section class="blk step"><h2><span class="num">${n}</span>${title}</h2>${body}</section>`;
@@ -452,6 +472,7 @@ function renderPanelSimple() {
   const color = step(3, 'Цвет', `
     <h3 class="cl">${isCab || isFree ? 'Корпус' : 'Опоры'} <span class="hint">${esc(decorName(m.decor.body))}</span></h3>${finishPicker('body')}
     <h3 class="cl">${isCab || isFree ? 'Фасады' : 'Столешница'} <span class="hint">${esc(decorName(m.decor.front))}</span></h3>${finishPicker('front')}
+    ${islandColors((k, name) => `<h3 class="cl">${name} <span class="hint">${esc(decorName(finCurrent(k)))}</span></h3>${finishPicker(k)}`)}
     <p class="hint">Отдельные детали — кнопка «Покраска» над 3D.</p>`);
   const constr = isCab ? `<section class="blk">${more('constr', 'Конструкция: основание, верх, задняя стенка', `
     <div class="dims two">
@@ -466,7 +487,7 @@ function renderPanelSimple() {
     <div class="dims two"><label>Крепёж корпуса<select data-act="rule-s" data-k="joint">${opt(JOINTS, r.joint || 'confirmat')}</select></label>
       <label class="tog" title="Детали длиннее листа режутся на части со стыком на шкантах"><input type="checkbox" data-act="rule-b" data-k="splitBig" ${r.splitBig ? 'checked' : ''}> Длинные детали — составные</label></div>
     <div class="dims two"><label>Двери<select data-act="rule-s" data-k="doors">${opt(DOOR_SYSTEMS, r.doors)}</select></label></div>`)}</section>` : '';
-  $('#panel').innerHTML = dims + fill + color + constr
+  $('#panel').innerHTML = dims + islandHtml() + fill + color + constr
     + `<p class="hint pad more-hint">Покраска отдельных деталей, правила, фиксация размеров, вкладка «Детали» — в <button class="link" data-act="mode-full">полном режиме</button>.</p>`;
 }
 document.addEventListener('toggle', (e) => {
@@ -789,7 +810,8 @@ const rgbOpen = new Set();
 const swCache = new Map();
 const texImg = (t, color) => { const k = `${t}|${color}`; if (!swCache.has(k)) swCache.set(k, swatchUrl(t, color)); return swCache.get(k); };
 const hexOf = (c) => DECORS[c]?.color || (/^#[0-9a-f]{6}$/i.test(c) ? c : '#cccccc');
-const finCurrent = (target) => (target === 'body' || target === 'front' ? m.decor[target] || 'white' : paint.color);
+const FIN_DEF = { body: 'white', front: 'white', top: 'marbleW', trim: 'brass', clad: 'powder' };
+const finCurrent = (target) => (FIN_DEF[target] ? m.decor[target] || FIN_DEF[target] : paint.color);
 function finishPicker(target, cur = finCurrent(target)) {
   const { c } = splitFinish(cur), t = effTex(cur), hex = hexOf(c);
   const rgb = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
@@ -1032,6 +1054,9 @@ document.addEventListener('change', (e) => {
   });
   if (a === 'rule' && el.value !== '' && Number.isFinite(+el.value)) commit((m) => { m.rules[el.dataset.k] = parseFloat(el.value); });
   if (a === 'rule-s') commit((m) => { m.rules[el.dataset.k] = el.value; });
+  if (a === 'isl' && el.value !== '' && Number.isFinite(+el.value)) commit((m) => { m.island[el.dataset.k] = Math.max(0, parseFloat(el.value)); });
+  if (a === 'isl-s') commit((m) => { m.island[el.dataset.k] = el.dataset.k === 'endDoors' ? +el.value : el.value; });
+  if (a === 'isl-b') commit((m) => { m.island[el.dataset.k] = el.checked; });
   if (a === 'rule-b') commit((m) => { m.rules[el.dataset.k] = el.checked; });
   if (a === 'fronts-view') { view.setFronts(el.value); view.update(m, built); }
   if (a === 'paint-scope') paint.scope = el.value;

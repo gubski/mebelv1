@@ -270,7 +270,7 @@ export function drawingSvg(m, built, view, withFronts = true) {
     dimH(0, m.W, Y(minY), fx(m.W), 1.6);
     dimV(Y(maxY), Y(minY), minX, fx(maxY - minY), -1.6);
     if (m.type === 'cabinet') {
-      let x = m.rules.t;
+      let x = m.rules.t + (m.island && (m.island.ends === 'l' || m.island.ends === 'both') ? m.D / 2 : 0);
       const t = m.rules.t;
       m.sections.forEach((s, si) => {
         dimH(x, x + s.w, Y(maxY), fx(s.w), -1.2);
@@ -292,7 +292,10 @@ export function drawingSvg(m, built, view, withFronts = true) {
   const pad = u * 7;
   return `<svg class="draw-svg" viewBox="${minX - pad} ${(view === 'top' ? minY : Y(maxY)) - pad} ${Wv + 2 * pad} ${Hv + 2 * pad}" role="img" aria-label="Чертёж">
     <defs><marker id="ar" viewBox="0 0 10 10" refX="5" refY="5" markerWidth="${u * 0.9}" markerHeight="${u * 0.9}" markerUnits="userSpaceOnUse" orient="auto-start-reverse"><path d="M0 2 L10 5 L0 8 z" class="arr"/></marker></defs>
-    ${parts.map(({ p, r }) => `<rect x="${r[0]}" y="${view === 'top' ? r[1] : Y(r[1] + r[3])}" width="${r[2]}" height="${r[3]}" class="dp dp-${p.mat}"/>`).join('')}
+    ${parts.map(({ p, r }) => (view === 'top' && p.prism
+    // фигурная деталь сверху — её настоящий контур (круглый торец, гнутые двери, рифление)
+    ? `<path d="${[p.prism.pts, ...(p.prism.holes || [])].map((pts) => `M${pts.map(([x, z]) => `${R(x * 10) / 10} ${R(z * 10) / 10}`).join(' L')} Z`).join(' ')}" fill-rule="evenodd" class="dp dp-${p.mat}"/>`
+    : `<rect x="${r[0]}" y="${view === 'top' ? r[1] : Y(r[1] + r[3])}" width="${r[2]}" height="${r[3]}" class="dp dp-${p.mat}"/>`)).join('')}
     ${dims.join('')}
     <text x="${maxX + pad * 0.9}" y="${(view === 'top' ? maxY : Y(minY)) + pad * 0.85}" font-size="${u * 1}" text-anchor="end" class="sz">${esc(m.name)} · ${R(m.W)} × ${R(m.H)} × ${R(m.D)} мм</text></svg>`;
 }
