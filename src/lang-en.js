@@ -3280,4 +3280,5 @@ export const EN = {
   "Остановить": "Stop",
   "_фото_": "_photo_",
   "Реалистичная картинка помещения: честный расчёт света, отражения, мягкие тени. Без интернета": "Realistic picture of the room: true light calculation, reflections, soft shadows. No internet needed",
+  "Чайник, книги, посуда, подушки, растения — только для красоты, в спецификацию не попадают": "Kettle, books, dishes, cushions, plants — just for the look, not in the specification",
 };

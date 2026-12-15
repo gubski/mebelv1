@@ -12,6 +12,7 @@ import { FullScreenQuad } from 'three/examples/jsm/postprocessing/Pass.js';
 import { WebGLPathTracer, DenoiseMaterial } from 'three-gpu-pathtracer';
 import { texSet, boxUV, SURFACE } from './textures.js';
 import { handlePlace } from './drill.js';
+import { roomProps } from './props.js';
 import { hardwarePlace } from './hardware.js';
 
 const S = 0.001; // мм → метры
@@ -765,11 +766,54 @@ export function createView(host, { onPick, onHolo = () => {}, onMove = () => {},
   // R — помещение, b — результат buildRoom; opt.walls — показывать стены
   let roomGen = 0;
   const libPhMat = new THREE.MeshStandardMaterial({ color: '#9fb4d0', transparent: true, opacity: 0.35, depthWrite: false });
+  // ---------- Декор помещения (props.js): не детали — не выбираются, не в спецификации ----------
+  const inners = new Map();
+  const PROP_MAT = {};
+  function propMat(c, m) {
+    const k = `${c}|${m}`;
+    if (PROP_MAT[k]) return PROP_MAT[k];
+    const o = { color: c };
+    if (m === 'steel') Object.assign(o, { metalness: 0.9, roughness: 0.25 });
+    else if (m === 'ceramic') Object.assign(o, { roughness: 0.25, clearcoat: 0.6 });
+    else if (m === 'glass') Object.assign(o, { roughness: 0.05, transmission: 0.9, thickness: 3 * S, ior: 1.5 });
+    else if (m === 'leaf') Object.assign(o, { roughness: 0.55, sheen: 0.4, sheenColor: '#a6c98a' });
+    else if (m === 'fabric') Object.assign(o, { roughness: 0.95, sheen: 0.6, sheenRoughness: 0.8, sheenColor: '#ffffff' });
+    else Object.assign(o, { roughness: m === 'wood' ? 0.6 : 0.8 });
+    return (PROP_MAT[k] = new THREE.MeshPhysicalMaterial(o));
+  }
+  function propMesh(q, W, D) {
+    let geo, pos;
+    if (q.t === 'box') {
+      const r = Math.min(4, Math.min(...q.s) / 4);
+      geo = new RoundedBoxGeometry(q.s[0] * S, q.s[1] * S, q.s[2] * S, 2, r * S);
+      pos = [q.p[0] + q.s[0] / 2, q.p[1] + q.s[1] / 2, q.p[2] + q.s[2] / 2];
+    } else if (q.t === 'cyl') {
+      geo = new THREE.CylinderGeometry((q.r2 ?? q.r) * S, q.r * S, q.h * S, 28);
+      pos = [q.p[0], q.p[1] + q.h / 2, q.p[2]];
+    } else {
+      geo = new THREE.IcosahedronGeometry(q.r * S, 2);
+      pos = q.p;
+    }
+    const mesh = new THREE.Mesh(geo, propMat(q.c, q.m));
+    mesh.position.set((pos[0] - W / 2) * S, pos[1] * S, (pos[2] - D / 2) * S);
+    mesh.castShadow = mesh.receiveShadow = true;
+    mesh.userData.prop = true;
+    return mesh;
+  }
+  function drawProps(R, b, RW, RD) {
+    const pr = roomProps(R, b);
+    for (const { id, prims } of pr.items) {
+      const h = inners.get(id); if (!h) continue;
+      for (const q of prims) h.inner.add(propMesh(q, h.W, h.D));
+    }
+    for (const q of pr.room) shell.add(propMesh(q, RW, RD));
+  }
+
   function updateRoom(R, b, opt = {}) {
     roomGen++;
     lastDraw = () => updateRoom(R, b, opt);
     group.clear(); shell.clear();
-    meshes = []; units = []; root = group; target = group; roomMode = true; holders.clear(); hwGroups = [];
+    meshes = []; units = []; root = group; target = group; roomMode = true; holders.clear(); inners.clear(); hwGroups = [];
     const { W: RW, H: RH, D: RD } = R.room;
     const roomM = { W: RW, H: RH, D: RD };
     shellOn(true);
@@ -794,6 +838,7 @@ export function createView(host, { onPick, onHolo = () => {}, onMove = () => {},
       holders.set(it.id, { holder, c: [e.box[0] + e.box[3] / 2, e.box[2] + e.box[5] / 2], y0: e.box[1], hh: e.box[4], R });
       const inner = new THREE.Group();
       holder.add(inner);
+      inners.set(it.id, { inner, W: e.m ? e.m.W : it.W, D: e.m ? e.m.D : it.D });
       if (e.m) {
         inner.position.set((e.m.W / 2) * S, 0, (e.m.D / 2) * S);
         root = inner; pre = `${it.id}:`; curItem = it.id;
@@ -846,6 +891,7 @@ export function createView(host, { onPick, onHolo = () => {}, onMove = () => {},
         target = group;
       }
     }
+    if (opt.props !== false) drawProps(R, b, RW, RD);
     // общие детали помещения (столешница, цоколь, фасад посудомойки) — уже в координатах комнаты
     curM = roomM; root = group; target = group;
     for (const p of b.parts) if (!p.item || p.key0 === 'front') addBox(p, p.box, matFor(p));

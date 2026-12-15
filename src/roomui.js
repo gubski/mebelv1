@@ -13,12 +13,13 @@ const WALL_SHORT = { b: 'Задняя', l: 'Левая', r: 'Правая', f: '
 export function createRoomUI({ host, get, commit, onEdit, onSelect, notify, onAi }) {
   let view = null;
   // st.view: 3d | plan | wall; st.wall — какая стена на развёртке; st.to — куда добавлять
-  const st = { view: '3d', wall: 'b', to: 'b', walls: true };
+  const st = { view: '3d', wall: 'b', to: 'b', walls: true, props: (() => { try { return localStorage.getItem('mebel3d.props') !== '0'; } catch (e) { return true; } })() };
   host.innerHTML = `<div class="tools rtools">
       <div class="seg" role="group" aria-label="Как показать">
         <button data-rv="3d">3D</button><button data-rv="plan">План</button><button data-rv="wall">Развёртка стены</button></div>
       <span class="rt-3d"><button data-ra="doors">Открыть двери</button><button data-act="photo" title="Реалистичная картинка помещения: честный расчёт света, отражения, мягкие тени. Без интернета">Фото</button>
         <label class="tog inl"><input type="checkbox" data-rk="walls" checked> Стены</label>
+        <label class="tog inl" title="Чайник, книги, посуда, подушки, растения — только для красоты, в спецификацию не попадают"><input type="checkbox" data-rk="props" ${st.props ? 'checked' : ''}> Декор</label>
         <label class="tog inl" title="Вкл: модули не заходят друг в друга и в стены. Выкл: ставьте куда угодно, хоть внахлёст"><input type="checkbox" data-rrule="collide" checked> Столкновения</label>
         <span class="seg"><button data-ra="v-iso">3/4</button><button data-ra="v-front">Спереди</button><button data-ra="v-top">Сверху</button><button data-ra="v-eye" title="Камера на высоте глаз, вертикали прямые — как на фото">Как фото</button></span>
         <select data-look="light" title="Свет"><option value="studio">Студия</option><option value="day">День</option><option value="evening">Вечер</option></select></span>
@@ -52,7 +53,7 @@ export function createRoomUI({ host, get, commit, onEdit, onSelect, notify, onAi
         <button class="x" data-ra="unsel" aria-label="Снять выбор">×</button>`;
     }
     const cb = host.querySelector('[data-rrule="collide"]'); if (cb) cb.checked = RM.rules?.collide !== false;
-    if (st.view === '3d') { view.updateRoom(RM, b, { walls: st.walls, sel, floor: roomFloor(RM) }); view.select(sel ? b.parts.filter((p) => p.item === sel).map((p) => p.id).concat([`${sel}:appl`]) : null); return; }
+    if (st.view === '3d') { view.updateRoom(RM, b, { walls: st.walls, props: st.props, sel, floor: roomFloor(RM) }); view.select(sel ? b.parts.filter((p) => p.item === sel).map((p) => p.id).concat([`${sel}:appl`]) : null); return; }
     svgHost.innerHTML = st.view === 'plan' ? planSvg(RM, b, sel) : wallSvg(RM, b, st.wall, sel);
   }
   const chooserHtml = () => `<div class="rchoose"><h2>Какое помещение планируем?</h2>
@@ -333,7 +334,7 @@ export function createRoomUI({ host, get, commit, onEdit, onSelect, notify, onAi
   function onChange(e) {
     const el = e.target, { sel } = get();
     const v = parseFloat(el.value);
-    if (el.dataset.rk) { st[el.dataset.rk] = el.checked; render(); return; }
+    if (el.dataset.rk) { st[el.dataset.rk] = el.checked; if (el.dataset.rk === 'props') try { localStorage.setItem('mebel3d.props', el.checked ? '1' : '0'); } catch (e2) { /* нет хранилища */ } render(); return; }
     if (el.dataset.rrule) { commit((RM) => { RM.rules[el.dataset.rrule] = el.checked; }); return; }
     if (el.dataset.rdim && v > 0) commit((RM) => { RM.room[el.dataset.rdim] = v; });
     if (el.dataset.rset) commit((RM) => {
