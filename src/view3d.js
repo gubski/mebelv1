@@ -244,7 +244,7 @@ export function createView(host, { onPick, onHolo = () => {}, onMove = () => {},
   const addBox = (p, [x, y, z, w, h, d], mat, edges = true) => {
     const box = new THREE.BoxGeometry(w * S, h * S, d * S);
     // реалистично: кромка скруглена на 1 мм (у тонких деталей меньше) — ловит свет, как настоящая
-    const rr = Math.min(1, Math.min(w, h, d) / 3);
+    const rr = Math.min(p.mat === 'top' ? 3 : 1, Math.min(w, h, d) / 3); // столешница — кромка мягче
     const geo = real && rr > 0.2 ? new RoundedBoxGeometry(w * S, h * S, d * S, 2, rr * S) : box;
     // текстура в настоящем масштабе: волокна вдоль длинной стороны детали; фасады — общий рисунок
     // на всё изделие (соседние фасады продолжают друг друга), остальные — свой кусок листа
@@ -629,7 +629,7 @@ export function createView(host, { onPick, onHolo = () => {}, onMove = () => {},
   }
 
   // Фасад с рамкой, стеклом или фрезеровкой: рамка из четырёх брусков и филёнка/стекло внутри.
-  const glassMat = new THREE.MeshPhysicalMaterial({ color: '#cfe3ea', roughness: 0.05, transmission: 0.6, transparent: true, opacity: 0.35 });
+  const glassMat = new THREE.MeshPhysicalMaterial({ color: '#e4f0ec', roughness: 0.04, metalness: 0, transmission: 0.95, thickness: 4 * S, ior: 1.5, specularIntensity: 1 });
   const grooveMat = new THREE.MeshStandardMaterial({ color: '#000000', transparent: true, opacity: 0.28 });
   function frontStyled(p, style, addBox) {
     const [x, y, z, w, h, d] = p.box;
@@ -649,12 +649,17 @@ export function createView(host, { onPick, onHolo = () => {}, onMove = () => {},
     const inner = [x + f, y + f, z + (style === 'glass' ? d * 0.4 : 0), w - 2 * f, h - 2 * f, style === 'glass' ? 4 : d * 0.55];
     addBox(p, inner, style === 'glass' && p.name === 'Дверь' ? glassMat : mat, style !== 'glass');
   }
-  const handleMat = new THREE.MeshStandardMaterial({ color: '#2a2b2e', metalness: 0.7, roughness: 0.35 });
+  const handleMat = new THREE.MeshStandardMaterial({ color: '#2a2b2e', metalness: 0.85, roughness: 0.3 });
   function addHandle(m, p, target = group) {
-    const hp = handlePlace(m, p);
-    if (!hp) return;
+    const kind = m.style?.handle || 'any';
+    if (kind === 'push') return;
     handleMat.color.set(m.style.handleColor || '#2a2b2e');
-    const [bx, by, bz, , , bd] = p.box;
+    const [bx, by, bz, bw, bh, bd] = p.box;
+    if (kind === 'edge') { edgeProfile(m, p, target); return; }
+    // ручка не выбрана: в реалистичном виде рисуем обычную скобу 128 мм, чтобы фасад не выглядел «голым»
+    // (только картинка: в спецификации по-прежнему «Ручка»)
+    const hp = handlePlace(kind === 'any' && real ? { ...m, style: { ...m.style, handle: 'bar128' } } : m, p);
+    if (!hp) return;
     // система детали → мир: у двери длина вдоль y, у фасада ящика — вдоль x
     const wx = p.name === 'Дверь' ? bx + hp.y : bx + hp.x, wy = p.name === 'Дверь' ? by + hp.x : by + hp.y, wz = bz + bd;
     const at = (xx, yy, zz) => new THREE.Vector3((xx - m.W / 2) * S, yy * S, (zz - m.D / 2) * S);
@@ -678,13 +683,25 @@ export function createView(host, { onPick, onHolo = () => {}, onMove = () => {},
     g.traverse((o) => { o.castShadow = true; });
     target.add(g);
   }
+  // «Профиль по торцу»: алюминиевая планка по верхнему краю ящика / по краю двери против петель
+  const profMat = new THREE.MeshStandardMaterial({ color: '#b9bcc0', metalness: 0.9, roughness: 0.28 });
+  function edgeProfile(m, p, target) {
+    const [bx, by, bz, bw, bh, bd] = p.box, t = 14, out = 16;
+    const door = p.name === 'Дверь' && (p.mech || 'hinge') === 'hinge';
+    const b = door ? [p.hinge === 'r' ? bx : bx + bw - t, by, bz + bd - 2, t, bh, out] : [bx, by + bh - t, bz + bd - 2, bw, t, out];
+    const geo = new THREE.BoxGeometry(b[3] * S, b[4] * S, b[5] * S);
+    const mesh = new THREE.Mesh(geo, profMat);
+    mesh.position.set((b[0] + b[3] / 2 - m.W / 2) * S, (b[1] + b[4] / 2) * S, (b[2] + b[5] / 2 - m.D / 2) * S);
+    mesh.castShadow = true;
+    target.add(mesh);
+  }
 
   // ---------- Помещение: стены, пол, проёмы, модули на своих местах, техника ----------
   const shell = new THREE.Group();
   scene.add(shell);
   const wallMat = new THREE.MeshStandardMaterial({ color: '#f3f1ec', roughness: 0.95 });
   const floorMat = new THREE.MeshStandardMaterial({ color: '#e6d3b3', roughness: 0.8 });
-  const winMat = new THREE.MeshPhysicalMaterial({ color: '#cfe7f5', roughness: 0.05, transparent: true, opacity: 0.35 });
+  const winMat = new THREE.MeshPhysicalMaterial({ color: '#eef6fa', roughness: 0.03, transmission: 0.97, thickness: 8 * S, ior: 1.5 });
   const frameMat = new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 0.5 });
   function shellOn(on) { shell.visible = on; floor.visible = !on || !holo.on; if (shellShown !== on) { shellShown = on; applyQuality(); } }
   // uv: { kind, org [мм], grain } — текстура в настоящем масштабе (пол, стены)
