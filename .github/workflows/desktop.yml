@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
   push:
     branches: ['claude/**', 'main']
-    paths: ['src/**', 'desktop/**', 'scripts/**', '.github/workflows/desktop.yml']
+    paths: ['src/**', 'desktop/**', 'scripts/**', 'package.json', 'package-lock.json', '.npmrc', '.github/workflows/desktop.yml']
     tags: ['v*']
 jobs:
   build:
