@@ -8,6 +8,7 @@ import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer
 import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { GTAOPass } from 'three/examples/jsm/postprocessing/GTAOPass.js';
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
+import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
 import { FullScreenQuad } from 'three/examples/jsm/postprocessing/Pass.js';
 import { WebGLPathTracer, DenoiseMaterial } from 'three-gpu-pathtracer';
 import { texSet, boxUV, SURFACE } from './textures.js';
@@ -43,7 +44,7 @@ export function createView(host, { onPick, onHolo = () => {}, onMove = () => {},
   sun.shadow.bias = -0.0004; sun.shadow.normalBias = 0.002; sun.shadow.radius = 4;
   sun.position.set(-2.2, 4.2, 3.2); // свет сверху-слева-спереди: фасады не плоские, тень видна справа
   sun.castShadow = true;
-  sun.shadow.mapSize.set(2048, 2048);
+  sun.shadow.mapSize.set(4096, 4096); // настольное приложение: тени чётче
   Object.assign(sun.shadow.camera, { left: -3, right: 3, top: 3, bottom: -3 });
   scene.add(sun);
   // пол: в обычном виде — только тень; в реалистичном — матовый «студийный» пол цвета фона, уходящий в туман
@@ -55,13 +56,18 @@ export function createView(host, { onPick, onHolo = () => {}, onMove = () => {},
   floor.receiveShadow = true;
   scene.add(floor);
   // постобработка: обычный кадр → затенение углов → тонировка цвета
-  const composer = new EffectComposer(renderer);
+  // свой буфер с 4× сглаживанием: без него постобработка теряет сглаживание краёв («лесенка»)
+  const composer = new EffectComposer(renderer, new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: 4 }));
   composer.addPass(new RenderPass(scene, camera));
   const gtao = new GTAOPass(scene, camera, 300, 200);
   gtao.updateGtaoMaterial({ radius: 0.07, distanceExponent: 2, thickness: 0.5, scale: 1, samples: 16 });
   gtao.updatePdMaterial({ lumaPhi: 10, depthPhi: 2, normalPhi: 3, radius: 10, rings: 2, samples: 16 }); // сглаживание «зерна»
   gtao.blendIntensity = 0.75;
   composer.addPass(gtao);
+  // вечером лампы и подсветка слегка светятся ореолом (порог высокий — светятся только сами лампы, не стены)
+  const bloom = new UnrealBloomPass(new THREE.Vector2(256, 256), 0.25, 0.35, 2.5);
+  bloom.enabled = false;
+  composer.addPass(bloom);
   composer.addPass(new OutputPass());
   // Свет: 'studio' (ровный студийный), 'day' (солнце, в помещении — через окно), 'evening' (тёплые лампы, подсветка).
   let light = 'studio', lastRoom = null;
@@ -72,7 +78,7 @@ export function createView(host, { onPick, onHolo = () => {}, onMove = () => {},
   function applyLight() {
     rig.clear();
     const night = light === 'evening', day = light === 'day', R = roomMode ? lastRoom : null;
-    sun.visible = !night;
+    sun.visible = !night; bloom.enabled = night;
     sun.color.set(day ? '#fff0d8' : '#ffffff');
     sun.intensity = real ? (day ? 3.4 : 1.6) : 1.6;
     if (real) { scene.environmentIntensity = night ? 0.06 : day ? 0.65 : 0.5; hemi.intensity = night ? 0.04 : 0.35; renderer.toneMappingExposure = night ? 1.15 : 0.92; }
