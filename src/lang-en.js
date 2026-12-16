@@ -3281,4 +3281,6 @@ export const EN = {
   "_фото_": "_photo_",
   "Реалистичная картинка помещения: честный расчёт света, отражения, мягкие тени. Без интернета": "Realistic picture of the room: true light calculation, reflections, soft shadows. No internet needed",
   "Чайник, книги, посуда, подушки, растения — только для красоты, в спецификацию не попадают": "Kettle, books, dishes, cushions, plants — just for the look, not in the specification",
+  "Мебель 3D — от эскиза до раскроя и присадки. Всё считается на этом компьютере.": "Furniture 3D — from sketch to cutting list and drilling. Everything is calculated on this computer.",
+  "видов с картинками. Потом поменяете всё что нужно.": "kinds with pictures. Change anything you need later.",
 };

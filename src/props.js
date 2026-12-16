@@ -46,14 +46,17 @@ function smallPlant(x, y, z) {
   ];
 }
 function bigPlant(x, z) {
-  return [
-    { t: 'cyl', p: [x, 0, z], r: 150, r2: 175, h: 380, c: '#e8e4dc', m: 'ceramic' },
-    { t: 'cyl', p: [x, 380, z], r: 14, h: 520, c: '#6b4f33', m: 'wood' },
-    { t: 'sph', p: [x, 1000, z], r: 230, c: '#4a7536', m: 'leaf' },
-    { t: 'sph', p: [x + 140, 1180, z + 40], r: 170, c: '#5a8a42', m: 'leaf' },
-    { t: 'sph', p: [x - 130, 1220, z - 60], r: 160, c: '#3f6a2f', m: 'leaf' },
-    { t: 'sph', p: [x + 20, 1380, z - 20], r: 140, c: '#527f3d', m: 'leaf' },
+  // стройное растение в кашпо: ствол и листва небольшими пучками по спирали (не один большой шар)
+  const out = [
+    { t: 'cyl', p: [x, 0, z], r: 130, r2: 150, h: 340, c: '#e8e4dc', m: 'ceramic' },
+    { t: 'cyl', p: [x, 340, z], r: 12, h: 820, c: '#6b4f33', m: 'wood' },
   ];
+  const G = ['#4a7536', '#5a8a42', '#3f6a2f', '#527f3d'];
+  for (let i = 0; i < 11; i++) {
+    const a = i * 2.4, k = i / 10, rr = 30 + 70 * Math.sin(Math.PI * Math.min(1, 0.25 + k * 0.85)), y = 760 + i * 62;
+    out.push({ t: 'sph', p: [x + Math.cos(a) * rr, y, z + Math.sin(a) * rr], r: 95 - i * 3, c: G[i % 4], m: 'leaf' });
+  }
+  return out;
 }
 const TOP_PROPS = [smallPlant, kettle, bowl, jars, board];
 
@@ -142,7 +145,7 @@ export function roomProps(R, b) {
     if (prims.length) items.push({ id: it.id, prims });
   }
   // большое растение в свободном углу (без мебели и дверей рядом)
-  const { W: RW, D: RD } = R.room, m = 380;
+  const { W: RW, D: RD } = R.room, m = 300;
   const busy = (x, z) => b.items.some((e) => e.box && x + 350 > e.box[0] && x - 350 < e.box[0] + e.box[3] && z + 350 > e.box[2] && z - 350 < e.box[2] + e.box[5])
     || (R.openings || []).some((o) => o.kind !== 'window' && near(o, x, z));
   const near = (o, x, z) => {
@@ -151,7 +154,8 @@ export function roomProps(R, b) {
     return dist < 700 && u > o.u - 300 && u < o.u + o.w + 300 && L > 0;
   };
   if (R.roomType !== 'bath') {
-    for (const [x, z] of [[RW - m, m], [m, m], [RW - m, RD - m], [m, RD - m]]) if (!busy(x, z)) { room.push(...bigPlant(x, z)); break; }
+    // только у задней стены: спереди растение заслоняло бы вид
+    for (const [x, z] of [[RW - m, m], [m, m]]) if (!busy(x, z)) { room.push(...bigPlant(x, z)); break; }
   }
   return { items, room };
 }

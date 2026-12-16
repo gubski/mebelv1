@@ -543,18 +543,33 @@ document.addEventListener('toggle', (e) => {
 }, true);
 
 // ---------- Стартовый экран ----------
+// Значки карточек стартового экрана: простые линии в цвет акцента (свои, без файлов)
+const ST_ICON = {
+  pick: '<rect x="4" y="3" width="16" height="18" rx="1.5"/><path d="M12 3v18M9.5 11v2M14.5 11v2"/>',
+  sketch: '<path d="M4 20h4L19 9l-4-4L4 16z"/><path d="M13.5 6.5l4 4"/><path d="M4 20l16 0" stroke-dasharray="2 2"/>',
+  'ai-piece': '<rect x="3" y="6" width="18" height="13" rx="2"/><circle cx="12" cy="12.5" r="3.5"/><path d="M8 6l1.5-2.5h5L16 6"/>',
+  free: '<rect x="3" y="13" width="8" height="8" rx="1"/><rect x="13" y="13" width="8" height="8" rx="1"/><rect x="8" y="3" width="8" height="8" rx="1"/>',
+  room: '<path d="M3 21V8l9-5 9 5v13"/><path d="M3 21h18M8 21v-6h8v6"/>',
+  'ai-room': '<rect x="3" y="6" width="18" height="13" rx="2"/><path d="M6 16l4-4 3 3 2-2 3 3"/><path d="M8 6l1.5-2.5h5L16 6"/>',
+};
+const stCard = (k, title, text, ai = false) => `<button class="card${ai ? ' ai-card' : ''}" data-st="${k}"><svg class="st-ic" viewBox="0 0 24 24" aria-hidden="true">${ST_ICON[k]}</svg><b>${esc(title)}${ai ? ' <span class="ai-tag">ИИ</span>' : ''}</b><span>${esc(text)}</span></button>`;
 function openStart() {
   const st = $('#start');
   const hasSaved = (() => { try { return !!localStorage.getItem(KEY); } catch (e) { return false; } })();
   st.innerHTML = `<div class="start-box" role="dialog" aria-modal="true" aria-label="Начало работы">
     <div class="st-head"><button class="back" data-st="back" hidden>← Назад</button><h1>Что будем делать?</h1></div>
+    <p class="st-sub">Мебель 3D — от эскиза до раскроя и присадки. Всё считается на этом компьютере.</p>
+    <h2 class="st-grp">Мебель</h2>
     <div class="cards">
-      <button class="card" data-st="sketch"><b>По эскизу или чертежу</b><span>Фото, скан, PDF или снимок экрана. Программа сама найдёт перегородки, двери и ящики.</span></button>
-      <button class="card" data-st="pick"><b>Выбрать изделие</b><span>Шкафы, прихожие, кухня, ванная, столы — ${Object.keys(PRODUCTS).length - 1} видов. Потом поменяете всё что нужно.</span></button>
-      <button class="card" data-st="free"><b>Собрать с нуля</b><span>Из отдельных панелей, как конструктор: для мебели, которой нет в списке.</span></button>
-      <button class="card ai-card" data-st="ai-piece"><b>По фото мебели <span class="ai-tag">ИИ</span></b><span>Фото готовой мебели или эскиз от руки → модель из каталога программы. Онлайн, по вашему ключу Claude.</span></button>
-      <button class="card ai-card" data-st="ai-room"><b>Помещение по фото <span class="ai-tag">ИИ</span></b><span>Фото кухни или комнаты → план со стенами, окнами и модулями. Онлайн, по вашему ключу Claude.</span></button>
-      <button class="card" data-st="room"><b>Спланировать помещение</b><span>Кухня, гостиная, спальня, прихожая, детская, кабинет, гардеробная, ванная и другие: стены, окна, модули и техника.</span></button>
+      ${stCard('pick', 'Выбрать изделие', `Шкафы, прихожие, кухня, ванная, столы — ${Object.keys(PRODUCTS).length - 1} видов с картинками. Потом поменяете всё что нужно.`)}
+      ${stCard('sketch', 'По эскизу или чертежу', 'Фото, скан, PDF или снимок экрана. Программа сама найдёт перегородки, двери и ящики.')}
+      ${stCard('ai-piece', 'По фото мебели', 'Фото готовой мебели или эскиз от руки → модель из каталога программы. Онлайн, по вашему ключу Claude.', true)}
+      ${stCard('free', 'Собрать с нуля', 'Из отдельных панелей, как конструктор: для мебели, которой нет в списке.')}
+    </div>
+    <h2 class="st-grp">Помещение</h2>
+    <div class="cards">
+      ${stCard('room', 'Спланировать помещение', 'Кухня, гостиная, спальня, прихожая, детская, кабинет, гардеробная, ванная и другие: стены, окна, модули и техника.')}
+      ${stCard('ai-room', 'Помещение по фото', 'Фото кухни или комнаты → план со стенами, окнами и модулями. Онлайн, по вашему ключу Claude.', true)}
     </div>
     <div class="st-kinds" hidden>
       <h2>Какое изделие?</h2>
@@ -608,11 +623,11 @@ function openStart() {
       return;
     }
     const a = b.dataset.st;
-    if (a === 'pick') { st.querySelector('.st-kinds').hidden = false; st.querySelector('[data-st="back"]').hidden = false; st.querySelectorAll('.card').forEach((x) => x.classList.toggle('on', x === b)); }
+    if (a === 'pick') { st.querySelector('.start-box').classList.add('picking'); st.querySelector('.st-kinds').hidden = false; st.querySelector('[data-st="back"]').hidden = false; st.querySelectorAll('.card').forEach((x) => x.classList.toggle('on', x === b)); }
     if (a === 'back') {
       const f = st.querySelector('.st-size');
       if (!f.hidden) { f.hidden = true; kind = null; st.querySelectorAll('.cat-card.on').forEach((x) => x.classList.remove('on')); }
-      else { st.querySelector('.st-kinds').hidden = true; b.hidden = true; st.querySelectorAll('.card').forEach((x) => x.classList.remove('on')); }
+      else { st.querySelector('.start-box').classList.remove('picking'); st.querySelector('.st-kinds').hidden = true; b.hidden = true; st.querySelectorAll('.card').forEach((x) => x.classList.remove('on')); }
     }
     if (a === 'sketch') { closeStart(); setSpace('furn'); sketch.open({ onBack: () => { if (simple()) openStart(); } }); }
     if (a === 'continue') { closeStart(); setSpace('furn'); }
