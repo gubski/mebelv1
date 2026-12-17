@@ -1,0 +1,32 @@
+# AI Assistant Terms
+
+Version {{VERSION}}, {{DATE}}
+
+The AI assistant is an optional feature of «Мебель 3D». It is **off** until you turn it on in the settings ("My files → AI assistant") and enter your own key. The assistant builds a piece of furniture from a photo or sketch and a room from a photo of the room: the AI describes what it sees, and the Program assembles the model from its own catalogue by its own rules.
+
+## 1. How it works
+
+1. The assistant uses Anthropic PBC's Claude models through its API. You create a key with Anthropic and pay Anthropic for use yourself, at its prices. We do not charge for this and never receive your key.
+2. The Program sends requests directly from your device to Anthropic. Nothing passes through our servers (we have none).
+3. Before each request the Program shows what data will be sent (for example your photo or sketch scaled down to 1568 pixels on the long side, known sizes, your comment and a description of the Program's catalogue). Nothing is sent without your click.
+4. Without internet the assistant does not work; the rest of the Program works as usual.
+
+## 2. Your responsibilities
+
+1. Follow Anthropic's terms (its commercial API terms and acceptable use policy).
+2. Do not send information about other people (for example photos with people, clients' names and addresses) unless you have the right to. Send photos of someone else's home only with the owners' consent.
+3. Keep the key secret. If it may have leaked, revoke it in the Anthropic console. We recommend setting a monthly spending limit there.
+
+## 3. AI answers
+
+1. AI answers can be inaccurate or wrong. They are hints, not an engineering calculation.
+2. Models made from a photo or sketch are built by the Program's own rules; check sizes and construction yourself before production.
+3. The user is responsible for decisions made on AI hints.
+
+## 4. Data
+
+Anthropic handles the data sent under its privacy policy and API terms. We do not receive or store this data. Results (furniture and room models) are saved in your project on your device.
+
+## 5. How to turn it off
+
+At any time: "My files → AI assistant → Turn the assistant off" and "Delete key". After that the Program sends nothing.

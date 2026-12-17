@@ -1,0 +1,730 @@
+// Правила построения: из описания изделия получаем детали, фурнитуру, предупреждения и сводку.
+// Оси: x — слева направо, y — снизу вверх, z — от задней стенки (0) к фасаду (D).
+// У каждой детали есть постоянный ключ (key): по нему хранится покраска, он не меняется при правках размеров.
+
+import { DECORS, TEXTURES, HANDLES, FRONT_STYLES, GOLA, ACCESSORIES, hwName, hwSysOf, runGap, BOT_RECESS, INNER_SLOT, DOOR_MECH, PRODUCTS, splitFinish, effTex, texName } from './model.js';
+import { baseH, topH } from './layout.js';
+import { bentProfile, flatProfile, slabOutline, halfDisc, rectPts, bbox, arcLen, panelOutline, faceAxes, toCutCoords } from './shape.js';
+
+const RUNNERS = [250, 300, 350, 400, 450, 500, 550, 600];
+const MAT_COLORS = { back: '#c9b89f', box: '#ecebe6', top: '#ecebe7', trim: '#b8955a', clad: '#d9c4b8' };
+
+function handleHw(m, hw) {
+  const h = HANDLES[m.style?.handle] || HANDLES.any;
+  if (h.hw) hw(h.hw, 1);
+}
+
+// Вид фасадов в производстве (m.style.front): МДФ с фрезеровкой — без кромки и на своих листах, стекло в рамке —
+// площадь стекла и уплотнитель, алюминиевая рамка — покупной фасад. Gola — верх фасада ниже на GOLA, профиль по рядам.
+const isFront = (p) => p.name === 'Дверь' || p.name === 'Фасад ящика';
+const heightKey = (p) => (Math.abs(p.L - p.box[4]) < 0.5 ? 'L' : 'Wd');
+function applyFronts(m, c) {
+  const st = FRONT_STYLES[m.style?.front] || FRONT_STYLES.flat, h = HANDLES[m.style?.handle] || HANDLES.any;
+  const fronts = c.parts.filter(isFront);
+  if (h.gola && m.rules.base !== 'none' && fronts.length) {
+    const rows = new Map(); // верх фасада (до укорачивания) → длина профиля
+    for (const p of fronts) {
+      const top = Math.round(p.box[1] + p.box[4]);
+      rows.set(top, (rows.get(top) || 0) + p.box[3] + (m.rules.gap || 0));
+      const k = heightKey(p);
+      p[k] = Math.round((p[k] - GOLA) * 10) / 10;
+      p.box = [p.box[0], p.box[1], p.box[2], p.box[3], p.box[4] - GOLA, p.box[5]];
+      p.gola = true;
+      p.note = [p.note, `под профиль Gola: верх на ${GOLA} мм ниже`].filter(Boolean).join('; ');
+    }
+    const top = Math.max(...rows.keys());
+    let L = 0, mid = 0;
+    for (const [y, len] of rows) { L += len; if (y < top) mid += len; }
+    c.hw('Профиль Gola L (под столешницу), мм', Math.round(rows.get(top)));
+    if (mid) c.hw('Профиль Gola C (между ящиками), мм', Math.round(mid));
+    c.hw('Заглушка профиля Gola', 2 * rows.size);
+  }
+  if (!st.mdf && !st.alu) return;
+  let glassA = 0, seal = 0;
+  for (const p of fronts) {
+    const door = p.name === 'Дверь', glass = !!st.glass && door;
+    p.edges = [0, 0, 0, 0];
+    p.style = m.style.front;
+    if (glass) {
+      const f = st.frame, w = p.box[3] - 2 * f + 16, hh = p.box[4] - 2 * f + 16; // стекло заходит в паз на 8 мм
+      if (w > 0 && hh > 0) { glassA += (w * hh) / 1e6; seal += 2 * (w + hh); }
+    }
+    if (st.alu) {
+      p.buy = true;
+      p.note = [p.note, `покупной фасад: алюминиевый профиль ${st.frame} мм, ${glass ? `стекло ${st.glass}` : `вставка ${p.decorName}`}`].join('; ').replace(/^; /, '');
+    } else {
+      p.sheet = 'МДФ';
+      p.note = [p.note, `МДФ, фрезеровка «${st.mdf}»${glass ? `, под стекло ${st.glass}` : ''}; покраска или плёнка: ${p.decorName}`].filter(Boolean).join('; ');
+    }
+  }
+  if (glassA) c.hw(`Стекло ${st.glass} 4 мм для фасадов, м²`, Math.round(glassA * 100) / 100);
+  if (seal) c.hw('Уплотнитель для стекла, мм', Math.round(seal));
+}
+
+export function hingesFor(h) {
+  if (h <= 900) return 2;
+  if (h <= 1600) return 3;
+  if (h <= 2000) return 4;
+  return 5;
+}
+
+export function decorInfo(v) {
+  if (!v) return null;
+  const { c: d } = splitFinish(v), t = effTex(v), def = DECORS[d]?.lib || DECORS[d]?.tex || null;
+  let base = null;
+  if (DECORS[d]) base = { key: d, name: DECORS[d].name, color: DECORS[d].color };
+  else if (/^#[0-9a-f]{6}$/i.test(d)) base = { key: d, name: `Цвет ${d.toUpperCase()}`, color: d };
+  if (!base) return null;
+  // своя текстура декора — название не меняется; фото декора уже цветное — основа белая
+  if (t && t === def) return { ...base, texture: t, ...(t === DECORS[d]?.lib ? { color: '#ffffff' } : {}) };
+  if (!t && def) return { ...base, key: `${base.key}|none`, name: `${base.name}, гладкий` };
+  // фотоматериал из пакета на белой основе — это и есть цвет: называем по материалу
+  if (/^pk:/.test(t || '') && base.color.toLowerCase() === '#ffffff') return { key: `${base.key}|${t}`, name: texName(t), color: '#ffffff', texture: t };
+  return t ? { key: `${base.key}|${t}`, name: `${base.name}, ${texName(t).toLowerCase()}`, color: base.color, texture: t } : base;
+}
+
+// Общая часть: сбор деталей, покраска, проверка листа, сводка.
+function collector(m) {
+  const parts = [], hardware = {}, warnings = [], extras = [];
+  const hw = (name, n = 1) => { hardware[name] = (hardware[name] || 0) + n; };
+  const part = (o) => {
+    const def = o.mat === 'front' ? m.decor.front : o.mat === 'body' ? m.decor.body : o.mat === 'top' ? m.decor.top || m.decor.body : o.mat === 'trim' ? m.decor.trim || m.decor.front : o.mat === 'clad' ? m.decor.clad || m.decor.front : null;
+    const d = decorInfo(m.paint?.[o.key]) || decorInfo(def);
+    const painted = !!m.paint?.[o.key];
+    parts.push({ id: o.key, ...o, decor: d?.key || null, decorName: d?.name || (o.mat === 'back' ? 'ХДФ' : 'Белый'), color: d?.color || MAT_COLORS[o.mat] || '#eeeeee', texture: d?.texture || null, painted });
+  };
+  return { parts, hardware, warnings, extras, hw, part };
+}
+
+// Деталь длиннее листа: режем по длине на равные части (составная, стык на шкантах).
+// Ключи частей: key~1, key~2… Возвращает null, если резать нельзя (не нашли ось длины или широка и поперёк).
+export function splitPart(p, maxL, maxW) {
+  const ax = [3, 4, 5].find((i) => Math.abs(p.box[i] - p.L) < 1);
+  if (ax == null || p.Wd > maxW) return null;
+  const n = Math.ceil(p.L / maxL), len = p.L / n;
+  return Array.from({ length: n }, (_, i) => {
+    const box = [...p.box];
+    box[ax - 3] = p.box[ax - 3] + len * i;
+    box[ax] = len;
+    const edges = [p.edges[0], p.edges[1], i === 0 ? p.edges[2] : 0, i === n - 1 ? p.edges[3] : 0];
+    return { ...p, id: `${p.key}~${i + 1}`, key: `${p.key}~${i + 1}`, name: `${p.name} (часть ${i + 1}/${n})`, L: Math.round(len * 10) / 10, box, edges, splitOf: p.key,
+      note: [p.note, `составная деталь: стык ${i === 0 ? 'справа' : i === n - 1 ? 'слева' : 'с двух сторон'} на шкантах 8×30 через 150 мм`].filter(Boolean).join('; ') };
+  });
+}
+
+// Форма детали из m.shape[key] (как покраска — по ключу детали): срезанные/скруглённые углы, косой торец,
+// наклон (только в «С нуля»). p.face = {ax (ось толщины), pts в плоскости детали}; контур — в раскрой и DXF.
+export const thickAx = (p) => (p.thAx != null ? p.thAx : [3, 4, 5].reduce((a, i) => (p.box[i] < p.box[a] ? i : a), 5) - 3);
+export const TILT_AX = { x: 'вокруг оси X (вперёд-назад)', y: 'вокруг оси Y (поворот)', z: 'вокруг оси Z (вбок)' };
+function applyShape(m, p, c) {
+  const sh = m.shape?.[p.key];
+  if (!sh || p.prism) return;
+  const notes = [];
+  if (sh.c?.some((k) => k && k.a > 0)) {
+    const ax = thickAx(p), [ua, va] = faceAxes(ax), U = p.box[3 + ua], V = p.box[3 + va];
+    const { pts, fixed, corners } = panelOutline(U, V, sh.c);
+    p.face = { ax, pts };
+    p.outline = toCutCoords(pts, U, V);
+    p.outlineHoles = [];
+    p.shapeSig = JSON.stringify(corners.map((k) => k && [k.t, Math.round(k.a), Math.round(k.b)]));
+    const cut = corners.filter((k) => k?.t === 'cut').length, rr = corners.filter((k) => k?.t === 'round').map((k) => Math.round(k.a));
+    if (cut) notes.push(`срез углов: ${cut}`);
+    if (rr.length) notes.push(`скругление R${[...new Set(rr)].join('/R')}`);
+    notes.push('контур — по DXF');
+    if (fixed) c.warnings.push(`«${p.name}»: срезы углов больше детали — уменьшены, чтобы поместились.`);
+  }
+  const deg = +sh.tilt?.deg || 0;
+  if (deg && m.type === 'free') { p.tilt = { ax: sh.tilt.ax || 'x', deg: Math.max(-80, Math.min(80, deg)) }; notes.push(`ставится под углом ${Math.abs(p.tilt.deg)}°`); }
+  if (notes.length) p.note = [p.note, `Фигурная: ${notes.join(', ')}`].filter(Boolean).join('; ');
+}
+
+// Дно ящика. Шариковые направляющие (Стандарт): ХДФ снизу на боках. Скрытые направляющие (Blum MOVENTO,
+// Hettich Actro 5D): ЛДСП между боками, передней и задней стенкой, на BOT_RECESS мм выше низа боков —
+// под дном остаётся место для направляющей; ещё пара захватов (замков) спереди под дном.
+function drawerBottom(m, part, hw, { kd, bx, by, bz, bw, L, zF, si }) {
+  const r = m.rules, tb = r.tBox;
+  if (!hwSysOf(m).under) {
+    part({ key: `${kd}-bot`, name: 'Дно ящика', group: 'Ящики', mat: 'back', L: bw, Wd: L, T: r.tBack, edges: [0, 0, 0, 0], box: [bx, by - r.tBack, bz, bw, r.tBack, L], sec: si });
+    return;
+  }
+  const w = bw - 2 * tb, d = zF - (bz + tb);
+  part({ key: `${kd}-bot`, name: 'Дно ящика', group: 'Ящики', mat: 'box', L: w, Wd: d, T: tb, edges: [0, 0, 0, 0], box: [bx + tb, by + BOT_RECESS, bz + tb, w, tb, d], sec: si,
+    note: `под скрытые направляющие: дно утоплено на ${BOT_RECESS} мм от низа боков; в задней стенке ящика — отверстия под крючки направляющих по шаблону производителя` });
+  hw('Конфирмат', 4);
+  hw('Захваты скрытых направляющих (пара)', 1);
+}
+
+function finish(m, c) {
+  const r = m.rules, trim = r.trim ?? 10;
+  if (m.shape) for (const p of c.parts) applyShape(m, p, c);
+  if (m.style && m.type === 'cabinet') applyFronts(m, c);
+  const maxL = r.sheetL - 2 * trim, maxW = r.sheetW - 2 * trim;
+  const out = [];
+  for (const p of c.parts) {
+    const fits = p.mat === 'back' || p.mat === 'top' || !!p.prism || (p.L <= maxL && p.Wd <= maxW) || (p.L <= maxW && p.Wd <= maxL);
+    const pieces = !fits && r.splitBig && !p.face ? splitPart(p, maxL, maxW) : null;
+    if (pieces) {
+      out.push(...pieces);
+      c.hw('Шкант 8×30', (pieces.length - 1) * Math.max(2, Math.ceil(p.Wd / 150)));
+    } else {
+      out.push(p);
+      if (!fits) c.warnings.push(`«${p.name}» ${Math.round(p.L)}×${Math.round(p.Wd)} не помещается на лист ${r.sheetL}×${r.sheetW}.`);
+    }
+  }
+  c.parts.splice(0, c.parts.length, ...out);
+  // эксцентриковая стяжка + шкант вместо конфирмата (разборная мебель, без видимых шляпок)
+  if (r.joint === 'cam' && c.hardware['Конфирмат']) {
+    const n = c.hardware['Конфирмат'];
+    delete c.hardware['Конфирмат'];
+    c.hw('Эксцентриковая стяжка (минификс)', n);
+    c.hw('Шкант 8×30', n);
+  }
+  // названия фурнитуры по выбранной системе (Blum, Hettich); Стандарт — без изменений
+  if (hwSysOf(m).hinge) for (const k of Object.keys(c.hardware)) {
+    const nk = hwName(m, k);
+    if (nk !== k) { c.hardware[nk] = (c.hardware[nk] || 0) + c.hardware[k]; delete c.hardware[k]; }
+  }
+  return { parts: c.parts, hardware: c.hardware, warnings: [...new Set(c.warnings)], extras: c.extras, summary: summarize(m, c.parts) };
+}
+
+export function build(m) {
+  return m.type === 'table' ? buildTable(m) : m.type === 'free' ? buildFree(m) : buildCabinet(m);
+}
+
+export const TIP_HW = 'Уголок крепления к стене (от опрокидывания)';
+// Сколько уголков против опрокидывания: от 1500 мм высоты или если ящики и изделие вдвое выше глубины.
+export function tipBrackets(m) {
+  if (m.type !== 'cabinet' || m.island || m.rules.base === 'none' || m.H < 1000) return 0;
+  const drawers = m.sections.some((s) => s.comps.some((c) => c.fill === 'drawers' && c.drawers > 0));
+  if (m.H < 1500 && !(drawers && m.H >= 2 * m.D)) return 0;
+  return m.W > 1200 ? 3 : 2;
+}
+
+// ---------- Корпусная мебель: шкафы, комоды, тумбы, стеллажи, пеналы ----------
+function buildCabinet(m) {
+  if (m.island) return buildIsland(m);
+  const r = m.rules, t = r.t;
+  const c = collector(m);
+  const { part, hw, warnings, extras } = c;
+  const { W, D } = m;
+  const P = baseH(m);
+  const Hc = m.H - topH(m); // верх корпуса
+  const n = m.sections.length;
+  const ev = r.edgeVisible, eh = r.edgeHidden;
+  const doorGroups = [];
+  // задняя стенка «в паз»: ХДФ в пазу 10 мм от заднего края боков, крыши и дна;
+  // перегородки и полки стоят перед ней (BZ — где начинается внутренняя глубина)
+  const groove = !!r.back && r.backMode === 'groove';
+  const BZ = groove ? 10 + r.tBack : 0;
+
+  part({ key: 'side-l', name: 'Бок левый', group: 'Корпус', mat: 'body', L: Hc, Wd: D, T: t, edges: [ev, 0, 0, 0], box: [0, 0, 0, t, Hc, D] });
+  part({ key: 'side-r', name: 'Бок правый', group: 'Корпус', mat: 'body', L: Hc, Wd: D, T: t, edges: [ev, 0, 0, 0], box: [W - t, 0, 0, t, Hc, D] });
+  part({ key: 'top', name: 'Крыша', group: 'Корпус', mat: 'body', L: W - 2 * t, Wd: D, T: t, edges: [ev, 0, 0, 0], box: [t, Hc - t, 0, W - 2 * t, t, D] });
+  part({ key: 'bottom', name: 'Дно', group: 'Корпус', mat: 'body', L: W - 2 * t, Wd: D, T: t, edges: [ev, 0, 0, 0], box: [t, P, 0, W - 2 * t, t, D] });
+  hw('Конфирмат', 8);
+
+  if (r.base === 'plinth' && P > 0) {
+    part({ key: 'plinth', name: 'Цоколь', group: 'Корпус', mat: 'body', L: W - 2 * t, Wd: P, T: t, edges: [ev, 0, 0, 0], box: [t, 0, D - t - r.plinthSetback, W - 2 * t, P, t] });
+    hw('Конфирмат', 4);
+  }
+  if (r.base === 'legs' && P > 0) {
+    const xs = [50, W - 50];
+    for (let i = 1; i < n; i++) xs.splice(xs.length - 1, 0, m.sections.slice(0, i).reduce((a, s) => a + s.w + t, t) - t / 2);
+    for (const x of xs) for (const z of [50, D - 50]) extras.push({ type: 'leg', x, z, h: P });
+    hw('Опора регулируемая', xs.length * 2);
+    // у изделия на опорах боковины стоят на дне, а не на полу
+    c.parts[0].box[1] = P; c.parts[0].box[4] = Hc - P; c.parts[0].L = Hc - P;
+    c.parts[1].box[1] = P; c.parts[1].box[4] = Hc - P; c.parts[1].L = Hc - P;
+  }
+  if (r.base === 'none') hw('Навес мебельный (пара)', 1);
+  // высокий или узкий шкаф на полу крепят к стене — иначе выдвинутые ящики или ребёнок его опрокинут
+  const nTip = tipBrackets(m);
+  if (nTip) hw(TIP_HW, nTip);
+  if (r.top === 'countertop') {
+    const tw = W + 2 * r.topOverSide, td = D + r.topOverFront;
+    part({ key: 'countertop', name: 'Столешница', group: 'Корпус', mat: 'body', L: tw, Wd: td, T: r.topT, edges: [ev, 0, ev, ev], box: [-r.topOverSide, Hc, 0, tw, r.topT, td] });
+  }
+
+  let x = t;
+  const yIn0 = P + t;
+  m.sections.forEach((s, si) => {
+    const x0 = x, x1 = x + s.w, k = `s${si}`;
+    if (si > 0) {
+      part({ key: `${k}-partition`, name: 'Перегородка', group: 'Корпус', mat: 'body', L: Hc - P - 2 * t, Wd: D - BZ, T: t, edges: [ev, 0, 0, 0], box: [x0 - t, yIn0, BZ, t, Hc - P - 2 * t, D - BZ] });
+      hw('Конфирмат', 4);
+    }
+    if (s.w > 900 && t <= 18) warnings.push(`Секция ${si + 1}: полка ${Math.round(s.w)} мм длиннее 900 мм может прогибаться.`);
+    if (s.w < 150) warnings.push(`Секция ${si + 1}: ширина ${Math.round(s.w)} мм слишком мала.`);
+
+    let y = yIn0;
+    const ranges = s.comps.map((cm, ci) => {
+      const y0 = y, y1 = y + cm.h;
+      y = y1;
+      if (ci < s.comps.length - 1) {
+        part({ key: `${k}-shelf${ci}`, name: 'Полка', group: 'Корпус', mat: 'body', L: s.w, Wd: D - r.shelfSetback - BZ, T: t, edges: [ev, 0, 0, 0], box: [x0, y1, BZ, s.w, t, D - r.shelfSetback - BZ], sec: si });
+        hw('Конфирмат', 4);
+        y += t;
+      }
+      if (cm.h < 100) warnings.push(`Секция ${si + 1}: отсек ${ci + 1} ниже 100 мм.`);
+      if (cm.fill === 'rail') {
+        hw('Штанга Ø25, мм', Math.round(s.w - 4));
+        hw('Штангодержатель', 2);
+        extras.push({ type: 'rail', x0: x0 + 2, x1: x1 - 2, y: y1 - Math.max(30, Math.min(cm.h - 30, cm.railY ?? 60)), z: D / 2, sec: si, comp: ci });
+      }
+      if (cm.fill !== 'drawers') interior(m, c, { s, si, ci, cm, k, x0, x1, y0, y1 });
+      return { cm, ci, y0, y1 };
+    });
+
+    if (r.back && !groove) {
+      const bx0 = si === 0 ? 0 : x0 - t / 2, bx1 = si === n - 1 ? W : x1 + t / 2;
+      part({ key: `${k}-back`, name: 'Задняя стенка', group: 'Задняя стенка', mat: 'back', L: Hc - P, Wd: bx1 - bx0 - 2, T: r.tBack, edges: [0, 0, 0, 0], box: [bx0 + 1, P, -r.tBack, bx1 - bx0 - 2, Hc - P, r.tBack] });
+      hw('Гвоздь для ХДФ', Math.ceil(((Hc - P) * 2 + (bx1 - bx0) * 2) / 150));
+    }
+
+    // Фасады: соседние отсеки с дверью объединяются в одну дверь (или несколько створок)
+    const fx0 = si === 0 ? 0 : x0 - t / 2, fx1 = si === n - 1 ? W : x1 + t / 2;
+    const cover = (i0, i1) => [
+      i0 === 0 ? ranges[i0].y0 - t : ranges[i0].y0 - t / 2,
+      i1 === s.comps.length - 1 ? ranges[i1].y1 + t : ranges[i1].y1 + t / 2,
+    ];
+    for (let i = 0; i < ranges.length; i++) {
+      const cm = ranges[i].cm;
+      if (cm.front === 'door') {
+        let j = i;
+        while (j + 1 < ranges.length && ranges[j + 1].cm.front === 'door' && !ranges[j + 1].cm.split) j++;
+        if (r.doors === 'slide') { i = j; continue; } // у купе свои двери на всю ширину
+        // двери создаются после всех секций: дверь может перекрыть и соседнюю секцию (joinNext)
+        const [yA, yB] = cover(i, j);
+        doorGroups.push({ si, k, i, j, yA, yB, fx0, fx1, secs: [si], mirror: ranges.slice(i, j + 1).some((x) => x.cm.acc?.includes('mirror')) });
+        i = j;
+      } else if (cm.front === 'drawer' && cm.fill === 'drawers' && cm.drawers > 0) {
+        const [yA, yB] = cover(i, i);
+        const nd = cm.drawers;
+        const hF = (yB - yA - r.gap * nd) / nd;
+        const wF = fx1 - fx0 - r.gap;
+        const L = [...RUNNERS].reverse().find((v) => v <= D - 10 - BZ) || RUNNERS[0];
+        const rg = runGap(m), bw = s.w - 2 * rg;
+        const hb = Math.max(60, Math.round(hF - 50));
+        if (wF > 1000) warnings.push(`Секция ${si + 1}: фасад ящика ${Math.round(wF)} мм шире 1000 мм.`);
+        if (hF < 100) warnings.push(`Секция ${si + 1}: фасад ящика ниже 100 мм.`);
+        for (let q = 0; q < nd; q++) {
+          const kd = `${k}-c${i}-d${q}`;
+          const fy = yA + r.gap / 2 + q * (hF + r.gap);
+          part({ key: `${kd}-front`, name: 'Фасад ящика', group: 'Фасады', mat: 'front', L: wF, Wd: hF, T: r.tFront, edges: [ev, ev, ev, ev], box: [fx0 + r.gap / 2, fy, D, wF, hF, r.tFront], sec: si, handleDir: m.doorCfg?.[`${kd}-front`]?.handle || 'auto' });
+          const by = Math.max(ranges[i].y0 + 5, fy + 15);
+          const bx = x0 + rg, bz = D - L;
+          part({ key: `${kd}-side-l`, name: 'Бок ящика', group: 'Ящики', mat: 'box', L, Wd: hb, T: r.tBox, edges: [eh, 0, 0, 0], box: [bx, by, bz, r.tBox, hb, L], sec: si });
+          part({ key: `${kd}-side-r`, name: 'Бок ящика', group: 'Ящики', mat: 'box', L, Wd: hb, T: r.tBox, edges: [eh, 0, 0, 0], box: [bx + bw - r.tBox, by, bz, r.tBox, hb, L], sec: si });
+          part({ key: `${kd}-fr`, name: 'Лоб ящика', group: 'Ящики', mat: 'box', L: bw - 2 * r.tBox, Wd: hb, T: r.tBox, edges: [eh, 0, 0, 0], box: [bx + r.tBox, by, D - r.tBox, bw - 2 * r.tBox, hb, r.tBox], sec: si });
+          part({ key: `${kd}-bk`, name: 'Задняя стенка ящика', group: 'Ящики', mat: 'box', L: bw - 2 * r.tBox, Wd: hb, T: r.tBox, edges: [eh, 0, 0, 0], box: [bx + r.tBox, by, bz, bw - 2 * r.tBox, hb, r.tBox], sec: si });
+          drawerBottom(m, part, hw, { kd, bx, by, bz, bw, L, zF: D - r.tBox, si });
+          hw(`Направляющие ${L} мм (пара)`, 1);
+          handleHw(m, hw);
+          hw('Конфирмат', 4);
+        }
+      }
+    }
+    x = x1 + t;
+  });
+  if (groove) {
+    // одна стенка на весь корпус, заходит в паз на 8 мм с каждой стороны
+    const gd = 8, bw = W - 2 * t + 2 * gd, bh = Hc - P - 2 * t + 2 * gd;
+    part({ key: 'back', name: 'Задняя стенка', group: 'Задняя стенка', mat: 'back', L: bh, Wd: bw, T: r.tBack, edges: [0, 0, 0, 0], box: [t - gd, P + t - gd, 10, bw, bh, r.tBack], note: `в паз ${gd} мм; паз ${r.tBack + 0.5}×${gd} мм в боках, крыше и дне, в 10 мм от заднего края` });
+    if (Math.min(bw, bh) > r.sheetW || Math.max(bw, bh) > r.sheetL) warnings.push(`Задняя стенка «в паз» ${Math.round(bh)} × ${Math.round(bw)} мм больше листа — сделайте накладную.`);
+  }
+  hingedDoors(m, c, doorGroups);
+  if (r.doors === 'slide') slidingDoors(m, c, P, Hc);
+  if (Object.keys(c.hardware).some((h) => h.startsWith('Светодиодная'))) hw('Блок питания LED', 1);
+  return finish(m, c);
+}
+
+// ---------- Остров с круглым торцом ----------
+// Прямой корпус (секции с ящиками и дверями, рабочая сторона — фасад z = D) строится как обычный шкаф,
+// по бокам — круглые торцы радиусом D/2: полукруглые дно, крыша и полки (фрезеровка на ЧПУ по DXF)
+// и две гнутые двери (гнутый МДФ). Сторона для сидения (z < 0) закрыта рифлёной облицовкой,
+// цоколь — латунь по контуру, столешница из камня с круглым торцом, свесом для сидения и вырезом под варочную панель.
+function buildIsland(m) {
+  const I = m.island, r = m.rules, t = r.t, ev = r.edgeVisible;
+  const R = m.D / 2, D = m.D;
+  const L = I.ends === 'l' || I.ends === 'both', Rt = I.ends === 'r' || I.ends === 'both';
+  const xL = L ? R : 0, Wc = m.W - (L ? R : 0) - (Rt ? R : 0);
+  const topT = r.top === 'countertop' ? r.topT : 0;
+  // корпус — обычный шкаф без столешницы; потом сдвигаем на место (слева может быть круглый торец)
+  const mm = { ...m, island: null, W: Wc, H: m.H - topT, rules: { ...r, top: 'none' } };
+  const cab = buildCabinet(mm);
+  const shift = (b) => { b[0] += xL; };
+  const parts = cab.parts.filter((p) => p.key !== 'plinth');
+  // цоколь утоплен по всему контуру: боковины корпуса стоят на цоколе, а не на полу
+  const P0 = baseH(m);
+  for (const p of parts) if ((p.key === 'side-l' || p.key === 'side-r') && P0 > 0) { p.box[1] = P0; p.box[4] -= P0; p.L -= P0; }
+  parts.forEach((p) => { shift(p.box); if (p.pivotX != null) p.pivotX += xL; if (p.jointX != null) p.jointX += xL; });
+  for (const e of cab.extras) { if (e.box) shift(e.box); if (e.x != null) e.x += xL; if (e.x0 != null) { e.x0 += xL; e.x1 += xL; } }
+  const c = collector(m);
+  c.parts.push(...parts); Object.assign(c.hardware, cab.hardware); c.warnings.push(...cab.warnings); c.extras.push(...cab.extras);
+  const { part, hw, warnings, extras } = c;
+  const P = baseH(m), Hc = m.H - topT, tc = r.tFront;
+  const flute = I.clad === 'flute' ? { rib: Math.max(8, I.rib || 30), gap: Math.max(0, I.ribGap || 0), dep: Math.max(1, Math.min(tc, I.ribDepth || 8)) } : null;
+  const fd = flute ? flute.dep : 0, zb = -(r.back ? r.tBack : 0); // где кончается корпус сзади
+  const prism = (pts, y0, h, extra = {}) => { const [x0, z0, x1, z1] = bbox(pts); return { prism: { pts, y0, h, ...extra }, box: [x0, y0, z0, x1 - x0, h, z1 - z0] }; };
+  // контур детали «в плоскости листа» для ЧПУ (DXF): u — вдоль длины L, v — вдоль ширины Wd
+  const flat = (pr, alongZ) => { const [x0, , z0] = pr.box, f = ([x, z]) => (alongZ ? [z - z0, x - x0] : [x - x0, z - z0]); return { outline: pr.prism.pts.map(f), outlineHoles: (pr.prism.holes || []).map((h) => h.map(f)) }; };
+  const fluteNote = flute ? `рифление: рейки ${Math.round(flute.rib)} мм${flute.gap ? ` через ${flute.gap} мм` : ' вплотную'}, глубина ${flute.dep} мм (фрезеровка МДФ)` : '';
+
+  // облицовка стороны для сидения
+  if (Wc > 0) {
+    const pr = prism(flatProfile(xL, xL + Wc, zb - tc, tc, -1, flute), P, Hc - P);
+    part({ key: 'clad-back', name: 'Облицовка', group: 'Облицовка', mat: 'clad', L: Hc - P, Wd: Wc, T: tc, edges: [0, 0, 0, 0], ...pr, note: ['сторона для сидения', fluteNote].filter(Boolean).join('; ') });
+    hw('Конфирмат', 6);
+  }
+  // прямой торец тоже облицован (иначе видна боковина с петлями)
+  const sideClad = (key, xFace, dx) => {
+    const pts = flatProfile(zb - tc - fd, D, xFace, tc, dx, flute).map(([a, b]) => [b, a]);
+    const pr = prism(pts.reverse(), P, Hc - P);
+    part({ key, name: 'Облицовка торца', group: 'Облицовка', mat: 'clad', L: Hc - P, Wd: D - zb + tc + fd, T: tc, edges: [0, 0, 0, 0], ...pr, note: fluteNote });
+  };
+  if (!L) sideClad('clad-l', -tc, -1);
+  if (!Rt) sideClad('clad-r', m.W + tc, 1);
+  // круглые торцы
+  const ends = [...(Rt ? [{ k: 'er', cx: xL + Wc, dir: 1 }] : []), ...(L ? [{ k: 'el', cx: xL, dir: -1 }] : [])];
+  for (const e of ends) {
+    const zc = D / 2, ri = R - tc;
+    const a0 = e.dir > 0 ? -Math.PI / 2 : Math.PI / 2; // от задней кромки (z = 0) к фасаду (z = D)
+    const layer = (key, name, y) => {
+      const pts = halfDisc(e.cx, zc, ri - 1, e.dir), pr = prism(pts, y, t);
+      part({ key: `${e.k}-${key}`, name, group: 'Круглый торец', mat: 'body', L: pr.box[5], Wd: pr.box[3], T: t, edges: [0, 0, 0, 0], ...pr, ...flat(pr, true), cnc: true, note: `полукруг R ${Math.round(ri - 1)} мм: фрезеровка на ЧПУ по контуру (DXF)` });
+    };
+    layer('bot', 'Дно торца', P);
+    layer('top', 'Крыша торца', Hc - t);
+    const ns = Math.max(0, Math.min(4, I.endShelves ?? 1));
+    for (let i = 1; i <= ns; i++) layer(`shelf${i}`, 'Полка торца', P + ((Hc - P - t) * i) / (ns + 1));
+    hw('Конфирмат', 4 * (2 + ns));
+    // гнутые двери (две четверти) или глухая облицовка
+    const h = Hc - P - r.gap, y = P + r.gap / 2;
+    const leaves = I.endDoors === 0 ? [{ a: a0, b: a0 + e.dir * Math.PI, i: 0 }] : [{ a: a0, b: a0 + (e.dir * Math.PI) / 2, i: 0 }, { a: a0 + (e.dir * Math.PI) / 2, b: a0 + e.dir * Math.PI, i: 1 }];
+    for (const lf of leaves) {
+      const g = (r.gap / 2) / R; // зазор между дверями по дуге
+      const aa = lf.i === 1 ? lf.a + e.dir * g : lf.a, bb = lf.i === 0 && leaves.length > 1 ? lf.b - e.dir * g : lf.b;
+      const pts = bentProfile(e.cx, zc, ri, R, aa, bb, flute), pr = prism(pts, y, h), arc = arcLen(R, aa, bb);
+      const door = I.endDoors !== 0;
+      // петли у корпуса: задняя дверь — у задней кромки, передняя — у фасада
+      const px = e.cx, pz = zc + R * Math.sin(lf.i === 0 ? lf.a : lf.b);
+      part({ key: `${e.k}-${door ? `door${lf.i}` : 'clad'}`, name: door ? 'Дверь гнутая' : 'Облицовка гнутая', group: door ? 'Фасады' : 'Облицовка', mat: 'clad', L: h, Wd: arc, T: tc, edges: [0, 0, 0, 0], ...pr,
+        bent: { r: R, arc, h }, ...(door ? { hinge: lf.i === 0 ? 'r' : 'l', pivot: [px, pz], noHandle: true } : {}),
+        note: [`гнутый МДФ: радиус ${Math.round(R)} мм (наружный), развёртка ${Math.round(arc)} × ${Math.round(h)} мм`, fluteNote].filter(Boolean).join('; ') });
+      if (door) { hw('Петля для гнутого фасада', hingesFor(h)); hw('Толкатель push-to-open', 1); }
+    }
+  }
+  // цоколь по контуру: прямые участки и гнутые (латунь на гнутом основании)
+  if (P > 0) {
+    const sb = Math.max(20, r.plinthSetback || 60), tp = 16;
+    const plinth = (key, name, pts, note) => { const pr = prism(pts, 0, P); part({ key, name, group: 'Цоколь', mat: 'trim', L: pr.box[3] > pr.box[5] ? pr.box[3] : pr.box[5], Wd: P, T: tp, edges: [0, 0, 0, 0], ...pr, note }); };
+    const x0 = L ? xL : sb, x1 = Rt ? xL + Wc : m.W - sb;
+    plinth('plinth', 'Цоколь', rectPts(x0, D - sb - tp, x1, D - sb), 'отделка: латунь');
+    plinth('plinth-back', 'Цоколь задний', rectPts(x0, sb, x1, sb + tp), 'отделка: латунь');
+    if (!L) plinth('plinth-l', 'Цоколь боковой', rectPts(sb, sb, sb + tp, D - sb), 'отделка: латунь');
+    if (!Rt) plinth('plinth-r', 'Цоколь боковой', rectPts(m.W - sb - tp, sb, m.W - sb, D - sb), 'отделка: латунь');
+    for (const e of ends) {
+      const a0 = e.dir > 0 ? -Math.PI / 2 : Math.PI / 2, ro = R - sb;
+      const pts = bentProfile(e.cx, D / 2, ro - tp, ro, a0, a0 + e.dir * Math.PI);
+      plinth(`${e.k}-plinth`, 'Цоколь гнутый', pts, `гнутый: радиус ${Math.round(ro)} мм, развёртка ${Math.round(arcLen(ro, 0, Math.PI))} мм; отделка: латунь`);
+    }
+    hw('Опора регулируемая', 4 + 2 * ends.length);
+  }
+  // столешница: камень, круглые торцы, свес для сидения, вырез под варочную панель
+  if (topT) {
+    const z0 = zb - tc - fd - Math.max(0, I.seat ?? 300), z1 = D + r.topOverFront;
+    const x0 = L ? 0 : -r.topOverSide - tc - fd, x1 = Rt ? m.W : m.W + r.topOverSide + tc + fd;
+    // круглый торец столешницы — по её глубине, центр совпадает с центром торца корпуса
+    const Rt2 = (z1 - z0) / 2, ext = Rt2 - R;
+    const sx0 = L ? x0 - ext : x0, sx1 = Rt ? x1 + ext : x1;
+    const round = L && Rt ? 'both' : L ? 'l' : Rt ? 'r' : 'none';
+    const pts = slabOutline(sx0, sx1, z0, z1, round);
+    const holes = [];
+    if (I.hob) {
+      const hw0 = 560, hd0 = 490, cx = xL + Wc / 2, cz = D / 2 + 20;
+      holes.push(rectPts(cx - hw0 / 2, cz - hd0 / 2, cx + hw0 / 2, cz + hd0 / 2).reverse());
+      extras.push({ type: 'hob', box: [cx - 295, Hc + topT, cz - 260, 590, 5, 520] });
+      if (Wc < 700) warnings.push('Остров: прямая часть уже 700 мм — варочная панель не помещается.');
+    }
+    const pr = prism(pts, Hc, topT, { holes, bevel: 3 });
+    part({ key: 'countertop', name: 'Столешница', group: 'Столешница', mat: 'top', L: pr.box[3], Wd: pr.box[5], T: topT, edges: [0, 0, 0, 0], ...pr, ...flat(pr, false), cnc: true,
+      note: ['камень/кварц: по шаблону (DXF)', round !== 'none' ? `круглый торец R ${Math.round(Rt2)} мм` : '', I.hob ? 'вырез под варочную панель 560 × 490 мм' : '', I.seat ? `свес для сидения ${Math.round(I.seat)} мм` : ''].filter(Boolean).join('; ') });
+    if ((I.seat ?? 300) > 350) warnings.push(`Свес столешницы ${Math.round(I.seat)} мм — нужны кронштейны-опоры под камень.`);
+    // барные стулья (только для вида — эксперимент)
+    const ns = Math.max(0, Math.min(6, I.stools ?? 0));
+    for (let i = 0; i < ns; i++) extras.push({ type: 'stool', x: xL + (Wc * (i + 0.5)) / ns, z: z0 + 60, h: Math.max(450, m.H - 260), deco: true });
+  }
+  if (R < 200) warnings.push(`Остров: глубина ${Math.round(D)} мм — круглый торец слишком мал для дверей и полок.`);
+  return finish(m, c);
+}
+
+// Распашные двери. Группа двери, у секции которой стоит joinNext, сливается с группой соседней
+// секции справа, если они совпадают по высоте: получается одна дверь на две (и больше) секции.
+function hingedDoors(m, c, groups) {
+  const r = m.rules, D = m.D, ev = r.edgeVisible, { part, hw, warnings } = c;
+  const used = new Set();
+  for (const g of groups) {
+    if (used.has(g)) continue;
+    let cur = g;
+    while (m.sections[cur.si].joinNext) {
+      const nx = groups.find((h) => h.si === cur.si + 1 && !used.has(h) && Math.abs(h.yA - g.yA) < 2 && Math.abs(h.yB - g.yB) < 2);
+      if (!nx) break;
+      used.add(nx); g.fx1 = nx.fx1; g.secs.push(nx.si); g.mirror ||= nx.mirror; cur = nx;
+    }
+    const { si, k, i, j, yA, yB, fx0, fx1 } = g;
+    const leaves = Math.max(1, m.sections[si].leaves | 0);
+    const wLeaf = (fx1 - fx0 - r.gap * leaves) / leaves;
+    const hDoor = yB - yA - r.gap;
+    for (let q = 0; q < leaves; q++) {
+      const lx = fx0 + r.gap / 2 + q * (wLeaf + r.gap);
+      // петли: у одной створки — слева, у пары — снаружи, у третьей — справа; у каждой двери можно поменять
+      const key = `${k}-door${i}-${q}`, cfg = m.doorCfg?.[key] || {};
+      const hinge = cfg.hinge || (leaves === 1 ? 'l' : q === 0 ? 'l' : q === leaves - 1 ? 'r' : 'l');
+      const mech = DOOR_MECH[cfg.mech] ? cfg.mech : 'hinge';
+      const side = mech === 'hinge' || mech === 'fold';
+      const hinges = side ? hingesFor(hDoor) : Math.max(2, hingesFor(wLeaf));
+      const common = { group: 'Фасады', mat: 'front', L: hDoor, T: r.tFront, edges: [ev, ev, ev, ev], sec: si, secs: g.secs, comps: [i, j], hinge, mech, handleDir: cfg.handle || 'auto', hinges };
+      const y = yA + r.gap / 2;
+      if (mech === 'fold') {
+        // гармошка: две половины на петлях между собой; первая — у петель на корпусе, вторая — с ручкой
+        const wp = (wLeaf - r.gap) / 2;
+        const x1 = hinge === 'l' ? lx : lx + wLeaf - wp, x2 = hinge === 'l' ? lx + wp + r.gap : lx;
+        const pivotX = hinge === 'l' ? lx : lx + wLeaf, jointX = hinge === 'l' ? lx + wp + r.gap / 2 : lx + wLeaf - wp - r.gap / 2;
+        part({ key, name: 'Дверь', ...common, Wd: wp, box: [x1, y, D, wp, hDoor, r.tFront], fold: 1, pivotX, ...(g.mirror ? { mirror: true } : {}) });
+        part({ key: `${key}b`, name: 'Дверь', ...common, Wd: wp, box: [x2, y, D, wp, hDoor, r.tFront], fold: 2, foldOf: key, pivotX, jointX });
+        hw('Петля для складной двери', hinges);
+        hw('Направляющая складной двери', 1);
+      } else {
+        part({ key, name: 'Дверь', ...common, Wd: wLeaf, box: [lx, y, D, wLeaf, hDoor, r.tFront], ...(g.mirror ? { mirror: true } : {}) });
+      }
+      if (g.mirror) hw(ACCESSORIES.mirror.hw, 1);
+      hw('Петля накладная', hinges);
+      if (mech === 'lift') hw('Подъёмный механизм (пара)', 1);
+      if (mech === 'flap') hw('Механизм откидной двери (пара)', 1);
+      handleHw(m, hw);
+      if (wLeaf > 600 && g.secs.length === 1 && mech === 'hinge') warnings.push(`Секция ${si + 1}: створка шириной ${Math.round(wLeaf)} мм шире 600 мм.`);
+    }
+    if (hDoor > 2400) warnings.push(`Секция ${si + 1}: дверь высотой ${Math.round(hDoor)} мм выше 2400 мм.`);
+  }
+}
+
+// Купе: полотна на всю высоту корпуса на двух направляющих перед корпусом, с нахлёстом.
+// Чётные двери на дальней направляющей, нечётные — на ближней.
+export const slideCount = (m) => (m.rules.slideN > 0 ? m.rules.slideN : Math.max(2, Math.ceil(m.W / 900)));
+function slidingDoors(m, c, P, Hc) {
+  const r = m.rules, { part, hw } = c, n = slideCount(m), ov = r.slideOverlap;
+  const w = (m.W + ov * (n - 1)) / n, h = Hc - P - 20;
+  for (let q = 0; q < n; q++) {
+    // полотно в алюминиевом профиле: ЛДСП меньше двери на профиль (по 20 мм с каждой стороны)
+    part({ key: `slide${q}`, name: 'Дверь-купе', group: 'Фасады', mat: 'front', L: h - 40, Wd: w - 40, T: 10, edges: [0, 0, 0, 0], box: [q * (w - ov), P + 10, m.D + 10 + (q % 2) * 35, w, h, 10], track: q % 2, slot: q, slideW: w - ov, count: n });
+    hw('Профиль купе вертикальный, мм', Math.round(2 * h));
+    hw('Профиль купе горизонтальный, мм', Math.round(2 * w));
+    hw('Ролики купе (комплект на дверь)', 1);
+  }
+  hw('Направляющая купе верхняя, мм', Math.round(m.W));
+  hw('Направляющая купе нижняя, мм', Math.round(m.W));
+}
+
+// Наполнение отсека от дизайнера: внутренние ящики (снизу), съёмные полки на полкодержателях, аксессуары.
+// Всё необязательно: у старых проектов этих полей нет, и шкаф строится как раньше.
+function interior(m, c, { s, si, ci, cm, k, x0, x1, y0, y1 }) {
+  const r = m.rules, t = r.t, D = m.D, ev = r.edgeVisible, eh = r.edgeHidden;
+  const { part, hw, warnings, extras } = c;
+  const kc = `${k}-c${ci}`;
+  const BZ = r.back && r.backMode === 'groove' ? 10 + r.tBack : 0;
+  let yUsed = y0;
+
+  // 1. Внутренние ящики за дверью: свой фасад из корпусного декора, проставки, чтобы не задеть петли.
+  const nIn = Math.max(0, Math.min(cm.inner | 0, Math.floor((cm.h - 20) / INNER_SLOT)));
+  if ((cm.inner | 0) > nIn) warnings.push(`Секция ${si + 1}: в отсек ${ci + 1} помещается только ${nIn} внутр. ящ.`);
+  if (nIn > 0) {
+    const sp = cm.front === 'door' ? 16 : 0; // проставка под направляющие
+    const fz = D - 25 - t; // лицо ящика за дверью
+    const RUN = [...RUNNERS].reverse().find((v) => v <= fz - 10 - BZ) || RUNNERS[0];
+    const rg = runGap(m), bw = s.w - 2 * (rg + sp), hb = 110;
+    for (let q = 0; q < nIn; q++) {
+      const kd = `${kc}-i${q}`, fy = y0 + 5 + q * INNER_SLOT, by = fy + 15, bx = x0 + rg + sp, bz = fz - RUN;
+      part({ key: `${kd}-front`, name: 'Фасад внутр. ящика', group: 'Ящики', mat: 'body', L: s.w - 2 * sp - 4, Wd: 150, T: t, edges: [ev, ev, ev, ev], box: [x0 + sp + 2, fy, fz, s.w - 2 * sp - 4, 150, t], sec: si });
+      part({ key: `${kd}-side-l`, name: 'Бок ящика', group: 'Ящики', mat: 'box', L: RUN, Wd: hb, T: r.tBox, edges: [eh, 0, 0, 0], box: [bx, by, bz, r.tBox, hb, RUN], sec: si, spacer: sp });
+      part({ key: `${kd}-side-r`, name: 'Бок ящика', group: 'Ящики', mat: 'box', L: RUN, Wd: hb, T: r.tBox, edges: [eh, 0, 0, 0], box: [bx + bw - r.tBox, by, bz, r.tBox, hb, RUN], sec: si, spacer: sp });
+      part({ key: `${kd}-bk`, name: 'Задняя стенка ящика', group: 'Ящики', mat: 'box', L: bw - 2 * r.tBox, Wd: hb, T: r.tBox, edges: [eh, 0, 0, 0], box: [bx + r.tBox, by, bz, bw - 2 * r.tBox, hb, r.tBox], sec: si });
+      drawerBottom(m, part, hw, { kd, bx, by, bz, bw, L: RUN, zF: fz, si });
+      hw(`Направляющие ${RUN} мм (пара)`, 1);
+      if (sp) hw('Проставка под направляющие', 2);
+      hw('Конфирмат', 4);
+    }
+    yUsed = y0 + nIn * INNER_SLOT + 10;
+  }
+
+  // 2. Аксессуары, которые стоят внизу отсека (корзина, обувь) — над внутренними ящиками.
+  const acc = new Set(cm.acc || []);
+  const inset = 10, deep = Math.max(200, D - 80);
+  for (const a of ['basket', 'shoes']) {
+    if (!acc.has(a)) continue;
+    const h = a === 'basket' ? 150 : 110;
+    if (yUsed + h > y1) { warnings.push(`Секция ${si + 1}: ${ACCESSORIES[a].name.toLowerCase()} не помещается в отсек ${ci + 1}.`); continue; }
+    extras.push({ type: a, box: [x0 + inset, yUsed + 10, 40, s.w - 2 * inset, h, deep], slide: deep * 0.6, sec: si, comp: ci });
+    hw(ACCESSORIES[a].hw, 1);
+    yUsed += h + 30;
+  }
+  if (acc.has('trousers')) {
+    extras.push({ type: 'trousers', box: [x0 + 20, y1 - 120, 40, s.w - 40, 80, deep - 20], slide: deep * 0.6, sec: si, comp: ci });
+    hw(ACCESSORIES.trousers.hw, 1);
+  }
+  if (acc.has('lift')) {
+    extras.push({ type: 'lift', x0: x0 + 2, x1: x1 - 2, y: y1 - 600, z: D / 2, sec: si, comp: ci });
+    hw(ACCESSORIES.lift.hw, 1);
+  }
+  if (acc.has('dryer')) {
+    const h = Math.min(300, y1 - yUsed - 40);
+    if (h < 200) warnings.push(`Секция ${si + 1}: сушка для посуды не помещается в отсек ${ci + 1}.`);
+    else { extras.push({ type: 'dryer', box: [x0 + 15, y1 - h - 20, 60, s.w - 30, h, Math.max(180, D - 120)], sec: si, comp: ci }); hw(ACCESSORIES.dryer.hw, 1); }
+  }
+  if (acc.has('led')) {
+    extras.push({ type: 'led', x0: x0 + 10, x1: x1 - 10, y: y1, z: D - 60, sec: si, comp: ci });
+    hw(ACCESSORIES.led.hw, Math.round(s.w - 20));
+  }
+
+  // 3. Съёмные полки: по сетке 32 мм от низа свободной части, на четырёх полкодержателях.
+  const nAdj = Math.max(0, cm.adj | 0);
+  if (nAdj > 0) {
+    const free = y1 - yUsed, step = free / (nAdj + 1);
+    if (step < 120 + t) warnings.push(`Секция ${si + 1}: съёмные полки в отсеке ${ci + 1} стоят чаще 120 мм.`);
+    for (let j = 1; j <= nAdj; j++) {
+      // своё место полки (перетащили в «Дизайнере») — от низа отсека, иначе поровну по сетке 32 мм
+      const own = cm.adjY?.[j - 1];
+      const yy = own != null ? Math.max(yUsed, Math.min(y1 - t, y0 + own)) : yUsed + Math.round((step * j - t / 2) / 32) * 32;
+      part({ key: `${kc}-adj${j - 1}`, name: 'Полка съёмная', group: 'Корпус', mat: 'body', L: s.w - 2, Wd: D - r.shelfSetback - 10 - BZ, T: t, edges: [ev, 0, 0, 0], box: [x0 + 1, yy, BZ, s.w - 2, t, D - r.shelfSetback - 10 - BZ], sec: si, adjustable: true });
+      hw('Полкодержатель', 4);
+    }
+  }
+}
+
+// ---------- Стол: столешница, две опоры-панели, царга ----------
+function buildTable(m) {
+  const r = m.rules, t = r.t;
+  const c = collector(m);
+  const { part, hw, warnings } = c;
+  const { W, H, D } = m;
+  const ev = r.edgeVisible, eh = r.edgeHidden;
+  const legH = H - r.topT;
+  const legD = D - 2 * r.legInset;
+  part({ key: 'top', name: 'Столешница', group: 'Стол', mat: 'front', L: W, Wd: D, T: r.topT, edges: [ev, ev, ev, ev], box: [0, legH, 0, W, r.topT, D] });
+  part({ key: 'leg-l', name: 'Опора', group: 'Стол', mat: 'body', L: legH, Wd: legD, T: t, edges: [ev, ev, eh, 0], box: [r.legInset, 0, r.legInset, t, legH, legD] });
+  part({ key: 'leg-r', name: 'Опора', group: 'Стол', mat: 'body', L: legH, Wd: legD, T: t, edges: [ev, ev, eh, 0], box: [W - r.legInset - t, 0, r.legInset, t, legH, legD] });
+  const ml = W - 2 * r.legInset - 2 * t;
+  if (r.modesty > 0) {
+    part({ key: 'modesty', name: 'Царга', group: 'Стол', mat: 'body', L: ml, Wd: r.modesty, T: t, edges: [ev, 0, 0, 0], box: [r.legInset + t, legH - r.modesty, r.legInset + r.modestyInset, ml, r.modesty, t] });
+    hw('Конфирмат', 4);
+  }
+  hw('Эксцентриковая стяжка', 4);
+  hw('Подпятник', 4);
+  if (ml > 1200) warnings.push(`Царга ${Math.round(ml)} мм: при длине больше 1200 мм нужна вторая опора.`);
+  const [h0, h1] = PRODUCTS[m.kind]?.hRange || [600, 800];
+  if (H < h0 || H > h1) warnings.push(`Высота стола ${Math.round(H)} мм вне обычных ${h0}–${h1} мм.`);
+  if (r.legInset < 0 || legD < 200) warnings.push('Опоры слишком узкие для этой глубины.');
+  return finish(m, c);
+}
+
+// ---------- «С нуля»: изделие из отдельных панелей ----------
+const AX = { x: 3, y: 4, z: 5 };
+export const freeDims = (fp) => {
+  const [, , , w, h, d] = fp.box;
+  const two = fp.ax === 'x' ? [h, d] : fp.ax === 'y' ? [w, d] : [w, h];
+  return { T: fp.box[AX[fp.ax]], L: Math.max(...two), Wd: Math.min(...two) };
+};
+// Касание двух деталей: зазор 0 по одной оси и перекрытие по двум другим. Возвращает длину стыка или 0.
+export function contact(a, b, eps = 0.6) {
+  let touch = -1; const ov = [];
+  for (let i = 0; i < 3; i++) {
+    const a0 = a[i], a1 = a[i] + a[i + 3], b0 = b[i], b1 = b[i] + b[i + 3];
+    const o = Math.min(a1, b1) - Math.max(a0, b0);
+    if (o > eps) ov.push(o);
+    else if (Math.abs(o) <= eps && touch < 0) touch = i;
+    else return 0;
+  }
+  return touch >= 0 && ov.length === 2 ? Math.max(...ov) : 0;
+}
+// Наложение (детали заходят друг в друга): глубина по каждой оси или null.
+export function overlap(a, b, eps = 0.6) {
+  const o = [0, 1, 2].map((i) => Math.min(a[i] + a[i + 3], b[i] + b[i + 3]) - Math.max(a[i], b[i]));
+  return o.every((v) => v > eps) ? o : null;
+}
+function buildFree(m) {
+  const c = collector(m);
+  const { part, hw } = c;
+  const fs = m.free || [];
+  for (const fp of fs) {
+    const { T, L, Wd } = freeDims(fp);
+    const door = fp.role === 'door';
+    const o = { key: fp.id, name: door ? 'Дверь' : fp.name || 'Панель', label: fp.name, group: door ? 'Фасады' : fp.mat === 'body' ? 'Корпус' : fp.mat === 'front' ? 'Фасады' : fp.mat === 'back' ? 'Задняя стенка' : 'Ящики', mat: fp.mat, L, Wd, T, edges: [...(fp.edges || [0, 0, 0, 0])], box: [...fp.box], thAx: AX[fp.ax] - 3 };
+    if (door) {
+      const n = hingesFor(fp.box[4]);
+      Object.assign(o, { hinge: fp.hinge || 'l', mech: 'hinge', hinges: n, handleDir: 'v', sec: -1 });
+      if (!m.basisHw) { hw('Петля накладная', n); handleHw(m, hw); }
+    }
+    // из Базиса: настоящий материал, номер позиции и кромки — уходят обратно при экспорте
+    if (fp.matName) o.matName = fp.matName;
+    if (fp.art) o.art = fp.art;
+    if (fp.edgeMat) o.edgeMat = fp.edgeMat;
+    if (fp.shaped) o.shaped = true;
+    if (fp.b3d) o.b3d = fp.b3d;
+    part(o);
+    if (fp.matName) c.parts[c.parts.length - 1].decorName = fp.matName;
+  }
+  // крепёж: стыки корпусных деталей — конфирматы, задняя стенка — гвозди/саморезы
+  let conf = 0, nails = 0;
+  const auto = !m.basisHw; // у импортированных из Базиса фурнитура уже посчитана в файле
+  for (let i = 0; i < fs.length; i++) for (let j = i + 1; j < fs.length; j++) {
+    const a = fs[i], b = fs[j];
+    if (a.role === 'door' || b.role === 'door') continue;
+    const len = contact(a.box, b.box);
+    if (!len) continue;
+    if (a.mat === 'back' || b.mat === 'back') nails += Math.max(2, Math.ceil(len / 150));
+    else conf += len > 600 ? 3 : 2;
+  }
+  if (conf && auto) hw('Конфирмат (по стыкам)', conf);
+  if (nails && auto) hw('Саморез для задней стенки', nails);
+  for (const h of m.hwFree || []) if (h.name && h.n > 0) hw(h.name, +h.n);
+  return finish(m, c);
+}
+
+export function summarize(m, parts) {
+  const area = {}, edge = {};
+  for (const p of parts) {
+    area[p.mat] = (area[p.mat] || 0) + (p.L * p.Wd) / 1e6;
+    p.edges.forEach((e, i) => {
+      if (!e) return;
+      const len = i < 2 ? p.L : p.Wd;
+      edge[e] = (edge[e] || 0) + len / 1000;
+    });
+  }
+  const count = (name) => parts.filter((p) => p.name === name).length;
+  return {
+    size: `${Math.round(m.W)} × ${Math.round(m.H)} × ${Math.round(m.D)}`,
+    sections: m.sections.length,
+    doors: count('Дверь') + count('Дверь-купе') + count('Дверь гнутая'),
+    drawers: count('Фасад ящика'),
+    parts: parts.length,
+    area, edge,
+  };
+}
+
+// Карта раскроя: одинаковые детали (тот же декор, размер и кромка) объединяются с количеством.
+export function cutList(parts) {
+  const map = new Map();
+  for (const p of parts) {
+    const L = Math.round(p.L * 10) / 10, Wd = Math.round(p.Wd * 10) / 10;
+    const key = [p.name, p.mat, p.sheet || '', p.buy ? 1 : 0, p.decorName, L, Wd, p.T, p.edges.join('/'), p.shapeSig || ''].join('|');
+    const row = map.get(key) || { name: p.name, group: p.group, mat: p.mat, ...(p.sheet ? { sheet: p.sheet } : {}), ...(p.buy ? { buy: true } : {}), decorName: p.decorName, L, Wd, T: p.T, edges: p.edges, note: p.note || '', qty: 0, keys: [], ...(p.outline ? { outline: p.outline, outlineHoles: p.outlineHoles || [] } : {}) };
+    row.qty++;
+    row.keys.push(p.key);
+    map.set(key, row);
+  }
+  return [...map.values()];
+}
+
+// Для покраски «все такие»: детали с тем же названием и размером.
+export function sameParts(parts, p) {
+  return parts.filter((x) => x.name === p.name && Math.abs(x.L - p.L) < 0.5 && Math.abs(x.Wd - p.Wd) < 0.5 && x.T === p.T);
+}

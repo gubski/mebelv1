@@ -1,0 +1,1859 @@
+import { lang, setLang, tr } from './i18n.js';
+import { ISLAND_ENDS, ISLAND_DEFAULT, FRONT_STYLES, HANDLES, HW_SYSTEMS, exampleWardrobe, newProduct, migrate, compartment, newId, presetSection, TEXTURES, splitFinish, joinFinish, effTex, LIB_TEX_NAMES, DOOR_SYSTEMS, DOOR_MECH, HANDLE_DIRS, DECORS, BRAND_DECORS, linkDecorPhotos, FILLS, FRONTS, BASES, TOPS, PRODUCTS, SECTION_PRESETS, DEFAULT_RULES, DEFAULT_TABLE, DEFAULT_FREE, productOptions, normalizeFree, fromBasis } from './model.js';
+import { solve, setSectionWidth, setCompHeight } from './layout.js';
+import { build, cutList, sameParts, decorInfo, slideCount, thickAx, TILT_AX } from './rules.js';
+import { CORNER_NAMES, faceAxes, panelOutline } from './shape.js';
+import { ensureConsent, openLegal } from './legal.js';
+import { decorPal } from './decorpal.js';
+import { createView } from './view3d.js';
+import { createPartView, EDGE_COLORS } from './partview.js';
+import { download, setDownloadError, toCSV, toOBJ, toDXF, MAT_NAMES, matName } from './export.js';
+import { createSketchUI } from './sketchui.js';
+import { check, NICHE_GAP } from './checks.js';
+import { swatchUrl, registerLibTexture, forgetLibTexture } from './textures.js';
+import { createLibrary } from './libui.js';
+import { catalogHtml, bindCatalog } from './catalogui.js';
+import { fileBlob, libDel } from './library.js';
+import { createWorkshop } from './workshop.js';
+import { createCost } from './costs.js';
+import { createDesigner } from './designer.js';
+import { createScratch } from './scratch.js';
+import { isB3D, readB3D, b3dToParts, materialColors, modelToB3D, packSide, unpackSide, toB64, fromB64 } from './basis.js';
+import { newRef, putSide, getSide } from './b3dstore.js';
+import { buildRoom, checkRoom, migrateRoom, roomAsProject, itemName, newRoom, addItem, dimsOf, roomFloor } from './room.js';
+import { createRoomUI } from './roomui.js';
+import { createFiles } from './filesui.js';
+import { createAiGen } from './aiui.js';
+import { createPhoto } from './photoui.js';
+import { createVideo } from './videoui.js';
+import { newPid, projectData, roomData, fromProject, projWrite, projList, projRead, sortProjects, projIsFolder, isRoomProject, projDevice, projHere, projLeave } from './projects.js';
+import { drillMap } from './drill.js';
+import { hwInfo } from './hardware.js';
+import { texKey } from './packs.js';
+import { packMatsHtml } from './packui.js';
+import { styleHtml, hwSysHtml } from './styleui.js';
+import { loadPacks } from './assets.js';
+import './style.css';
+
+const $ = (s) => document.querySelector(s);
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const n1 = (v) => (Math.round(v * 10) / 10).toLocaleString('ru-RU');
+const mm = (v) => String(v).replace('.', ',');
+const KEY = 'mebel3d.project';
+const ROOMKEY = 'mebel3d.room';
+const UIKEY = 'mebel3d.ui';
+
+let m, built, layoutWarnings = [], sel = [], issues = [], knownErr = null; // sel — ключи выделенных деталей
+let tab = 'asm', paint = { on: false, color: 'sonoma', scope: 'one', open: false, pip: false, recent: [] }, partRow = 0;
+// Два отдельных рабочих места (переключатель «Изделие | Помещение» вверху):
+//  • space 'furn' — один предмет мебели furn (m === furn);
+//  • space 'room' — помещение RM с модулями; editing — id модуля, открытого как m (m === его it.m).
+// У каждого места своя история отмены и свой проект в «Мои файлы»; друг друга они не трогают.
+let space = 'furn', furn = null, roomEditing = null;
+const lastTab = { furn: 'asm', room: 'room' };
+const hist = { furn: { undo: [], redo: [] }, room: { undo: [], redo: [] } };
+const H = () => hist[space];
+let RM = null, RB = null, roomIssues = [], roomSel = null, editing = null, wsScope = 'item';
+// выбранная в помещении вещь, которая не изготавливается (диван, техника, модель из «Загрузок»):
+// на вкладках «Модуль», «Дизайнер», «Детали» показывается она, а не последний открытый шкаф
+let objFocus = null;
+const objIt = () => (space === 'room' && !editing && objFocus ? RM?.items.find((x) => x.id === objFocus && !x.m) || null : null);
+// «Мои файлы»: born — каким родился новый проект (нетронутый пример не сохраняем), lastSaved — что уже записано
+const born = new Map(), bornNew = new Set(), lastSaved = new Map(), thumbs = new Map();
+let saveT = 0;
+const ui = (() => { try { return JSON.parse(localStorage.getItem(UIKEY)) || {}; } catch (e) { return {}; } })();
+const saveUi = () => { try { localStorage.setItem(UIKEY, JSON.stringify(ui)); } catch (e) { /* нет хранилища */ } };
+
+function load() {
+  try { const s = localStorage.getItem(KEY); if (s) return migrate(JSON.parse(s)); } catch (e) { /* нет хранилища */ }
+  return exampleWardrobe();
+}
+
+function loadRoom() {
+  try { const s = localStorage.getItem(ROOMKEY); if (s) return migrateRoom(JSON.parse(s)); } catch (e) { /* нет хранилища */ }
+  return null;
+}
+// левая и правая панели показывают помещение: на «Плане» и когда модуль не открыт
+const roomSide = () => space === 'room' && (tab === 'room' || !editing);
+const editItem = () => (RM && editing ? RM.items.find((x) => x.id === editing) : null);
+function recompute() {
+  if (m.type === 'free') normalizeFree(m);
+  layoutWarnings = solve(m);
+  built = build(m);
+  if (RM) {
+    RB = buildRoom(RM);
+    roomIssues = checkRoom(RM, RB);
+    if (roomSel && !RM.items.some((x) => x.id === roomSel)) roomSel = null;
+  }
+  if (space === 'furn') furn = m;
+  // новый проект (пример, вопросы, эскиз, новое помещение) получает свой номер — и своё место в «Мои файлы»
+  // (в английском интерфейсе стандартное имя нового проекта тоже по-английски)
+  if (!furn.pid) { furn.pid = newPid(); bornNew.add(furn.pid); if (furn.name) furn.name = tr(furn.name); }
+  if (RM && !RM.pid) { RM.pid = newPid(); bornNew.add(RM.pid); if (RM.name) RM.name = tr(RM.name); }
+  try {
+    localStorage.setItem(KEY, JSON.stringify(furn));
+    if (RM) localStorage.setItem(ROOMKEY, JSON.stringify(RM)); else localStorage.removeItem(ROOMKEY);
+  } catch (e) { /* нет хранилища */ }
+  for (const pid of bornNew) born.set(pid, projKey(pid)); // каким родился: пока не правили, в список не пишем
+  bornNew.clear();
+  scheduleSave();
+}
+// снимок для отмены — только своего рабочего места: изделие или помещение (с модулями и открытым модулем)
+const snap = () => (space === 'room' ? JSON.stringify({ RM, editing }) : JSON.stringify(furn));
+function restore(str) {
+  const d = JSON.parse(str);
+  if (space === 'room') {
+    RM = d.RM ? migrateRoom(d.RM) : null; editing = d.editing || null;
+    const it = editItem();
+    if (it?.m) m = it.m; else { editing = null; m = furn; }
+  } else { furn = migrate(d); m = furn; }
+}
+function pushUndo() { const h = H(); h.undo.push(snap()); if (h.undo.length > 100) h.undo.shift(); h.redo.length = 0; }
+// правка помещения: fn(RM) может вернуть { replace: новое помещение }
+function commitRoom(fn) {
+  if (space !== 'room') setSpace('room', null);
+  pushUndo();
+  const r = RM ? fn(RM) : fn(null);
+  if (r?.replace) { RM = r.replace; roomSel = null; editing = null; m = furn; }
+  const it = editItem();
+  if (editing && !it?.m) { editing = null; m = furn; } else if (it) m = it.m;
+  recompute();
+  render();
+}
+// закрыть модуль: в помещении остаётся план
+function leaveModule() { editing = null; m = furn; sel = []; recompute(); setTab('room'); render(); }
+
+// Любая правка проходит через commit: история (своего рабочего места), пересчёт, перерисовка.
+function commit(fn) {
+  pushUndo();
+  const extra = fn(m) || [];
+  const it = editItem();
+  if (it) it.m = m; // модуль помещения правится в обычном редакторе
+  recompute();
+  layoutWarnings = [...new Set([...(Array.isArray(extra) ? extra : []), ...layoutWarnings])];
+  render();
+  // новая ошибка после правки — сразу говорим об этом
+  const fresh = issues.filter((x) => x.level === 'error' && !knownErr?.has(x.id));
+  // в «С нуля» детали часто временно пересекаются — там только подсветка
+  if (fresh.length && modal.hidden && tab !== 'free') showToast(fresh[0]);
+  else if (!issues.some((x) => x.level === 'error')) hideToast();
+  knownErr = new Set(issues.filter((x) => x.level === 'error').map((x) => x.id));
+}
+function step(dir) {
+  const h = H(), from = dir < 0 ? h.undo : h.redo, to = dir < 0 ? h.redo : h.undo;
+  if (!from.length) return;
+  to.push(snap());
+  restore(from.pop());
+  recompute();
+  render();
+}
+
+const view = createView($('#view'), {
+  onPick: (p, o) => { if (objIt()) return; onPick(p, o); },
+  onHolo: (on) => { if (on) { sel = []; renderSpecs(); } },
+  // перетащили полку или перегородку в режиме «Двигать»: соседние размеры меняются, общий — нет
+  onMove: ({ kind, si, ci, d }) => commit((m) => {
+    if (kind === 'shelf') { const cs = m.sections[si].comps; cs[ci].h += d; cs[ci + 1].h -= d; cs[ci].fixed = true; m.sections[si].preset = 'custom'; }
+    else { m.sections[si - 1].w += d; m.sections[si].w -= d; m.sections[si - 1].fixed = true; }
+  }),
+});
+const pview = createPartView($('#pview'));
+const dz = createDesigner($('#design'), {
+  get: () => ({ m, built }),
+  commit: (fn) => commit(fn),
+  gotoFree: (id) => { if (space === 'room') return; if (id) setSel([id]); setTab('free'); },
+  show3d: (prefix) => { setTab('asm'); const keys = built.parts.filter((p) => p.key.startsWith(prefix)).map((p) => p.id); const s = prefix.split('-')[0]; view.select(keys.length ? keys : built.parts.filter((p) => p.key.startsWith(`${s}-`)).map((p) => p.id)); },
+});
+const fz = createScratch($('#free'), { get: () => ({ m, built }), commit: (fn) => commit(fn), getSel: () => sel, setSel: (k) => setSel(k), getIssues: () => issues });
+fz.setReplace((nm) => { m = nm; setTimeout(() => view.reframe(m)); });
+const cost = createCost($('#cost'), {
+  get: (scope) => {
+    // «Изделие» — только сам предмет мебели; в «Помещении» — всё помещение или открытый модуль
+    const holes = (mm, bb) => { let n = 0; for (const h of drillMap(mm, bb).values()) n += h.length; return n; };
+    if (space === 'room' && RM && RB && (scope === 'room' || !editing)) {
+      let n = 0; for (const e of RB.items) if (e.built) n += holes(e.m, e.built);
+      return { parts: RB.parts, hardware: RB.hardware, rules: RM.rules, title: RM.name, hasRoom: !!editing, holes: n,
+        size: `помещение ${RM.room.W} × ${RM.room.D} мм`, img: () => quoteImg(rview) };
+    }
+    return { parts: built.parts, hardware: built.hardware, rules: m.rules, title: m.name, hasRoom: space === 'room' && !!RB, holes: holes(m, built),
+      size: `${Math.round(m.W)} × ${Math.round(m.H)} × ${Math.round(m.D)} мм (ширина × высота × глубина)`, img: () => quoteImg(view) };
+  },
+  download: (n, d, t) => download(n, d, t),
+});
+const ws = createWorkshop($('#ws'), {
+  get: () => {
+    if (space === 'room' && RM && RB && (wsScope === 'room' || !editing)) {
+      // всё помещение: детали всех модулей, присадка — по каждому модулю
+      const drill = () => { const all = new Map(); for (const e of RB.items) if (e.built) for (const [k, h] of drillMap(e.m, e.built)) all.set(`${e.it.id}:${k}`, h); for (const p of RB.parts) if (!all.has(p.key)) all.set(p.key, []); return all; };
+      return { m: roomAsProject(RM, RB), built: RB, room: true, hasRoom: !!editing, drill };
+    }
+    return { m, built, hasRoom: space === 'room' && !!RB };
+  },
+  commit: (fn) => commit(fn), goto3d: () => setTab('asm'),
+  setScope: (v) => { wsScope = v; ws.render(); },
+  setRule: (k, v) => { if (space === 'room' && RM && (wsScope === 'room' || !editing)) commitRoom((R) => { R.rules[k] = v; }); else commit((m) => { m.rules[k] = v; }); },
+});
+
+// ---------- Помещение ----------
+const roomUI = createRoomUI({
+  host: $('#room'),
+  get: () => ({ R: RM, b: RB, sel: roomSel, issues: roomIssues, openIds: [...openSet] }),
+  commit: (fn) => commitRoom(fn),
+  onSelect: (id) => { roomSel = id; pickModule(id); renderRoomSide(); roomUI.render(); },
+  onEdit: (id) => enterModule(id),
+  onAi: (mode) => aiGen.open(mode === 'plan' ? 'plan' : 'room', { type: RM?.roomType || '' }),
+  notify: (what) => { if (what === 'panel') renderPanel(); else if (what === 'ws-room') { wsScope = 'room'; setTab('ws'); } else if (what) showNote(what); },
+});
+// Тёмная тема: класс на body, фон 3D в обоих видах, выбор запоминается.
+const THEMEKEY = 'mebel3d.theme';
+function setTheme(dark) {
+  document.body.classList.toggle('dark', dark);
+  document.querySelector('[data-act="theme"]')?.setAttribute('aria-pressed', String(dark));
+  view.setDark(dark); rview?.setDark(dark);
+  try { localStorage.setItem(THEMEKEY, dark ? 'dark' : 'light'); } catch (e) { /* нет хранилища */ }
+}
+const rview = createView(roomUI.viewHost, {
+  onPick: (p) => { roomSel = p?.item || null; pickModule(roomSel); renderRoomSide(); roomUI.render(); },
+  roomDrag: { calc: roomUI.dragCalc, commit: roomUI.dragCommit },
+});
+
+// ---------- Загрузки (цвета и текстуры) ----------
+// Фото декора → холст не больше 2048 px по длинной стороне. Огромные снимки (3685×7937 из пакета EGGER) иначе
+// съедают память видеокарты, и при нескольких таких декорах часть текстур выходит чёрной; заодно CMYK/ICC/progressive
+// JPEG перерисовываются в обычный RGB.
+const PHOTO_MAX = 2048;
+function fitPhoto(img) {
+  const w = img.naturalWidth, h = img.naturalHeight;
+  if (!w || !h) return null;
+  const s = Math.min(1, PHOTO_MAX / Math.max(w, h));
+  const c = document.createElement('canvas');
+  c.width = Math.max(1, Math.round(w * s)); c.height = Math.max(1, Math.round(h * s));
+  const g = c.getContext('2d');
+  g.imageSmoothingQuality = 'high';
+  g.drawImage(img, 0, 0, c.width, c.height);
+  return c;
+}
+const libTexLoaded = new Map(); // 'lib:id' → подпись (имя + размер куска), чтобы не грузить картинку повторно
+const libTexOk = new Set();
+function syncLibTextures(list) {
+  const keep = new Set();
+  const jobs = [];
+  for (const e of list.filter((x) => x.kind === 'texture')) {
+    const k = `lib:${e.id}`, sig = `${e.name}|${e.tile.join('x')}`;
+    keep.add(k); LIB_TEX_NAMES[k] = e.name;
+    if (libTexLoaded.get(k) === sig) continue;
+    libTexLoaded.set(k, sig);
+    jobs.push(new Promise((ok) => {
+      const img = new Image(); img.onload = () => { const c = fitPhoto(img); URL.revokeObjectURL(img.src); if (!c) { libTexOk.delete(k); return ok(); } registerLibTexture(k, { img: c, tile: e.tile, name: e.name }); libTexOk.add(k); ok(); }; img.onerror = () => { libTexOk.delete(k); ok(); };
+      fileBlob(e, e.files[0]).then((bl) => { img.src = URL.createObjectURL(bl); }, ok);
+    }));
+  }
+  for (const k of [...libTexLoaded.keys()]) if (!keep.has(k)) { libTexLoaded.delete(k); libTexOk.delete(k); delete LIB_TEX_NAMES[k]; forgetLibTexture(k); }
+  for (const k of [...swCache.keys()]) if (k.startsWith('lib:')) swCache.delete(k);
+  Promise.all(jobs).then(() => {
+    // фото декора EGGER (в имени файла есть код, например H3157) сразу становится его текстурой;
+    // только если картинка открылась — иначе декор остался бы белым
+    const before = BRAND_DECORS.map((c) => DECORS[c].lib || '').join();
+    linkDecorPhotos(list.filter((x) => libTexOk.has(`lib:${x.id}`)));
+    if (jobs.length || keep.size !== libTexLoaded.size || before !== BRAND_DECORS.map((c) => DECORS[c].lib || '').join()) { recompute(); render(); }
+  });
+}
+const lib = createLibrary($('#lib'), {
+  onNew: (k) => openWizard(k),
+  onTexture: (e, target) => { if (space === 'room' && !editing) setSpace('furn', null); commit((mm) => { mm.decor[target] = `#ffffff|lib:${e.id}`; }); setTab('asm'); },
+  onChanged: (list) => syncLibTextures(list),
+  swatch: (k, c) => texImg(k, c),
+});
+try { if (localStorage.getItem(THEMEKEY) === 'dark') setTheme(true); } catch (e) { /* нет хранилища */ }
+// «Реалистично» в меню «Вид»: выбор запоминается (на слабом компьютере можно выключить)
+// Свет: Студия / День (солнце в окне) / Вечер (лампы) — для обоих видов, запоминается
+function setLight(v) {
+  view.setLook({ light: v }); rview.setLook({ light: v });
+  document.querySelectorAll('[data-look="light"]').forEach((x) => { x.value = v; });
+  try { localStorage.setItem('mebel3d.light', v); } catch (e) { /* нет хранилища */ }
+}
+try { const l = localStorage.getItem('mebel3d.light'); if (l) setTimeout(() => setLight(l), 0); } catch (e) { /* нет хранилища */ }
+try { if (localStorage.getItem('mebel3d.real') === '0') { view.setLook({ real: false }); rview.setLook({ real: false }); const c = document.querySelector('[data-look="real"]'); if (c) c.checked = false; } } catch (e) { /* нет хранилища */ }
+roomUI.setView(rview);
+// Выбранный на плане модуль становится открытым модулем помещения: на вкладках «Модуль», «Дизайнер»,
+// «Мастерская» этого рабочего места — он. Отдельное изделие («Изделие» вверху) при этом не меняется.
+function pickModule(id) {
+  const it = id && RM?.items.find((x) => x.id === id);
+  if (space !== 'room') return;
+  if (it && !it.m) { objFocus = id; if (editing) { editing = null; m = furn; sel = []; recompute(); } renderCrumb(); return; }
+  objFocus = null;
+  if (!it?.m || editing === id) return;
+  editing = id; m = it.m; sel = []; wsScope = 'item';
+  recompute(); renderCrumb(); view.reframe(m);
+}
+function renderRoomSide() { renderPanel(); renderSpecs(); renderIssueBadge(); }
+function enterModule(id) {
+  const it = RM?.items.find((x) => x.id === id);
+  if (!it) return;
+  if (space !== 'room') setSpace('room', null);
+  if (!it.m) { editing = null; m = furn; objFocus = id; roomSel = id; sel = []; recompute(); setTab('asm'); render(); return; }
+  objFocus = null;
+  editing = id; roomSel = id; m = it.m; sel = []; wsScope = 'item';
+  recompute(); setTab('asm'); render(); view.reframe(m);
+}
+// Убрать вещь из помещения (кнопка, клавиша Delete)
+function delRoomItem(id) {
+  const it = RM?.items.find((x) => x.id === id);
+  if (!it) return;
+  if (objFocus === id) objFocus = null;
+  if (roomSel === id) roomSel = null;
+  commitRoom((R) => { R.items = R.items.filter((x) => x.id !== id); });
+  if (MODULE_TABS.includes(tab) && !editing && !objIt()) setTab('room');
+  showNote(`«${itemName(it)}» убрано из помещения. Вернуть — «Отменить» (Ctrl+Z).`);
+}
+// Покупная вещь отдельно: та же вещь, что в помещении, одна на подиуме
+function showObj3d(it) {
+  const d = dimsOf(it), pad = 900;
+  const c = { ...JSON.parse(JSON.stringify(it)), wall: 'free', cx: (d.W + 2 * pad) / 2, cz: (d.D + 2 * pad) / 2, rot: 0, y: 0 };
+  const R2 = { ...RM, room: { W: d.W + 2 * pad, D: d.D + 2 * pad, H: Math.max(d.H + 600, 1500) }, items: [c], openings: [] };
+  view.updateRoom(R2, buildRoom(R2), { walls: false, floor: roomFloor(RM) });
+}
+function objKind(it) {
+  if (it.lib) return { e: null, text: 'Старая загруженная модель — показана коробкой. Замените её изделием из каталога.' };
+  return { e: null, text: it.a ? 'Техника или мебель для плана' : 'Вещь для плана' };
+}
+function objCardHtml(it) {
+  const d = dimsOf(it), k = objKind(it), e = k.e;
+  const rr = (v) => Math.round(v || 0);
+  return `<div class="objcard"><div class="oc-in">
+    <div class="oc-head">${e?.thumb ? `<img src="${esc(e.thumb)}" alt="">` : ''}<div><h2>${esc(itemName(it))}</h2><p class="hint">${k.text}</p></div></div>
+    <div class="dims"><label>Ширина<input type="number" data-oc="W" value="${rr(d.W)}"></label><label>Высота<input type="number" data-oc="H" value="${rr(d.H)}"></label><label>Глубина<input type="number" data-oc="D" value="${rr(d.D)}"></label><label>От пола<input type="number" data-oc="y" value="${rr(it.y)}"></label></div>
+    <div class="row2"><button data-act="oc-rot">↻ Повернуть</button><button data-act="oc-dup">Копия рядом</button><button data-act="oc-plan">Показать на плане</button><button class="danger" data-act="obj-del">Удалить</button></div>
+    <p class="hint">Покупная вещь: в раскрой, чертежи и присадку не входит. В помещении её можно двигать мышью и менять размер здесь.</p>
+  </div></div>`;
+}
+// Копия модуля → новое отдельное изделие (в «Изделие»); в помещении модуль остаётся как был
+async function moduleToFurn() {
+  const it = editItem();
+  if (!it?.m) return;
+  const c = JSON.parse(JSON.stringify(it.m));
+  delete c.pid; c.name = itemName(it);
+  await autosave();
+  setSpace('furn', null);
+  pushUndo();
+  m = migrate(c); furn = m;
+  recompute();
+  born.delete(furn.pid); // сделано нарочно — сохранить сразу
+  scheduleSave();
+  setTab('asm'); render(); view.reframe(m);
+  showNote(`«${c.name}» скопирован в «Изделие» как отдельный проект. В помещении модуль остался без изменений.`);
+}
+function renderCrumb() {
+  const c = $('#crumb'), it = editItem(), oi = objIt();
+  if (oi && tab !== 'room') { c.hidden = false; c.innerHTML = `<span class="cr-it">Вещь в помещении: <b>${esc(itemName(oi))}</b> · покупная, не изготавливается</span><button data-act="obj-del">Удалить из помещения</button>`; return; }
+  c.hidden = !it || space !== 'room' || tab === 'room';
+  if (it) c.innerHTML = `<span class="cr-it" title="Модуль помещения «${esc(RM.name)}»">Модуль: <b>${esc(itemName(it))}</b></span><button data-act="obj-del" data-id="${esc(it.id)}">Удалить из помещения</button><button data-act="module-to-furn" title="Сделать копию этого модуля отдельным изделием (в «Изделии»). В помещении он не изменится">Копия в «Изделие»</button>`;
+}
+
+function onPick(p, o = {}) {
+  if (paint.on && p) {
+    // пипетка: взять отделку с детали в кисть
+    if (paint.pip) { if (!p.hw) { paint.color = m.paint[p.key] || p.decor || 'white'; paint.pip = false; } renderPaintBar(); view.select(null); return; }
+    if (p.hw) return;
+    paint.open = false;
+    paint.recent = [paint.color, ...paint.recent.filter((v) => v !== paint.color)].slice(0, 8);
+    const keys = paint.scope === 'one' ? [p.key] : paint.scope === 'same' ? sameParts(built.parts, p).map((x) => x.key) : built.parts.filter((x) => x.group === p.group).map((x) => x.key);
+    commit((m) => { keys.forEach((k) => { m.paint[k] = paint.color; }); });
+    view.select(null);
+    return;
+  }
+  if (p?.hw) { sel = []; hwSel = p.hw; view.select(p.id); renderSpecs(); return; }
+  if (!p) { if (!o.add) setSel([]); return; }
+  if (o.add) setSel(sel.includes(p.key) ? sel.filter((k) => k !== p.key) : [...sel, p.key]);
+  else setSel(sel.length === 1 && sel[0] === p.key ? [] : [p.key]);
+}
+const selParts = () => sel.map((k) => built.parts.find((p) => p.key === k)).filter(Boolean);
+function setSel(keys) { sel = keys; hwSel = null; view.select(selParts().map((p) => p.id)); renderSpecs(); }
+
+// ---------- Левая панель ----------
+const JOINTS = { confirmat: 'Конфирмат', cam: 'Эксцентрик + шкант (разборная)' };
+const BACK_MODES = { nail: 'Накладная, на гвоздях', groove: 'В паз (скрытая)' };
+const opt = (obj, cur) => Object.entries(obj).map(([k, v]) => `<option value="${k}" ${k === cur ? 'selected' : ''}>${esc(typeof v === 'string' ? v : v.name)}</option>`).join('');
+const lock = (fixed, act, attrs) => `<button class="lock ${fixed ? 'on' : ''}" data-act="${act}" ${attrs} title="${fixed ? 'Зафиксировано' : 'Тянется'}" aria-pressed="${fixed}">${fixed ? 'фикс' : 'тянется'}</button>`;
+const numIn = (label, k, v, act = 'rule') => `<label>${label}<input type="number" step="any" data-act="${act}" data-k="${k}" value="${v}"></label>`;
+
+function secHtml(s, si) {
+  return `
+    <div class="sec">
+      <div class="shead">
+        <b>Секция ${si + 1}</b>
+        <label class="inl">ширина<input type="number" data-act="sec-w" data-s="${si}" value="${Math.round(s.w)}"></label>
+        ${lock(s.fixed, 'sec-lock', `data-s="${si}"`)}
+        <button class="x" data-act="del-sec" data-s="${si}" ${m.sections.length < 2 ? 'disabled' : ''} aria-label="Удалить секцию ${si + 1}">×</button>
+      </div>
+      <div class="dims two">
+        <label>Шаблон<select data-act="preset" data-s="${si}">${opt({ custom: 'Свой', ...Object.fromEntries(Object.entries(SECTION_PRESETS).map(([k, v]) => [k, v.name])) }, s.preset || 'custom')}</select></label>
+        <label>Створок на дверь<select data-act="leaves" data-s="${si}">${[1, 2, 3].map((k) => `<option ${k === s.leaves ? 'selected' : ''}>${k}</option>`).join('')}</select></label>
+      </div>
+      <div class="comps">
+        ${s.comps.map((c, ci) => ({ c, ci })).reverse().map(({ c, ci }) => `
+        <div class="comp">
+          <span class="cn">${ci + 1}</span>
+          <input type="number" class="ch" data-act="comp-h" data-s="${si}" data-c="${ci}" value="${Math.round(c.h)}" aria-label="Высота отсека ${ci + 1}">
+          ${lock(c.fixed, 'comp-lock', `data-s="${si}" data-c="${ci}"`)}
+          <button class="x" data-act="del-comp" data-s="${si}" data-c="${ci}" ${s.comps.length < 2 ? 'disabled' : ''} aria-label="Удалить отсек">×</button>
+          <div class="fr">
+            <select data-act="fill" data-s="${si}" data-c="${ci}" aria-label="Наполнение">${opt(FILLS, c.fill)}</select>
+            ${c.fill === 'drawers' ? `<input type="number" class="nd" min="1" max="8" data-act="ndr" data-s="${si}" data-c="${ci}" value="${c.drawers}" aria-label="Количество ящиков" title="Ящиков">` : ''}
+            <select data-act="front" data-s="${si}" data-c="${ci}" aria-label="Фасад">${opt(FRONTS, c.front)}</select>
+          </div>
+        </div>`).join('')}
+      </div>
+      <button class="add" data-act="add-comp" data-s="${si}">+ отсек сверху</button>
+    </div>`;
+}
+
+function renderPanel() {
+  if (roomSide()) { $('#panel').innerHTML = roomUI.panelHtml(); return; }
+  if (simple()) return renderPanelSimple();
+  const r = m.rules;
+  const isCab = m.type === 'cabinet', isFree = m.type === 'free';
+  const dims = `
+  <section class="blk">
+    <div class="hrow"><h2>${esc(PRODUCTS[m.kind]?.name || 'Изделие')}</h2><span class="hint">габариты, мм</span></div>
+    <label class="kindsel">Изделие<select data-act="kind" aria-label="Изделие">${productOptions(m.kind)}</select></label>
+    ${isFree ? freeDimsHtml() : `<div class="dims">
+      <label>Ширина<input type="number" data-act="dim" data-k="W" value="${Math.round(m.W)}"></label>
+      <label>Высота<input type="number" data-act="dim" data-k="H" value="${Math.round(m.H)}"></label>
+      <label>Глубина<input type="number" data-act="dim" data-k="D" value="${Math.round(m.D)}"></label>
+    </div>`}
+    ${isFree ? '' : isCab ? `<label class="tog"><input type="checkbox" data-act="linked" ${m.linked ? 'checked' : ''}> Связанные изменения <span class="hint">правка одного размера подгоняет соседние, габарит не меняется</span></label>
+    <div class="row2"><button data-act="open-stretch">Растяжение и фиксация…</button><button data-act="open-rules">Правила…</button></div>` : '<div class="row2" style="margin-top:12px"><button data-act="open-rules">Правила…</button></div>'}
+    ${isFree ? '' : nicheHtml()}
+  </section>`;
+  const construct = isFree ? '' : isCab ? `
+  <section class="blk">
+    <h2>Конструкция</h2>
+    <div class="dims two">
+      <label>Основание<select data-act="rule-s" data-k="base">${opt(BASES, r.base)}</select></label>
+      ${r.base === 'plinth' ? numIn('Высота цоколя', 'plinth', r.plinth) : r.base === 'legs' ? numIn('Высота опор', 'legH', r.legH) : '<span></span>'}
+      <label>Верх<select data-act="rule-s" data-k="top">${opt(TOPS, r.top)}</select></label>
+      ${r.top === 'countertop' ? numIn('Толщина столешницы', 'topT', r.topT) : '<span></span>'}
+    </div>
+    <div class="dims two"><label class="tog"><input type="checkbox" data-act="back" ${r.back ? 'checked' : ''}> Задняя стенка ХДФ</label>
+      ${r.back ? `<label>Как крепится<select data-act="rule-s" data-k="backMode">${opt(BACK_MODES, r.backMode || 'nail')}</select></label>` : '<span></span>'}</div>
+    ${r.base === 'plinth' ? `<div class="dims two">${numIn('Отступ цоколя от фасада', 'plinthSetback', r.plinthSetback)}<span></span></div>` : ''}
+    <div class="dims two"><label>Крепёж корпуса<select data-act="rule-s" data-k="joint">${opt(JOINTS, r.joint || 'confirmat')}</select></label>
+      <label class="tog" title="Детали длиннее листа режутся на части со стыком на шкантах"><input type="checkbox" data-act="rule-b" data-k="splitBig" ${r.splitBig ? 'checked' : ''}> Длинные детали — составные</label></div>
+    <div class="dims two"><label>Двери<select data-act="rule-s" data-k="doors">${opt(DOOR_SYSTEMS, r.doors)}</select></label>
+      ${r.doors === 'slide' ? `<label>Дверей-купе (0 — сами)<input type="number" min="0" max="6" data-act="rule" data-k="slideN" value="${r.slideN}"></label>` : '<span></span>'}</div>
+  </section>` : `
+  <section class="blk">
+    <h2>Конструкция стола</h2>
+    <div class="dims two">
+      ${numIn('Толщина столешницы', 'topT', r.topT)}${numIn('Отступ опор от края', 'legInset', r.legInset)}
+      ${numIn('Высота царги (0 — нет)', 'modesty', r.modesty)}${numIn('Отступ царги от заднего края', 'modestyInset', r.modestyInset)}
+    </div>
+  </section>`;
+  const mats = `
+  <section class="blk">
+    <h2>Материалы</h2>
+    <div class="dims two">
+      <label>${isCab || isFree ? 'Корпус' : 'Опоры и царга'}<select data-act="decor" data-k="body">${opt(DECORS[m.decor.body] ? DECORS : { ...DECORS, [m.decor.body]: decorName(m.decor.body) }, m.decor.body)}</select></label>
+      <label>${isCab || isFree ? 'Фасады' : 'Столешница'}<select data-act="decor" data-k="front">${opt(DECORS[m.decor.front] ? DECORS : { ...DECORS, [m.decor.front]: decorName(m.decor.front) }, m.decor.front)}</select></label>
+    </div>
+    ${more('fin-body', `${isCab || isFree ? 'Корпус' : 'Опоры'}: любой цвет RGB и текстура`, finishPicker('body'))}
+    ${more('fin-front', `${isCab || isFree ? 'Фасады' : 'Столешница'}: любой цвет RGB и текстура`, finishPicker('front'))}
+    ${islandColors((k, name) => more(`fin-${k}`, `${name}: цвет и текстура`, finishPicker(k)))}
+    ${isCab ? more('style', `Фасады и ручки: ${esc(FRONT_STYLES[m.style.front]?.name || '')}, ${esc((HANDLES[m.style.handle]?.name || '').toLowerCase())}`, styleHtml(m.style, styleAttr, { compact: true })) : ''}
+    ${isCab ? more('hwsys', `Фурнитура: ${esc(HW_SYSTEMS[m.rules.hwSys || 'std']?.name || '')}`, hwSysHtml(m.rules.hwSys, (k, v) => `data-act="hwsys" data-v="${v}"`)) : ''}
+    <p class="hint">${Object.keys(m.paint).length ? `Покрашено отдельно: ${Object.keys(m.paint).length} дет. ` : ''}Покраска деталей — кнопка «Покраска» над 3D.</p>
+  </section>`;
+  const secs = !isCab ? '' : `
+  <section class="blk">
+    <div class="hrow"><h2>Секции</h2>
+      <label class="inl addsec">+ секция<select data-act="add-sec" aria-label="Добавить секцию по шаблону"><option value="">шаблон…</option>${opt(Object.fromEntries(Object.entries(SECTION_PRESETS).map(([k, v]) => [k, v.name])))}<option value="copy">Копия последней</option></select></label>
+    </div>
+    ${m.sections.map((s, si) => secHtml(s, si)).join('')}
+  </section>`;
+  $('#panel').innerHTML = dims + islandHtml() + construct + mats + secs;
+}
+
+
+// ---------- Простой режим: путь по шагам, лишнее спрятано под «Подробнее» ----------
+const simple = () => ui.mode !== 'full';
+const openSet = new Set(ui.open || []);
+// Замеры ниши: 3 по ширине и 3 по высоте — стены и потолок редко ровные
+function nicheHtml() {
+  const n = m.niche || {}, f = (k, i, lbl) => `<label>${lbl}<input type="number" data-act="niche" data-k="${k}" data-i="${i}" value="${n[k]?.[i] > 0 ? Math.round(n[k][i]) : ''}" placeholder="—"></label>`;
+  const set = [...(n.w || []), ...(n.h || [])].some((x) => x > 0);
+  return more('niche', `Встраивается в нишу — замеры${set ? ' ✓' : ''}`, `
+    <p class="hint">Замерьте место в трёх точках. Изделие проверится по самому узкому месту с зазором ${NICHE_GAP} мм, а высокий шкаф — ещё и на подъём под потолок.</p>
+    <h3 class="cl">Ширина ниши</h3><div class="dims">${f('w', 0, 'Вверху')}${f('w', 1, 'В середине')}${f('w', 2, 'Внизу')}</div>
+    <h3 class="cl">Высота ниши</h3><div class="dims">${f('h', 0, 'Слева')}${f('h', 1, 'В середине')}${f('h', 2, 'Справа')}</div>
+    ${set ? '<button class="wide" data-act="niche-clear">Убрать замеры</button>' : ''}`);
+}
+const styleAttr = (k, v) => `data-act="style" data-k="${k}" data-v="${v}"`;
+const more = (id, title, body) => `<details class="more" data-open="${id}" ${openSet.has(id) ? 'open' : ''}><summary>${title}</summary><div class="more-in">${body}</div></details>`;
+const decorName = (v) => decorInfo(v)?.name || '';
+const swatches = (k, cur) => `${decorPal(cur, (dk) => `data-act="decor-b" data-k="${k}" data-c="${dk}"`)}<span class="hint">${esc(DECORS[cur]?.name || '')}</span>`;
+const presetNames = () => Object.fromEntries(Object.entries(SECTION_PRESETS).map(([k, v]) => [k, v.name]));
+
+// у изделия «с нуля» габариты считаются по деталям — здесь только показываем
+const freeDimsHtml = () => `<p class="fz-dims"><b>${Math.round(m.W)} × ${Math.round(m.H)} × ${Math.round(m.D)}</b> мм · деталей: ${m.free.length}</p><button data-act="goto-free">Детали — во вкладке «С нуля»</button>`;
+
+// Остров с круглым торцом: торцы, облицовка, столешница, стулья
+const ISL_CLAD = { flute: 'Рифлёная (рейки)', flat: 'Гладкая' };
+const ISL_DOORS = { 2: 'Две гнутые двери', 0: 'Глухая облицовка' };
+function islandHtml() {
+  if (!m.island) return '';
+  const I = { ...ISLAND_DEFAULT, ...m.island };
+  const n = (label, k, v, attrs = '') => `<label>${label}<input type="number" step="any" data-act="isl" data-k="${k}" value="${v}" ${attrs}></label>`;
+  return `<section class="blk">${more('island', 'Остров: торцы, облицовка, столешница', `
+    <div class="dims two"><label>Торцы<select data-act="isl-s" data-k="ends">${opt(ISLAND_ENDS, I.ends)}</select></label>
+      <label>В круглом торце<select data-act="isl-s" data-k="endDoors">${opt(ISL_DOORS, String(I.endDoors))}</select></label></div>
+    <div class="dims two">${n('Полок в торце', 'endShelves', I.endShelves, 'min="0" max="4"')}${n('Свес для сидения', 'seat', I.seat, 'min="0" max="600"')}</div>
+    <div class="dims two"><label>Облицовка<select data-act="isl-s" data-k="clad">${opt(ISL_CLAD, I.clad)}</select></label><span></span></div>
+    ${I.clad === 'flute' ? `<div class="dims three">${n('Рейка, мм', 'rib', I.rib, 'min="8"')}${n('Глубина, мм', 'ribDepth', I.ribDepth, 'min="1"')}${n('Зазор, мм', 'ribGap', I.ribGap, 'min="0"')}</div>` : ''}
+    <div class="dims two"><label class="tog"><input type="checkbox" data-act="isl-b" data-k="hob" ${I.hob ? 'checked' : ''}> Варочная панель</label>
+      ${n('Барные стулья (для вида)', 'stools', I.stools, 'min="0" max="6"')}</div>
+    <p class="hint">Круглый торец: дно, крыша и полки — фрезеровка на ЧПУ (контур в DXF), двери и цоколь — гнутые (радиус и развёртка в списке деталей). Стулья пока только для вида — эксперимент.</p>`)}</section>`;
+}
+// цвета деталей острова: столешница, облицовка, цоколь
+const islandColors = (h) => (m.island ? [['top', 'Столешница'], ['clad', 'Облицовка'], ['trim', 'Цоколь']].map(([k, name]) => h(k, name)).join('') : '');
+function renderPanelSimple() {
+  const r = m.rules, isCab = m.type === 'cabinet';
+  const step = (n, title, body) => `<section class="blk step"><h2><span class="num">${n}</span>${title}</h2>${body}</section>`;
+  const isFree = m.type === 'free';
+  const dims = step(1, `Изделие и размеры, мм`, `
+    <label class="kindsel">Изделие<select data-act="kind" aria-label="Изделие">${productOptions(m.kind)}</select></label>
+    ${isFree ? freeDimsHtml() : `<div class="dims">
+      <label>Ширина<input type="number" data-act="dim" data-k="W" value="${Math.round(m.W)}"></label>
+      <label>Высота<input type="number" data-act="dim" data-k="H" value="${Math.round(m.H)}"></label>
+      <label>Глубина<input type="number" data-act="dim" data-k="D" value="${Math.round(m.D)}"></label>
+    </div>${nicheHtml()}`}`);
+  const fill = isFree ? step(2, 'Детали', `<p class="hint">Своё изделие собирается из панелей во вкладке «С нуля».</p><button class="pri wide" data-act="goto-free">Открыть «С нуля»</button>`) : isCab ? step(2, 'Что внутри', `
+    ${m.sections.map((sec, si) => `
+    <div class="ssec">
+      <div class="ssrow">
+        <b>Секция ${si + 1}</b>
+        <select data-act="preset" data-s="${si}" aria-label="Наполнение секции ${si + 1}">${opt({ ...(sec.preset === 'custom' || !sec.preset ? { custom: 'Своё' } : {}), ...presetNames() }, sec.preset || 'custom')}</select>
+        <button class="x" data-act="del-sec" data-s="${si}" ${m.sections.length < 2 ? 'disabled' : ''} aria-label="Убрать секцию ${si + 1}" title="Убрать секцию">×</button>
+      </div>
+      ${more(`sec-${si}`, 'Подробнее: ширина, двери, полки', secHtml(sec, si))}
+    </div>`).join('')}
+    <button class="add wide" data-act="add-sec-b">+ Добавить секцию</button>`)
+    : step(2, 'Стол', `<div class="dims two">${numIn('Толщина столешницы', 'topT', r.topT)}${numIn('Высота царги (0 — нет)', 'modesty', r.modesty)}</div>`);
+  const color = step(3, 'Цвет', `
+    <h3 class="cl">${isCab || isFree ? 'Корпус' : 'Опоры'} <span class="hint">${esc(decorName(m.decor.body))}</span></h3>${finishPicker('body')}
+    <h3 class="cl">${isCab || isFree ? 'Фасады' : 'Столешница'} <span class="hint">${esc(decorName(m.decor.front))}</span></h3>${finishPicker('front')}
+    ${islandColors((k, name) => `<h3 class="cl">${name} <span class="hint">${esc(decorName(finCurrent(k)))}</span></h3>${finishPicker(k)}`)}
+    ${isCab ? more('style', `Фасады и ручки: ${esc(FRONT_STYLES[m.style.front]?.name || '')}, ${esc((HANDLES[m.style.handle]?.name || '').toLowerCase())}`, styleHtml(m.style, styleAttr, { compact: true })) : ''}
+    ${isCab ? more('hwsys', `Фурнитура: ${esc(HW_SYSTEMS[m.rules.hwSys || 'std']?.name || '')}`, hwSysHtml(m.rules.hwSys, (k, v) => `data-act="hwsys" data-v="${v}"`)) : ''}
+    <p class="hint">Отдельные детали — кнопка «Покраска» над 3D.</p>`);
+  const constr = isCab ? `<section class="blk">${more('constr', 'Конструкция: основание, верх, задняя стенка', `
+    <div class="dims two">
+      <label>Основание<select data-act="rule-s" data-k="base">${opt(BASES, r.base)}</select></label>
+      ${r.base === 'plinth' ? numIn('Высота цоколя', 'plinth', r.plinth) : r.base === 'legs' ? numIn('Высота опор', 'legH', r.legH) : '<span></span>'}
+      <label>Верх<select data-act="rule-s" data-k="top">${opt(TOPS, r.top)}</select></label>
+      ${r.top === 'countertop' ? numIn('Толщина столешницы', 'topT', r.topT) : '<span></span>'}
+    </div>
+    <div class="dims two"><label class="tog"><input type="checkbox" data-act="back" ${r.back ? 'checked' : ''}> Задняя стенка ХДФ</label>
+      ${r.back ? `<label>Как крепится<select data-act="rule-s" data-k="backMode">${opt(BACK_MODES, r.backMode || 'nail')}</select></label>` : '<span></span>'}</div>
+    ${r.base === 'plinth' ? `<div class="dims two">${numIn('Отступ цоколя от фасада', 'plinthSetback', r.plinthSetback)}<span></span></div>` : ''}
+    <div class="dims two"><label>Крепёж корпуса<select data-act="rule-s" data-k="joint">${opt(JOINTS, r.joint || 'confirmat')}</select></label>
+      <label class="tog" title="Детали длиннее листа режутся на части со стыком на шкантах"><input type="checkbox" data-act="rule-b" data-k="splitBig" ${r.splitBig ? 'checked' : ''}> Длинные детали — составные</label></div>
+    <div class="dims two"><label>Двери<select data-act="rule-s" data-k="doors">${opt(DOOR_SYSTEMS, r.doors)}</select></label></div>`)}</section>` : '';
+  $('#panel').innerHTML = dims + islandHtml() + fill + color + constr
+    + `<p class="hint pad more-hint">Покраска отдельных деталей, правила, фиксация размеров, вкладка «Детали» — в <button class="link" data-act="mode-full">полном режиме</button>.</p>`;
+}
+document.addEventListener('toggle', (e) => {
+  const id = e.target.dataset?.open;
+  if (!id) return;
+  e.target.open ? openSet.add(id) : openSet.delete(id);
+  ui.open = [...openSet]; saveUi();
+}, true);
+
+// ---------- Стартовый экран ----------
+// Значки карточек стартового экрана: простые линии в цвет акцента (свои, без файлов)
+const ST_ICON = {
+  pick: '<rect x="4" y="3" width="16" height="18" rx="1.5"/><path d="M12 3v18M9.5 11v2M14.5 11v2"/>',
+  sketch: '<path d="M4 20h4L19 9l-4-4L4 16z"/><path d="M13.5 6.5l4 4"/><path d="M4 20l16 0" stroke-dasharray="2 2"/>',
+  'ai-piece': '<rect x="3" y="6" width="18" height="13" rx="2"/><circle cx="12" cy="12.5" r="3.5"/><path d="M8 6l1.5-2.5h5L16 6"/>',
+  free: '<rect x="3" y="13" width="8" height="8" rx="1"/><rect x="13" y="13" width="8" height="8" rx="1"/><rect x="8" y="3" width="8" height="8" rx="1"/>',
+  room: '<path d="M3 21V8l9-5 9 5v13"/><path d="M3 21h18M8 21v-6h8v6"/>',
+  'ai-plan': '<path d="M3 4h18v16H3z"/><path d="M11 4v7H3M11 15v5M15 11h6M15 11v3"/>',
+  'ai-room': '<rect x="3" y="6" width="18" height="13" rx="2"/><path d="M6 16l4-4 3 3 2-2 3 3"/><path d="M8 6l1.5-2.5h5L16 6"/>',
+};
+const stCard = (k, title, text, ai = false) => `<button class="card${ai ? ' ai-card' : ''}" data-st="${k}"><svg class="st-ic" viewBox="0 0 24 24" aria-hidden="true">${ST_ICON[k]}</svg><b>${esc(title)}${ai ? ' <span class="ai-tag">ИИ</span>' : ''}</b><span>${esc(text)}</span></button>`;
+function openStart() {
+  const st = $('#start');
+  const hasSaved = (() => { try { return !!localStorage.getItem(KEY); } catch (e) { return false; } })();
+  st.innerHTML = `<div class="start-box" role="dialog" aria-modal="true" aria-label="Начало работы">
+    <div class="st-head"><button class="back" data-st="back" hidden>← Назад</button><h1>Что будем делать?</h1></div>
+    <p class="st-sub">Мебель 3D — от эскиза до раскроя и присадки. Всё считается на этом компьютере.</p>
+    <h2 class="st-grp">Мебель</h2>
+    <div class="cards">
+      ${stCard('pick', 'Выбрать изделие', `Шкафы, прихожие, кухня, ванная, столы — ${Object.keys(PRODUCTS).length - 1} видов с картинками. Потом поменяете всё что нужно.`)}
+      ${stCard('sketch', 'По эскизу или чертежу', 'Фото, скан, PDF или снимок экрана. Программа сама найдёт перегородки, двери и ящики.')}
+      ${stCard('ai-piece', 'По фото мебели', 'Фото готовой мебели или эскиз от руки → модель из каталога программы. Онлайн, по вашему ключу Claude.', true)}
+      ${stCard('free', 'Собрать с нуля', 'Из отдельных панелей, как конструктор: для мебели, которой нет в списке.')}
+    </div>
+    <h2 class="st-grp">Помещение</h2>
+    <div class="cards three">
+      ${stCard('room', 'Спланировать помещение', 'Кухня, гостиная, спальня, прихожая, детская, кабинет, гардеробная, ванная и другие: стены, окна, модули и техника.')}
+      ${stCard('ai-plan', 'По плану квартиры', 'План от застройщика, скан или PDF → комната с размерами, окнами и дверями. Онлайн, по вашему ключу Claude.', true)}
+      ${stCard('ai-room', 'Помещение по фото', 'Фото кухни или комнаты → план со стенами, окнами и модулями. Онлайн, по вашему ключу Claude.', true)}
+    </div>
+    <div class="st-kinds" hidden>
+      <h2>Какое изделие?</h2>
+      <div class="st-cat"></div>
+    </div>
+    <form class="st-size" hidden>
+      <h2>Размеры, мм</h2>
+      <div class="dims">
+        <label>Ширина<input name="W" type="number" min="200" max="5000"></label>
+        <label>Высота<input name="H" type="number" min="200" max="3000"></label>
+        <label>Глубина<input name="D" type="number" min="150" max="1200"></label>
+      </div>
+      <button class="pri big">Создать</button>
+    </form>
+    <div class="st-recent" hidden><h2>Недавние проекты</h2><div class="rl"></div></div>
+    <div class="st-links">
+      ${hasSaved ? `<button data-st="continue">Продолжить изделие: ${esc(furn.name)}</button>` : ''}
+      ${RM && RM.items.length ? `<button data-st="room-continue">Продолжить помещение: ${esc(RM.name)} (${RM.items.length})</button>` : ''}
+      <button data-st="example">Пример: шкаф 30605977</button>
+      <button data-st="open">Открыть проект или файл Базиса…</button>
+      <button data-act="lang" class="st-lang">${lang === 'en' ? 'Русский' : 'English'}</button>
+    </div>
+  </div>`;
+  st.hidden = false;
+  // последние проекты из «Мои файлы» — открыть одним щелчком
+  projList().then((a) => {
+    const cur = [furn?.pid, RM?.pid], list = sortProjects(a).filter((p) => !cur.includes(p.pid)).slice(0, 4), box = st.querySelector('.st-recent');
+    if (!box || !list.length) return;
+    box.querySelector('.rl').innerHTML = list.map((p) => `<button data-st-pid="${esc(p.pid)}">${p.thumb ? `<img src="${esc(p.thumb)}" alt="">` : '<span class="nt"></span>'}<b>${esc(p.name)}</b><span>${p.project === 'room' ? 'Помещение · ' : ''}${esc(files.when(p.saved))}</span></button>`).join('')
+      + '<button data-st="files" class="all"><b>Все проекты →</b><span>вкладка «Мои файлы»</span></button>';
+    box.hidden = false;
+  }).catch(() => {});
+  let kind = null;
+  // каталог с картинками: поиск и группы
+  const cst = { q: '', cat: '' }, catBox = st.querySelector('.st-cat');
+  const drawCat = () => { catBox.innerHTML = catalogHtml(cst, (k) => `data-st-kind="${k}"${k === kind ? ' aria-pressed="true"' : ''}`, { size: 84 }); };
+  drawCat(); bindCatalog(catBox, cst, drawCat);
+  st.onclick = (e) => {
+    const b = e.target.closest('[data-st],[data-st-kind],[data-st-pid]');
+    if (e.target === st) return closeStart();
+    if (!b) return;
+    if (b.dataset.stPid) { projRead(b.dataset.stPid).then((d) => openProject(d)).catch((err) => alertBox(`Не удалось открыть: ${err.message}`)); return; }
+    if (b.dataset.st === 'files') { closeStart(); setTab('files'); return; }
+    if (b.dataset.stKind) {
+      kind = b.dataset.stKind;
+      st.querySelectorAll('.kind, .cat-card').forEach((x) => x.classList.toggle('on', x === b));
+      const P = PRODUCTS[kind], f = st.querySelector('.st-size');
+      f.W.value = P.W; f.H.value = P.H; f.D.value = P.D;
+      f.querySelector('h2').textContent = `${P.name}: размеры, мм`;
+      f.hidden = false; f.scrollIntoView({ block: 'nearest' }); f.W.focus();
+      return;
+    }
+    const a = b.dataset.st;
+    if (a === 'pick') { st.querySelector('.start-box').classList.add('picking'); st.querySelector('.st-kinds').hidden = false; st.querySelector('[data-st="back"]').hidden = false; st.querySelectorAll('.card').forEach((x) => x.classList.toggle('on', x === b)); }
+    if (a === 'back') {
+      const f = st.querySelector('.st-size');
+      if (!f.hidden) { f.hidden = true; kind = null; st.querySelectorAll('.cat-card.on').forEach((x) => x.classList.remove('on')); }
+      else { st.querySelector('.start-box').classList.remove('picking'); st.querySelector('.st-kinds').hidden = true; b.hidden = true; st.querySelectorAll('.card').forEach((x) => x.classList.remove('on')); }
+    }
+    if (a === 'sketch') { closeStart(); setSpace('furn'); sketch.open({ onBack: () => { if (simple()) openStart(); } }); }
+    if (a === 'continue') { closeStart(); setSpace('furn'); }
+    if (a === 'free') { closeStart(); setSpace('furn', 'free'); }
+    if (a === 'room-continue') { closeStart(); setSpace('room', 'room'); }
+    if (a === 'room') { closeStart(); newRoomSpace(); }
+    if (a === 'ai-piece' || a === 'ai-room' || a === 'ai-plan') { closeStart(); aiGen.open(a.slice(3)); }
+    if (a === 'example') { closeStart(); setSpace('furn', null); commit(() => { m = exampleWardrobe(); }); setTab('asm'); view.reframe(m); }
+    if (a === 'open') { closeStart(); $('#file').click(); }
+  };
+  st.querySelector('.st-size').onsubmit = (e) => {
+    e.preventDefault();
+    const f = e.target, v = (k) => +f[k].value || PRODUCTS[kind][k];
+    closeStart();
+    setSpace('furn', null);
+    commit(() => { m = newProduct(kind, { W: v('W'), H: v('H'), D: v('D') }); });
+    setTab('asm');
+    view.reframe(m);
+    if (kind === 'free') setTab('free');
+  };
+}
+function closeStart() { $('#start').hidden = true; $('#start').innerHTML = ''; }
+
+// ---------- Режим: простой / полный ----------
+function setMode(mode) {
+  ui.mode = mode; saveUi();
+  document.body.classList.toggle('simple', mode !== 'full');
+  document.querySelectorAll('[data-mode]').forEach((b) => b.setAttribute('aria-pressed', b.dataset.mode === mode));
+  if (mode !== 'full') { if (tab === 'parts') setTab('asm'); paint.on = false; }
+  updateNext();
+  render();
+}
+
+
+// ---------- Проверка: ошибки и предупреждения по порядку ----------
+const plural = (n, a, b, c) => `${n} ${n % 10 === 1 && n % 100 !== 11 ? a : n % 10 >= 2 && n % 10 <= 4 && (n % 100 < 10 || n % 100 >= 20) ? b : c}`;
+const issueCount = () => {
+  const e = issues.filter((x) => x.level === 'error').length, w = issues.length - e;
+  return [e ? plural(e, 'ошибка', 'ошибки', 'ошибок') : '', w ? plural(w, 'замечание', 'замечания', 'замечаний') : ''].filter(Boolean).join(', ');
+};
+const fixButtons = (x, i) => `${x.fixes.map((f, fi) => `<button class="${fi === 0 ? 'pri' : ''}" data-act="iss-fix" data-i="${i}" data-f="${fi}">${esc(f.label)}</button>`).join('')}${x.keys.length ? `<button data-act="iss-show" data-i="${i}">Показать</button>` : ''}`;
+function issuesHtml() {
+  if (!issues.length) return '<section class="blk ok">Проверка: всё в порядке ✓</section>';
+  return `<section class="blk issues"><div class="hrow"><h3>Проверка: ${issueCount()}</h3><button data-act="iss-steps">По шагам</button></div>
+    <ol>${issues.map((x, i) => `<li class="iss ${x.level}"><span class="lv">${x.level === 'error' ? 'Ошибка' : 'Замечание'}</span> ${esc(x.text)}
+      ${x.why ? `<span class="why">${esc(x.why)}</span>` : ''}<div class="fx">${fixButtons(x, i)}</div></li>`).join('')}</ol></section>`;
+}
+function renderIssueBadge() {
+  const b = $('#issbtn');
+  if (roomSide()) {
+    const e = roomIssues.filter((x) => x.level === 'error').length, w = roomIssues.length - e;
+    b.hidden = !roomIssues.length; b.className = `issbtn ${e ? 'error' : 'warn'}`;
+    b.textContent = [e ? plural(e, 'ошибка', 'ошибки', 'ошибок') : '', w ? plural(w, 'замечание', 'замечания', 'замечаний') : ''].filter(Boolean).join(', ');
+    return;
+  }
+  const e = issues.filter((x) => x.level === 'error').length;
+  b.hidden = !issues.length;
+  b.className = `issbtn ${e ? 'error' : 'warn'}`;
+  b.textContent = issueCount();
+  const dot = document.querySelector('.mnav-dot'); if (dot) dot.hidden = !issues.length;
+}
+const toast = $('#toast');
+function showToast(x) {
+  toast.innerHTML = `<b>Похоже на ошибку:</b> ${esc(x.text)}<div class="fx">${x.fixes[0] ? `<button class="pri" data-act="iss-fix" data-i="${issues.indexOf(x)}" data-f="0">${esc(x.fixes[0].label)}</button>` : ''}<button data-act="iss-steps">Разобрать по шагам</button><button class="x" data-act="toast-close" aria-label="Закрыть">×</button></div>`;
+  toast.hidden = false;
+}
+function hideToast() { toast.hidden = true; }
+let noteT = 0;
+function showNote(t) {
+  toast.innerHTML = `${esc(t)}<div class="fx"><button class="x" data-act="toast-close" aria-label="Закрыть">×</button></div>`;
+  toast.hidden = false;
+  clearTimeout(noteT); noteT = setTimeout(hideToast, 5000);
+}
+let stepAt = 0;
+function openSteps(i = 0) {
+  hideToast();
+  view.select(null);
+  if (!issues.length) {
+    openModal('Проверка', '<p class="ok-big">Всё в порядке ✓<br><span class="hint">Ошибок и замечаний нет.</span></p><div class="row2"><button class="pri" data-act="close">Готово</button></div>');
+    return;
+  }
+  stepAt = Math.max(0, Math.min(i, issues.length - 1));
+  const x = issues[stepAt];
+  openModal('Проверка по шагам', `
+    <p class="stepn">Шаг ${stepAt + 1} из ${issues.length}</p>
+    <div class="iss big ${x.level}"><span class="lv">${x.level === 'error' ? 'Ошибка' : 'Замечание'}</span>
+      <p>${esc(x.text)}</p>${x.why ? `<p class="why">${esc(x.why)}</p>` : ''}
+      <div class="fx">${fixButtons(x, stepAt)}</div></div>
+    <div class="row2 stepnav"><button data-act="step-prev" ${stepAt ? '' : 'disabled'}>← Предыдущая</button><button data-act="step-next">${stepAt < issues.length - 1 ? 'Следующая →' : 'Закрыть'}</button></div>`);
+  if (x.keys.length) view.select(x.keys);
+}
+function applyFix(i, f) {
+  const x = issues[i];
+  if (!x?.fixes[f]) return;
+  const inSteps = !modal.hidden;
+  commit((m) => { x.fixes[f].apply(m); });
+  view.reframe(m);
+  if (inSteps) openSteps(stepAt);
+}
+document.addEventListener('click', (e) => {
+  const el = e.target.closest('[data-act]');
+  if (!el) return;
+  const a = el.dataset.act;
+  if (a === 'iss-fix') applyFix(+el.dataset.i, +el.dataset.f);
+  if (a === 'iss-show') { const x = issues[+el.dataset.i]; sel = []; view.select(x.keys); }
+  if (a === 'iss-steps') { if (roomSide()) { showSide('r', true); $('#specs').querySelector('.issues')?.scrollIntoView({ behavior: 'smooth' }); return; } openSteps(0); }
+  if (a === 'to-room') setTab('room');
+  if (a === 'leave-module') leaveModule();
+  if (a === 'module-to-furn') moduleToFurn();
+  if (a === 'obj-del') delRoomItem(el.dataset.id || objFocus || roomSel);
+  if (a === 'oc-rot' && objIt()) commitRoom((R) => { const it = R.items.find((x) => x.id === objFocus); if (it.wall !== 'free') { const bx = RB.items.find((x) => x.it.id === it.id)?.box; it.cx = bx ? bx[0] + bx[3] / 2 : R.room.W / 2; it.cz = bx ? bx[2] + bx[5] / 2 : R.room.D / 2; it.rot = { b: 0, l: 90, r: 270, f: 180 }[it.wall] || 0; it.wall = 'free'; } it.rot = ((it.rot || 0) + 90) % 360; });
+  if (a === 'oc-dup' && objIt()) commitRoom((R) => { const s0 = R.items.find((x) => x.id === objFocus), c = JSON.parse(JSON.stringify(s0)); c.id = newId('i'); if (c.wall === 'free') c.cx += dimsOf(c).W + 50; else c.u = (c.u || 0) + dimsOf(c).W + 20; R.items.push(c); roomSel = c.id; objFocus = c.id; });
+  if (a === 'oc-plan') { roomSel = objFocus; setTab('room'); }
+
+  if (a === 'toast-close') hideToast();
+  if (a === 'next-step') { const n = nextStep(); if (n) setTab(n); return; }
+  if (a === 'theme') setTheme(!document.body.classList.contains('dark'));
+  if (a === 'lang') { setLang(lang === 'en' ? 'ru' : 'en'); langLabels(); }
+  if (a === 'photo') photo.open();
+  if (a === 'video') video.open();
+  if (a === 'look-reset') { view.setLook({ explode: 0, ghost: 0, dims: false, hw: true }); document.querySelectorAll('[data-look]').forEach((x) => { if (x.type === 'checkbox') { if (x.dataset.look !== 'real') x.checked = x.dataset.look === 'hw'; } else if (x.tagName !== 'SELECT') x.value = 0; }); }
+  if (a === 'step-prev') openSteps(stepAt - 1);
+  if (a === 'step-next') { if (stepAt < issues.length - 1) openSteps(stepAt + 1); else { closeModal(); view.select(null); } }
+});
+
+// ---------- Правая панель: спецификация ----------
+function renderSpecs() {
+  if (roomSide()) { $('#specs').innerHTML = roomUI.specsHtml(); return; }
+  const s = built.summary;
+  const cl = cutList(built.parts);
+  const isCab = m.type === 'cabinet';
+  $('#specs').innerHTML = `
+  <section class="blk main">
+    <h2>${esc(m.name)}</h2>
+    <dl class="kv">
+      <dt>Изделие</dt><dd>${esc(PRODUCTS[m.kind]?.name || '')}</dd>
+      <dt>Габариты</dt><dd>${s.size} мм</dd>
+      ${isCab ? `<dt>Секций</dt><dd>${s.sections}</dd><dt>Дверей</dt><dd>${s.doors}</dd><dt>Ящиков</dt><dd>${s.drawers}</dd>` : ''}
+      <dt>Деталей</dt><dd>${s.parts}</dd>
+      <dt>ЛДСП</dt><dd>${n1((s.area.body || 0) + (s.area.front || 0) + (s.area.box || 0))} м²</dd>
+      <dt>Кромка</dt><dd>${Object.entries(s.edge).map(([k, v]) => `${mm(k)} мм: ${n1(v)} м`).join('<br>') || '—'}</dd>
+    </dl>
+  </section>
+  ${issuesHtml()}
+  ${selHtml()}
+  <details class="blk"><summary>Материалы</summary>
+    <dl class="kv">${Object.entries(s.area).map(([k, v]) => `<dt>${MAT_NAMES[k]}</dt><dd>${n1(v)} м²</dd>`).join('')}</dl>
+  </details>
+  <details class="blk" data-open="hw" ${openSet.has('hw') ? 'open' : ''}><summary>Фурнитура (${Object.keys(built.hardware).length} наименований)</summary>
+    <p class="hint">Нажмите на строку — что это, размеры, присадка, как ставить.</p>
+    ${Object.entries(built.hardware).sort((a, b) => a[0].localeCompare(b[0], 'ru')).map(([k, v]) => `<details class="hw-row"><summary><span>${esc(k)}</span><b>${v}</b></summary>${hwCard(k, null)}</details>`).join('')}
+  </details>
+  <details class="blk"><summary>Детали (${cl.length} позиций)</summary>
+    <div class="tw"><table><thead><tr><th>Деталь</th><th>Д</th><th>Ш</th><th>Т</th><th>Шт</th></tr></thead>
+    <tbody>${cl.map((r, i) => `<tr ${simple() ? '' : `class="lnk" data-act="row-part" data-i="${i}"`}><td>${esc(r.name)}</td><td>${n1(r.L)}</td><td>${n1(r.Wd)}</td><td>${r.T}</td><td>${r.qty}</td></tr>`).join('')}</tbody></table></div>
+  </details>`;
+}
+
+// Выделение: одна деталь — размеры; несколько (Cmd/Ctrl + щелчок) — сводка, покраска и настройки дверей.
+// Справка по одной позиции фурнитуры (щелчок по ней в 3D или строка в списке «Фурнитура»)
+let hwSel = null;
+function hwCard(name, n) {
+  const i = hwInfo(name);
+  const row = (k, v) => (v ? `<dt>${k}</dt><dd>${esc(v)}</dd>` : '');
+  const link = i?.link ? `<p class="hw-link"><a href="${esc(i.link)}" target="_blank" rel="noopener">${esc(i.site || 'Сайт производителя')} ↗</a><br><span class="hint">Модель в 3D — наша, упрощённая; точные размеры и присадка — в каталоге производителя.</span></p>` : '';
+  return `${i ? `<p>${esc(i.what)}</p>${i.sys ? `<p class="hw-sys">${esc(i.sys)}</p>` : ''}<dl class="kv hw-kv">${row('Материалы', i.mat)}${row('Размер', i.size)}${row('Присадка', i.holes)}${row('Монтаж', i.how)}${row('Совет', i.tip)}</dl>${link}` : '<p class="hint">Справки по этой позиции пока нет.</p>'}
+    ${n != null ? `<p class="hint">В изделии: ${n} шт.</p>` : ''}<div class="row2"><button data-act="hw-show" data-n="${esc(name)}">Показать все в 3D</button></div>`;
+}
+function hwSelHtml() {
+  const h = hwSel, n = built.hardware[h.name];
+  return `<section class="blk pick"><h3>Фурнитура: ${esc(h.label || h.name)}</h3><p class="hint">${esc(h.name)} · ${esc(h.where || '')}</p>${hwCard(h.name, n)}
+    <div class="row2"><button data-act="sel-clear">Снять выделение</button></div></section>`;
+}
+function selHtml() {
+  if (hwSel) return hwSelHtml();
+  const ps = selParts();
+  const tip = '<p class="hint">Cmd (Mac) или Ctrl (Windows) + щелчок — выбрать несколько деталей. Esc — снять выделение.</p>';
+  if (!ps.length) return `<p class="hint pad">Нажмите на деталь в 3D, чтобы увидеть её размеры.<br>Cmd / Ctrl + щелчок — несколько деталей.</p>`;
+  const one = ps.length === 1 ? ps[0] : null;
+  const counts = {};
+  ps.forEach((p) => { counts[p.name] = (counts[p.name] || 0) + 1; });
+  const area = ps.reduce((a, p) => a + (p.L * p.Wd) / 1e6, 0);
+  const head = one
+    ? `<h3>Выбрано: ${esc(one.name)}</h3><p>${n1(one.L)} × ${n1(one.Wd)} × ${one.T} мм · ${matName(one)} · ${esc(one.decorName)}<br>Кромка: ${one.edges.map((e) => (e ? mm(e) : '–')).join(' / ')}${one.note ? `<br><b>Примечание:</b> ${esc(one.note)}` : ''}</p>${simple() ? '' : `<button data-act="show-part" data-k="${esc(one.key)}">Открыть во вкладке «Детали»</button>`}`
+    : `<h3>Выбрано деталей: ${ps.length}</h3><p>${Object.entries(counts).map(([k, v]) => `${esc(k)} × ${v}`).join(', ')}<br>Площадь: ${n1(area)} м²</p>`;
+  const paintRow = `<div class="sel-paint"><span class="hint">Покрасить ${one ? 'деталь' : 'выбранные'}:</span>${decorPal(null, (k) => `data-act="sel-paint" data-c="${k}"`)}</div>`;
+  return `<section class="blk pick">${head}${doorHtml(ps)}${one ? shapeHtml(one) : ''}${paintRow}
+    <div class="row2"><button data-act="sel-clear">Снять выделение</button></div>${one ? tip : ''}</section>`;
+}
+// «Форма детали»: срезать или скруглить углы, косой торец (срез на всю сторону), наклон в «С нуля».
+const SHP_T = { '': 'Прямой', cut: 'Срез', round: 'Скругление' };
+let shpOpen = false;
+function shapeHtml(p) {
+  if (p.prism || p.bent || p.mat === 'hw' || !p.box) return '';
+  const sh = m.shape?.[p.key] || {}, c = sh.c || [], ax = thickAx(p), [ua, va] = faceAxes(ax);
+  const U = p.box[3 + ua], V = p.box[3 + va], names = CORNER_NAMES[ax];
+  // превью: деталь, как её видно (y вверх), с размерами по сторонам
+  const k = 150 / Math.max(U, V), w = U * k, h = V * k, flipV = ax !== 1;
+  const pts = panelOutline(U, V, c).pts.map(([u, v]) => `${(6 + u * k).toFixed(1)},${(6 + (flipV ? V - v : v) * k).toFixed(1)}`).join(' ');
+  // углы на превью — места подписей 1–4 (как в списке ниже)
+  const P = [[0, 0], [U, 0], [U, V], [0, V]].map(([u, v]) => [6 + u * k, 6 + (flipV ? V - v : v) * k]);
+  const svg = `<svg class="shp-svg" viewBox="0 0 ${w + 12} ${h + 12}" width="${w + 12}" height="${h + 12}"><polygon points="${pts}"/>${P.map(([x, y], i) => `<text x="${x + (x > w / 2 ? -9 : 9)}" y="${y + (y > h / 2 ? -5 : 13)}" text-anchor="middle">${i + 1}</text>`).join('')}</svg>`;
+  const row = (i) => {
+    const q = c[i] || {}, t = q.a > 0 ? q.t || 'cut' : '';
+    return `<div class="shp-row"><span class="shp-n">${i + 1}</span><div class="shp-c"><span class="shp-l">${names[i]}</span><div class="shp-in">
+      <select data-act="shp-t" data-i="${i}">${Object.entries(SHP_T).map(([v, l]) => `<option value="${v}" ${v === t ? 'selected' : ''}>${l}</option>`).join('')}</select>
+      ${t ? `<input type="number" min="1" step="1" data-act="shp-a" data-i="${i}" value="${Math.round(q.a)}" title="${t === 'round' ? 'Радиус, мм' : 'Срез по горизонтали на превью, мм'}">` : ''}
+      ${t === 'cut' ? `<input type="number" min="1" step="1" data-act="shp-b" data-i="${i}" value="${Math.round(q.b || q.a)}" title="Срез по вертикали на превью, мм">` : ''}</div></div></div>`;
+  };
+  const tilt = m.type === 'free' ? `<label class="lbl">Наклон детали</label><div class="shp-row"><select data-act="shp-tax">${Object.entries(TILT_AX).map(([v, l]) => `<option value="${v}" ${v === (sh.tilt?.ax || 'x') ? 'selected' : ''}>${l}</option>`).join('')}</select>
+      <input type="number" min="-80" max="80" step="1" data-act="shp-deg" value="${Math.round(sh.tilt?.deg || 0)}" title="Угол, градусов">°</div>` : '';
+  const any = c.some((q) => q?.a > 0) || +sh.tilt?.deg;
+  return `<details class="shp" ${shpOpen || any ? 'open' : ''}><summary>Форма детали${any ? ' · изменена' : ''}</summary>
+    <div class="shp-box">${svg}<p class="hint">${Math.round(U)} × ${Math.round(V)} мм. Срез угла на всю сторону — косой торец.</p></div>
+    ${[0, 1, 2, 3].map(row).join('')}
+    <div class="row2"><button data-act="shp-all" data-t="round">Скруглить все углы R50</button><button data-act="shp-all" data-t="cut">Срезать все углы 50</button>${any ? '<button data-act="shp-reset">Сбросить форму</button>' : ''}</div>
+    ${tilt}<p class="hint">Форма уходит в раскрой (контур для ЧПУ в DXF), на чертежи и в 3D.</p></details>`;
+}
+const segBtns = (act, f, obj, cur) => `<div class="seg">${Object.entries(obj).map(([k, v]) => `<button data-act="${act}" data-f="${f}" data-v="${k}" aria-pressed="${k === cur}">${esc(v)}</button>`).join('')}</div>`;
+const same = (arr) => (arr.length && arr.every((x) => x === arr[0]) ? arr[0] : null);
+function doorHtml(ps) {
+  if (m.type !== 'cabinet') return '';
+  const doors = ps.filter((p) => p.name === 'Дверь' && p.fold !== 2), fronts = ps.filter((p) => p.name === 'Фасад ящика'), slides = ps.filter((p) => p.name === 'Дверь-купе');
+  let h = '';
+  if (doors.length) {
+    const many = doors.length > 1 ? ` (${doors.length})` : '';
+    const secs = [...new Set(doors.map((d) => d.sec))];
+    const canSplit = doors.some((d) => d.comps && d.comps[1] > d.comps[0]);
+    const canUp = doors.some((d) => { const cs = m.sections[d.sec].comps; return cs[d.comps[1] + 1]?.front === 'door'; });
+    const canDown = doors.some((d) => { const cs = m.sections[d.sec].comps; return d.comps[0] > 0 && cs[d.comps[0] - 1]?.front === 'door'; });
+    h += `<div class="door-cfg"><h4>Дверь${many}</h4>
+      <label class="lbl">Петли — с какой стороны</label>${segBtns('door-cfg', 'hinge', { l: 'Слева', r: 'Справа' }, same(doors.map((d) => d.hinge)))}
+      <label class="lbl">Как открывается</label>${segBtns('door-cfg', 'mech', DOOR_MECH, same(doors.map((d) => d.mech || 'hinge')))}
+      <label class="lbl">Ручка</label>${segBtns('door-cfg', 'handle', HANDLE_DIRS, same(doors.map((d) => d.handleDir || 'auto')))}
+      <label class="lbl">Створок в секции${secs.length > 1 ? 'ях' : ''}</label>${segBtns('sel-leaves', 'leaves', { 1: 'Одна большая', 2: 'Две (двойная)', 3: 'Три' }, String(same(secs.map((si) => m.sections[si].leaves))))}
+      <label class="lbl">Одна дверь на несколько секций</label>
+      <div class="row2"><button data-act="door-join" ${doors.some((d) => Math.max(...(d.secs || [d.sec])) < m.sections.length - 1) ? '' : 'disabled'}>Объединить с секцией справа</button>
+        <button data-act="door-unjoin" ${doors.some((d) => (d.secs || []).length > 1) ? '' : 'disabled'}>Отдельные двери по секциям</button></div>
+      <label class="lbl">Двери друг над другом</label>
+      <div class="row2"><button data-act="door-split" ${canSplit ? '' : 'disabled'} title="Отдельная дверь на каждый отсек">Разделить по полкам</button>
+        <button data-act="door-merge-up" ${canUp ? '' : 'disabled'}>Объединить с верхней</button>
+        <button data-act="door-merge-down" ${canDown ? '' : 'disabled'}>Объединить с нижней</button></div>
+      <div class="row2"><button data-act="door-open">Открыть / закрыть</button><button data-act="to-slide">Сделать купе</button></div></div>`;
+  }
+  if (fronts.length && !doors.length) h += `<div class="door-cfg"><h4>Фасад ящика${fronts.length > 1 ? ` (${fronts.length})` : ''}</h4><label class="lbl">Ручка</label>${segBtns('door-cfg', 'handle', HANDLE_DIRS, same(fronts.map((d) => d.handleDir || 'auto')))}</div>`;
+  if (slides.length) h += `<div class="door-cfg"><h4>Купе</h4><label class="lbl">Сколько дверей</label>${segBtns('slide-n', 'n', { 0: 'Сами', 2: '2', 3: '3', 4: '4' }, String(m.rules.slideN || 0))}
+      <p class="hint">Сейчас дверей: ${slideCount(m)}. Двойной щелчок по двери — откатить её.</p>
+      <div class="row2"><button data-act="to-hinged">Сделать распашными</button></div></div>`;
+  return h;
+}
+
+// ---------- Вкладка «Детали» ----------
+function renderParts() {
+  const cl = cutList(built.parts);
+  partRow = Math.min(partRow, cl.length - 1);
+  const row = cl[partRow];
+  const p = built.parts.find((x) => x.key === row.keys[0]);
+  $('#plist').innerHTML = `<table><thead><tr><th>Деталь</th><th>Д × Ш</th><th>Шт</th></tr></thead><tbody>${cl.map((r, i) => `
+    <tr class="lnk ${i === partRow ? 'cur' : ''}" data-act="row-part" data-i="${i}"><td><span class="sw" style="background:${esc(built.parts.find((x) => x.key === r.keys[0]).color)}"></span>${esc(r.name)}</td><td>${n1(r.L)} × ${n1(r.Wd)}</td><td>${r.qty}</td></tr>`).join('')}</tbody></table>`;
+  $('#pinfo').innerHTML = `
+    <h2>${esc(row.name)}</h2>
+    <dl class="kv">
+      <dt>Длина</dt><dd>${n1(row.L)} мм</dd><dt>Ширина</dt><dd>${n1(row.Wd)} мм</dd><dt>Толщина</dt><dd>${row.T} мм</dd>
+      <dt>Количество</dt><dd>${row.qty} шт</dd><dt>Материал</dt><dd>${matName(row)}</dd><dt>Декор</dt><dd>${esc(row.decorName)}</dd>
+      <dt>Кромка Д1 / Д2</dt><dd>${row.edges.slice(0, 2).map((e) => (e ? mm(e) : '–')).join(' / ')}</dd>
+      <dt>Кромка Ш1 / Ш2</dt><dd>${row.edges.slice(2).map((e) => (e ? mm(e) : '–')).join(' / ')}</dd>
+    </dl>
+    <p class="legend"><span style="background:${EDGE_COLORS.thick}"></span>кромка ${mm(m.rules.edgeVisible)} мм&nbsp; <span style="background:${EDGE_COLORS.thin}"></span>кромка ${mm(m.rules.edgeHidden)} мм</p>
+    <h3>Покрасить эти детали (${row.qty} шт)</h3>
+    ${finishPicker('row', built.parts.find((x) => x.key === row.keys[0])?.decor || paint.color)}`;
+  pview.show(p, m.rules.edgeVisible);
+}
+
+// ---------- Цвет и текстура: готовые декоры, любой цвет RGB, текстуры ----------
+// target: 'pick' (кисть покраски), 'row' (строка во вкладке «Детали»), 'body' / 'front' (весь корпус / все фасады).
+const rgbOpen = new Set();
+const swCache = new Map();
+const texImg = (t, color) => { const k = `${t}|${color}`; if (!swCache.has(k)) swCache.set(k, swatchUrl(t, color)); return swCache.get(k); };
+const hexOf = (c) => DECORS[c]?.color || (/^#[0-9a-f]{6}$/i.test(c) ? c : '#cccccc');
+const FIN_DEF = { body: 'white', front: 'white', top: 'marbleW', trim: 'brass', clad: 'powder' };
+const finCurrent = (target) => (FIN_DEF[target] ? m.decor[target] || FIN_DEF[target] : paint.color);
+function finishPicker(target, cur = finCurrent(target)) {
+  const { c } = splitFinish(cur), t = effTex(cur), hex = hexOf(c);
+  const rgb = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
+  return `<div class="fin" data-fin="${target}">
+    ${decorPal(c, (k) => `data-kind="base" data-c="${k}"`, `<button class="rgbtog ${rgbOpen.has(target) ? 'on' : ''} ${/^#/.test(c) ? 'cur' : ''}" data-kind="rgbtog" aria-pressed="${rgbOpen.has(target)}" title="Любой цвет"><span style="background:${hex}"></span>RGB</button>`)}
+    ${rgbOpen.has(target) ? `<div class="rgb">
+      <input type="color" data-kind="hex" value="${hex}" aria-label="Выбрать цвет">
+      ${['R', 'G', 'B'].map((n, i) => `<label class="rgbl">${n}<input type="range" min="0" max="255" value="${rgb[i]}" data-kind="ch" data-i="${i}" aria-label="${n}"><input type="number" min="0" max="255" value="${rgb[i]}" data-kind="ch" data-i="${i}" aria-label="${n}, число"></label>`).join('')}
+      <label class="rgbl">HEX<input type="text" value="${hex.toUpperCase()}" data-kind="hext" maxlength="7" spellcheck="false" aria-label="Код цвета"></label>
+    </div>` : ''}
+    <div class="texs" role="group" aria-label="Текстура">${[...Object.entries(TEXTURES), ...Object.entries(LIB_TEX_NAMES)].map(([k, name]) => `<button class="texb ${(t || 'none') === k ? 'on' : ''}" data-kind="tex" data-t="${k}" title="${esc(name)}" aria-pressed="${(t || 'none') === k}"><img src="${texImg(k, hex)}" alt=""><span>${esc(name.replace(' (без текстуры)', ''))}</span></button>`).join('')}</div>
+    ${packMatsHtml(t, (e) => `data-kind="tex" data-t="${texKey(e)}"`)}
+  </div>`;
+}
+function setFinish(target, value) {
+  if (target === 'pick') { paint.color = value; renderPaintBar(); return; }
+  if (target === 'row') { paintRow(value); return; }
+  commit((m) => { m.decor[target] = value; });
+}
+function finishEvent(el, isChange) {
+  const box = el.closest('.fin');
+  if (!box || !el.dataset.kind) return false;
+  const target = box.dataset.fin, cur = splitFinish(finCurrent(target));
+  const kind = el.dataset.kind;
+  if (!isChange) {
+    if (kind === 'base') { if (target === 'pick') paint.open = false; setFinish(target, joinFinish(el.dataset.c, cur.t)); } // кисть: выбрал цвет — сразу красить
+    // картинка из библиотеки — это уже готовый цвет: основу ставим белой, чтобы не затемнять фото
+    if (kind === 'tex') setFinish(target, joinFinish(/^(lib|pk):/.test(el.dataset.t) ? '#ffffff' : cur.c, el.dataset.t));
+    if (kind === 'rgbtog') { rgbOpen.has(target) ? rgbOpen.delete(target) : rgbOpen.add(target); rerenderFinish(target); }
+    return true;
+  }
+  let hex = hexOf(cur.c);
+  if (kind === 'hex') hex = el.value;
+  if (kind === 'hext') { const v = el.value.trim().replace(/^#?/, '#'); if (!/^#[0-9a-f]{6}$/i.test(v)) return true; hex = v.toLowerCase(); }
+  if (kind === 'ch') { const rgb = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16)); rgb[+el.dataset.i] = Math.max(0, Math.min(255, Math.round(+el.value) || 0)); hex = `#${rgb.map((x) => x.toString(16).padStart(2, '0')).join('')}`; }
+  setFinish(target, joinFinish(hex, cur.t));
+  return true;
+}
+function rerenderFinish(target) {
+  if (target === 'pick') renderPaintBar(); else if (target === 'row') renderParts(); else renderPanel();
+}
+// живой предпросмотр цвета у ползунков RGB, без пересчёта модели
+document.addEventListener('input', (e) => {
+  const el = e.target;
+  if (el.dataset.look === 'light') { setLight(el.value); return; }
+  if (el.dataset.look) { const v = el.type === 'checkbox' ? el.checked : +el.value; view.setLook({ [el.dataset.look]: v }); if (el.dataset.look === 'real') { rview.setLook({ real: v }); try { localStorage.setItem('mebel3d.real', v ? '1' : '0'); } catch (e2) { /* нет хранилища */ } } return; }
+  if (el.dataset.kind !== 'ch' || !el.closest('.fin')) return;
+  const lab = el.closest('.rgbl');
+  lab.querySelectorAll('input').forEach((x) => { if (x !== el) x.value = el.value; });
+});
+document.addEventListener('toggle', (e) => { if (e.target.classList?.contains('shp')) shpOpen = e.target.open; }, true);
+document.addEventListener('click', (e) => { const el = e.target.closest('[data-kind]'); if (el && el.tagName === 'BUTTON') finishEvent(el, false); });
+document.addEventListener('change', (e) => { if (e.target.dataset?.kind) finishEvent(e.target, true); });
+
+// «Покраска» — кисть: узкая строка над 3D (кисть, недавние, что красить, пипетка);
+// большой выбор цвета открывается только по нажатию на кисть — окошком сбоку, модель остаётся видна.
+const BRUSH_SCOPE = { one: 'Деталь', same: 'Такие же', group: 'Группу' };
+function brushSw(v, big) {
+  const { c } = splitFinish(v), t = effTex(v), hex = hexOf(c);
+  const img = t ? texImg(t, /^lib:/.test(t) ? '#ffffff' : hex) : null;
+  return `<span class="bdot ${big ? 'big' : ''}" style="background:${hex}">${img ? `<img src="${img}" alt="">` : ''}</span>`;
+}
+function renderPaintBar() {
+  $('#paintbar').hidden = !paint.on;
+  $('#paintbtn').setAttribute('aria-pressed', paint.on);
+  $('#view').classList.toggle('painting', paint.on && !paint.pip);
+  $('#view').classList.toggle('picking', paint.on && paint.pip);
+  if (!paint.on) return;
+  const name = decorName(paint.color) || paint.color;
+  $('#paintbar').innerHTML = `<div class="brush">
+      <button class="bcur ${paint.open ? 'on' : ''}" data-act="paint-open" aria-expanded="${paint.open}" title="Выбрать цвет и текстуру кисти">${brushSw(paint.color, true)}<span class="bname">${esc(name)}</span><span class="bcar">▾</span></button>
+      ${paint.recent.filter((v) => v !== paint.color).length ? `<span class="brec">${paint.recent.filter((v) => v !== paint.color).map((v) => `<button class="bsw" data-act="paint-recent" data-v="${esc(v)}" title="${esc(decorName(v) || v)}">${brushSw(v)}</button>`).join('')}</span>` : ''}
+      <span class="seg bscope" role="group" aria-label="Что красить">${Object.entries(BRUSH_SCOPE).map(([k, n]) => `<button data-act="paint-sc" data-sc="${k}" aria-pressed="${paint.scope === k}">${n}</button>`).join('')}</span>
+      <button data-act="paint-pip" aria-pressed="${paint.pip}" title="Пипетка: взять цвет с детали">Пипетка</button>
+      <span class="hint">${paint.pip ? 'Щёлкните по детали — её цвет станет кистью' : 'Щёлкните по детали — покрасится'}</span>
+      <span class="bsp"></span>
+      <button data-act="paint-all" title="Покрасить кистью всё изделие">Всё изделие</button><button data-act="paint-clear" title="Убрать всю покраску">Сбросить</button><button class="primary" data-act="paint-done">Готово</button>
+    </div>
+    ${paint.open ? `<div class="brushpop" role="dialog" aria-label="Цвет кисти"><div class="bphead"><b>Кисть</b><button data-act="paint-open" aria-label="Закрыть">✕</button></div>${finishPicker('pick')}</div>` : ''}`;
+}
+
+function render() {
+  issues = check(m, built, layoutWarnings);
+  sel = sel.filter((k) => built.parts.some((p) => p.key === k));
+  renderIssueBadge();
+  renderPanel();
+  renderSpecs();
+  renderPaintBar();
+  const oi = objIt();
+  if (oi) showObj3d(oi); else view.update(m, built);
+  sel = sel.filter((k) => built.parts.some((p) => p.key === k));
+  if (!oi) view.select(selParts().map((p) => p.id));
+  showObjPane(tab, oi);
+  if (tab === 'parts' && !oi) renderParts();
+  if (tab === 'ws') ws.render();
+  if (tab === 'cost') cost.render();
+  if (tab === 'design' && !oi) dz.render();
+  if (tab === 'free') fz.render();
+  if (tab === 'room') roomUI.render();
+  renderCrumb();
+  $('#name').value = space === 'room' ? (RM ? RM.name : 'Новое помещение') : m.name;
+  renderCrumb(); updateTabs(); updateNext();
+  $('#undo').disabled = !H().undo.length;
+  $('#redo').disabled = !H().redo.length;
+}
+
+// Шаги по порядку. «Изделие»: Сборка → Дизайнер → (Детали) → Мастерская → Стоимость.
+// «Помещение»: План → Модуль → Дизайнер → (Детали) → Мастерская → Стоимость. Справа внизу — «Далее».
+const STEP_NAMES = { room: 'План', asm: 'Сборка', design: 'Дизайнер', parts: 'Детали', ws: 'Мастерская', cost: 'Стоимость' };
+const MODULE_TABS = ['asm', 'design', 'parts'];
+const hasModules = () => !!RM?.items.length;
+const stepTabs = () => (space === 'room' ? ['room', ...(hasModules() ? MODULE_TABS : []), 'ws', 'cost'] : MODULE_TABS.concat('ws', 'cost'))
+  .filter((k) => k !== 'parts' || !simple());
+function nextStep() { const a = stepTabs(), i = a.indexOf(tab); return i >= 0 && i < a.length - 1 ? a[i + 1] : null; }
+const stepName = (k) => (space === 'room' && k === 'asm' ? 'Модуль' : STEP_NAMES[k]);
+function updateNext() {
+  const b = $('[data-act="next-step"]'), n = nextStep();
+  if (!b) return;
+  b.hidden = !n || (space === 'room' && tab === 'room' && !RM);
+  if (n) { b.textContent = `Далее: ${stepName(n)} →`; b.title = 'Следующий шаг'; }
+}
+// Вкладки модуля в «Помещении» доступны, когда в помещении есть модули
+function updateTabs() {
+  const noMod = space === 'room' && !hasModules();
+  for (const k of MODULE_TABS) {
+    const b = document.querySelector(`.tabs [data-tab="${k}"]`);
+    if (!b) continue;
+    b.disabled = noMod;
+    b.title = noMod ? 'Сначала поставьте что-нибудь в помещение (шкаф, тумбу, диван…)' : b.dataset.tip || '';
+  }
+}
+
+// Переключить рабочее место. to — вкладка (null — не переключать вкладку, это сделает вызывающий).
+function setSpace(s, to = undefined) {
+  if (s !== space) {
+    if (space === 'room') roomEditing = editing;
+    space = s; sel = []; paint.on = false;
+    if (s === 'furn') { editing = null; m = furn; }
+    else {
+      const it = RM?.items.find((x) => x.id === (roomEditing || roomSel) && x.m);
+      editing = it ? it.id : null; m = it ? it.m : furn;
+    }
+    document.body.classList.toggle('sp-room', s === 'room');
+    ui.space = s; saveUi();
+    document.querySelectorAll('[data-space]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.space === s)));
+    recompute(); renderCrumb();
+  }
+  if (to === null) return;
+  setTab(to || lastTab[s]);
+  render(); view.reframe(m);
+}
+function setTab(t) {
+  // вкладки чужого рабочего места переключают и место
+  if (t === 'room' && space !== 'room') return setSpace('room', 'room');
+  if (t === 'free' && space !== 'furn') return setSpace('furn', 'free');
+  if (space === 'room' && MODULE_TABS.includes(t) && !editing && !objIt()) {
+    // модуль не выбран — берём выбранный на плане (шкаф или покупную вещь) или первый
+    const pick = RM?.items.find((x) => x.id === roomSel);
+    if (pick && !pick.m) objFocus = pick.id;
+    const it = objIt() ? null : RM?.items.find((x) => x.id === roomSel && x.m) || RM?.items.find((x) => x.m) || null;
+    if (!it && !objIt() && RM?.items.length) objFocus = RM.items[0].id;
+    if (objIt()) { /* показываем вещь */ } else if (it) { editing = it.id; roomSel = it.id; m = it.m; sel = []; recompute(); renderCrumb(); view.reframe(m); } else t = 'room';
+  }
+  const was = tab;
+  tab = t;
+  if (!['files', 'lib'].includes(t)) lastTab[space] = t;
+  // «Мастерская» и «Стоимость»: в «Изделии» — само изделие; в «Помещении» — всё помещение (с плана) или модуль (с его вкладок)
+  if (t === 'ws' || t === 'cost') {
+    const sc = space === 'room' && (!editing || was === 'room') ? 'room' : 'item';
+    if (was !== 'ws' && was !== 'cost') { wsScope = sc; cost.st.scope = sc; }
+  }
+  document.querySelectorAll('[data-tab]').forEach((b) => b.setAttribute('aria-selected', b.dataset.tab === t));
+  $('#room').hidden = t !== 'room';
+  document.body.classList.toggle('in-room', t === 'room');
+  if (t === 'room' || was === 'room') { renderPanel(); renderSpecs(); renderIssueBadge(); }
+  $('#name').value = space === 'room' ? (RM ? RM.name : 'Новое помещение') : m.name;
+  if (t === 'room') roomUI.render();
+  $('#asm').hidden = t !== 'asm';
+  $('#parts').hidden = t !== 'parts';
+  $('#ws').hidden = t !== 'ws';
+  $('#cost').hidden = t !== 'cost';
+  if (t === 'cost') cost.render();
+  $('#design').hidden = t !== 'design';
+  $('#free').hidden = t !== 'free';
+  $('#lib').hidden = t !== 'lib';
+  if (t === 'lib') lib.render();
+  $('#files').hidden = t !== 'files';
+  if (t === 'files') files.render();
+  renderCrumb(); updateTabs(); updateNext();
+  pview.setActive(t === 'parts');
+  const oi = objIt();
+  showObjPane(t, oi);
+  if (t === 'parts' && !oi) renderParts();
+  if (t === 'ws') ws.render();
+  if (t === 'design' && !oi) dz.render();
+  if (t === 'free') fz.render();
+}
+// покупная вещь на «Дизайнере» и «Деталях»: её карточка вместо чертежа шкафа
+function showObjPane(t, oi) {
+  const on = !!oi && (t === 'design' || t === 'parts');
+  document.body.classList.toggle('obj-mode', !!oi);
+  $('#objpane').hidden = !on;
+  if (on) { $('#design').hidden = true; $('#parts').hidden = true; $('#objpane').innerHTML = objCardHtml(oi); }
+}
+
+// ---------- События ----------
+const num = (el) => { const v = parseFloat(el.value); return Number.isFinite(v) && v > 0 ? v : null; };
+const comp = (el) => m.sections[+el.dataset.s].comps[+el.dataset.c];
+const markCustom = (el) => { m.sections[+el.dataset.s].preset = 'custom'; };
+
+document.addEventListener('change', (e) => {
+  const el = e.target, a = el.dataset.act;
+  if (!a) return;
+  const v = num(el);
+  if (a === 'dim' && v) commit((m) => { m[el.dataset.k] = v; });
+  if (a === 'niche') commit((m) => { m.niche = m.niche || { w: [0, 0, 0], h: [0, 0, 0] }; m.niche[el.dataset.k][+el.dataset.i] = v > 0 ? v : 0; });
+  // другое изделие из списка: новое с обычными размерами, прежнее вернёт ↶
+  if (a === 'kind') {
+    const k = el.value, keep = { body: m.decor.body, front: m.decor.front };
+    commit(() => { m = newProduct(k, keep); });
+    sel = []; view.reframe(m);
+    if (k === 'free') setTab('free'); else if (tab === 'free') setTab('asm');
+    showNote(`Новое изделие: «${PRODUCTS[k].name}». Прежнее можно вернуть кнопкой ↶.`);
+  }
+  if (a === 'linked') commit((m) => { m.linked = el.checked; });
+  if (a === 'back') commit((m) => { m.rules.back = el.checked ? 1 : 0; });
+  if (a === 'decor') commit((m) => { m.decor[el.dataset.k] = el.value; });
+  if (a === 'sec-w' && v) commit((m) => setSectionWidth(m, +el.dataset.s, v));
+  if (a === 'comp-h' && v) commit((m) => { markCustom(el); return setCompHeight(m, +el.dataset.s, +el.dataset.c, v); });
+  if (a === 'leaves') commit((m) => { m.sections[+el.dataset.s].leaves = +el.value; });
+  if (a === 'ndr' && v) commit(() => { markCustom(el); comp(el).drawers = Math.min(8, Math.round(v)); });
+  if (a === 'fill') commit(() => {
+    markCustom(el);
+    const c = comp(el); c.fill = el.value;
+    if (c.fill === 'drawers') { c.drawers = c.drawers || 2; c.front = 'drawer'; } else if (c.front === 'drawer') c.front = 'door';
+  });
+  if (a === 'front') commit(() => {
+    markCustom(el);
+    const c = comp(el); c.front = el.value;
+    if (c.front === 'drawer') { c.fill = 'drawers'; c.drawers = c.drawers || 2; } else if (c.fill === 'drawers') c.fill = 'none';
+  });
+  if (a === 'preset' && el.value !== 'custom') commit((m) => {
+    const s = m.sections[+el.dataset.s];
+    const front = s.comps.some((c) => c.front === 'door') ? 'door' : 'open';
+    s.comps = presetSection(el.value, front, s.leaves).comps;
+    s.preset = el.value;
+  });
+  if (a === 'add-sec' && el.value) commit((m) => {
+    let s;
+    if (el.value === 'copy') {
+      s = JSON.parse(JSON.stringify(m.sections.at(-1)));
+      s.id = newId('s'); s.comps.forEach((c) => { c.id = newId('c'); });
+    } else s = presetSection(el.value, 'door', m.sections.at(-1)?.leaves || 2);
+    s.fixed = false;
+    s.w = m.sections.reduce((a, x) => a + x.w, 0) / m.sections.length;
+    if (!m.linked) m.W += s.w + m.rules.t;
+    m.sections.push(s);
+  });
+  if (a === 'rule' && el.value !== '' && Number.isFinite(+el.value)) commit((m) => { m.rules[el.dataset.k] = parseFloat(el.value); });
+  if (a === 'rule-s') commit((m) => { m.rules[el.dataset.k] = el.value; });
+  if (a === 'isl' && el.value !== '' && Number.isFinite(+el.value)) commit((m) => { m.island[el.dataset.k] = Math.max(0, parseFloat(el.value)); });
+  if (a === 'isl-s') commit((m) => { m.island[el.dataset.k] = el.dataset.k === 'endDoors' ? +el.value : el.value; });
+  if (a === 'isl-b') commit((m) => { m.island[el.dataset.k] = el.checked; });
+  if (/^shp-(t|a|b|tax|deg)$/.test(a) && sel.length === 1) {
+    const key = sel[0], i = +el.dataset.i, p = built.parts.find((x) => x.key === key);
+    if (/^shp-(a|b|deg)$/.test(a) && !(el.value !== '' && Number.isFinite(+el.value))) return;
+    commit((m) => {
+      m.shape ||= {};
+      const sh = (m.shape[key] ||= {}), c = (sh.c ||= [null, null, null, null]);
+      const dflt = Math.round(Math.min(50, (p ? Math.min(...p.box.slice(3).filter((v, j) => j !== thickAx(p))) : 100) / 3));
+      if (a === 'shp-t') c[i] = el.value ? { t: el.value, a: c[i]?.a || dflt, ...(el.value === 'cut' ? { b: c[i]?.b || c[i]?.a || dflt } : {}) } : null;
+      if (a === 'shp-a' && c[i]) c[i].a = Math.max(1, +el.value);
+      if (a === 'shp-b' && c[i]) c[i].b = Math.max(1, +el.value);
+      if (a === 'shp-tax') sh.tilt = { ax: el.value, deg: sh.tilt?.deg || 0 };
+      if (a === 'shp-deg') sh.tilt = { ax: sh.tilt?.ax || 'x', deg: Math.max(-80, Math.min(80, +el.value)) };
+      if (!c.some(Boolean)) delete sh.c;
+      if (!+sh.tilt?.deg) delete sh.tilt;
+      if (!Object.keys(sh).length) delete m.shape[key];
+    });
+  }
+  if (a === 'rule-b') commit((m) => { m.rules[el.dataset.k] = el.checked; });
+  if (a === 'fronts-view') { view.setFronts(el.value); view.update(m, built); }
+  if (a === 'paint-scope') paint.scope = el.value;
+  if (a === 'zoom') view.setZoom(2 ** +el.value);
+});
+
+function paintRow(color) {
+  const row = cutList(built.parts)[partRow];
+  paint.color = color;
+  commit((m) => { row.keys.forEach((k) => { m.paint[k] = color; }); });
+  const idx = cutList(built.parts).findIndex((r) => r.keys.includes(row.keys[0]));
+  if (idx >= 0) { partRow = idx; renderParts(); }
+}
+
+document.addEventListener('click', (e) => {
+  const el = e.target.closest('[data-act]');
+  if (!el || el.tagName === 'INPUT' || el.tagName === 'SELECT') return;
+  const a = el.dataset.act, si = +el.dataset.s, ci = +el.dataset.c;
+  if (a === 'goto-free') setTab('free');
+  if (a === 'niche-clear') commit((m) => { delete m.niche; });
+  if (a === 'sec-lock') commit((m) => { m.sections[si].fixed = !m.sections[si].fixed; });
+  if (a === 'comp-lock') commit((m) => { const c = m.sections[si].comps[ci]; c.fixed = !c.fixed; });
+  if (a === 'del-comp') commit((m) => { m.sections[si].comps.splice(ci, 1); m.sections[si].preset = 'custom'; });
+  if (a === 'add-comp') commit((m) => { m.sections[si].comps.push(compartment(300, 'none', false, { front: m.sections[si].comps.at(-1)?.front || 'door' })); m.sections[si].preset = 'custom'; });
+  if (a === 'del-sec') commit((m) => { m.sections.splice(si, 1); });
+  if (a === 'style') commit((m) => { m.style = { ...m.style, [el.dataset.k]: el.dataset.v }; });
+  if (a === 'hwsys') commit((m) => { m.rules.hwSys = el.dataset.v; });
+  if (a === 'open-stretch') openStretch();
+  if (a === 'open-rules') openRules();
+  if (a === 'close') closeModal();
+  if (a === 'paint-open') { paint.open = !paint.open; renderPaintBar(); }
+  if (a === 'paint-recent') { paint.color = el.dataset.v; renderPaintBar(); }
+  if (a === 'paint-sc') { paint.scope = el.dataset.sc; renderPaintBar(); }
+  if (a === 'paint-pip') { paint.pip = !paint.pip; paint.open = false; renderPaintBar(); }
+  if (a === 'paint-done') { paint.on = false; paint.open = paint.pip = false; renderPaintBar(); }
+  if (a === 'paint-all') commit((m) => { built.parts.filter((p) => p.mat !== 'back').forEach((p) => { m.paint[p.key] = paint.color; }); });
+  if (a === 'paint-clear') commit((m) => { m.paint = {}; });
+  if (a === 'row-part') { partRow = +el.dataset.i; setTab('parts'); }
+  if (a === 'show-part') { partRow = Math.max(0, cutList(built.parts).findIndex((r) => r.keys.includes(el.dataset.k))); setTab('parts'); }
+  if (a === 'zoom-in') view.setZoom(view.zoom() * 1.25);
+  if (a === 'zoom-out') view.setZoom(view.zoom() / 1.25);
+  if (a === 'zoom-fit') view.reframe(m);
+  if (a === 'decor-b') commit((m) => { m.decor[el.dataset.k] = el.dataset.c; });
+  if (a === 'mode-full') setMode('full');
+  // выделение и двери
+  // у гармошки настройки хранятся у первой половины
+  const sd = () => [...new Map(selParts().filter((p) => p.name === 'Дверь').map((p) => { const k = p.foldOf || p.key; return [k, built.parts.find((x) => x.key === k)]; })).values()];
+  if (a === 'sel-clear') setSel([]);
+  if (a === 'hw-show') { const ids = view.hwList().map((h, i) => (h.name === el.dataset.n ? `hw:${i}` : null)).filter(Boolean); sel = []; view.select(ids); if (!ids.length) showNote('Эта фурнитура в 3D не рисуется (или выключена в меню «Вид»).'); }
+  if (a === 'shp-all' && sel.length === 1) {
+    const key = sel[0], t = el.dataset.t;
+    commit((m) => { m.shape ||= {}; const sh = (m.shape[key] ||= {}); sh.c = [0, 1, 2, 3].map(() => (t === 'round' ? { t, a: 50 } : { t, a: 50, b: 50 })); });
+  }
+  if (a === 'shp-reset' && sel.length === 1) { const key = sel[0]; commit((m) => { if (m.shape) delete m.shape[key]; }); }
+  if (a === 'sel-paint') { const keys = [...sel]; commit((m) => { keys.forEach((k) => { m.paint[k] = el.dataset.c; }); }); }
+  if (a === 'door-cfg') {
+    const ps = [...sd(), ...selParts().filter((p) => el.dataset.f === 'handle' && p.name === 'Фасад ящика')];
+    const f = { hinge: 'hinge', mech: 'mech', handle: 'handle' }[el.dataset.f], v = el.dataset.v;
+    commit((m) => { m.doorCfg ||= {}; ps.forEach((p) => { const c = { ...(m.doorCfg[p.key] || {}) }; if (v === 'auto' || (f === 'mech' && v === 'hinge')) delete c[f]; else c[f] = v; m.doorCfg[p.key] = c; }); });
+  }
+  if (a === 'sel-leaves') { const secs = new Set(sd().map((d) => d.sec)); commit((m) => { secs.forEach((si) => { m.sections[si].leaves = +el.dataset.v; }); }); }
+  if (a === 'door-split' || a === 'door-merge-up' || a === 'door-merge-down') {
+    const ds = sd();
+    commit((m) => ds.forEach((d) => {
+      const cs = m.sections[d.sec].comps, [i, j] = d.comps;
+      if (a === 'door-split') for (let c = i + 1; c <= j; c++) cs[c].split = true;
+      if (a === 'door-merge-up' && cs[j + 1]?.front === 'door') cs[j + 1].split = false;
+      if (a === 'door-merge-down' && i > 0 && cs[i - 1]?.front === 'door') cs[i].split = false;
+      m.sections[d.sec].preset = 'custom';
+    }));
+  }
+  if (a === 'door-open') view.toggleDoors(sd().map((d) => d.key));
+  if (a === 'door-join') { const ds = sd(); commit((m) => ds.forEach((d) => { const last = Math.max(...(d.secs || [d.sec])); if (last < m.sections.length - 1) m.sections[last].joinNext = true; })); }
+  if (a === 'door-unjoin') { const ds = sd(); commit((m) => ds.forEach((d) => (d.secs || [d.sec]).forEach((si) => { m.sections[si].joinNext = false; }))); }
+  if (a === 'to-slide') commit((m) => { m.rules.doors = 'slide'; });
+  if (a === 'to-hinged') commit((m) => { m.rules.doors = 'hinged'; });
+  if (a === 'slide-n') commit((m) => { m.rules.slideN = +el.dataset.v; });
+  if (a === 'view-preset') view.viewPreset(el.dataset.v);
+  if (a === 'add-sec-b') commit((m) => {
+    const s = JSON.parse(JSON.stringify(m.sections.at(-1)));
+    s.id = newId('s'); s.comps.forEach((c) => { c.id = newId('c'); }); s.fixed = false;
+    if (!m.linked) m.W += s.w + m.rules.t;
+    m.sections.push(s);
+  });
+});
+
+$('#doorsbtn').onclick = () => view.setOpen(!view.isOpen());
+view.onOpenChange((on) => { const b = $('#doorsbtn'); b.setAttribute('aria-pressed', on); b.textContent = on ? 'Закрыть двери' : 'Открыть двери'; });
+$('#paintbtn').onclick = () => { paint.on = !paint.on; paint.open = paint.pip = false; if (paint.on) setSel([]); renderPaintBar(); };
+$('#movebtn').onclick = (e) => {
+  const on = e.currentTarget.getAttribute('aria-pressed') !== 'true';
+  e.currentTarget.setAttribute('aria-pressed', on);
+  view.setMove(on);
+  // фасады на время перемещения — прозрачные, чтобы было видно полки
+  const fv = $('[data-act="fronts-view"]').value;
+  view.setFronts(on && fv === 'solid' ? 'ghost' : fv);
+  view.update(m, built);
+};
+document.querySelectorAll('[data-tab]').forEach((b) => { b.onclick = () => setTab(b.dataset.tab); });
+$('#zoomr').addEventListener('input', (e) => view.setZoom(2 ** +e.target.value));
+view.onZoom((z) => {
+  $('#zoomr').value = Math.log2(Math.max(0.25, Math.min(4, z)));
+  $('#zoomv').textContent = `${Math.round(z * 100)}%`;
+});
+
+// ---------- Окна ----------
+const modal = $('#modal');
+function openModal(title, html) {
+  modal.innerHTML = `<div class="box" role="dialog" aria-modal="true" aria-label="${esc(title)}"><div class="mh"><h2>${esc(title)}</h2><button class="x" data-act="close" aria-label="Закрыть">×</button></div>${html}</div>`;
+  modal.hidden = false;
+}
+function closeModal() { modal.hidden = true; modal.innerHTML = ''; modal.onclick = null; }
+modal.addEventListener('click', (e) => { if (e.target === modal) closeModal(); });
+
+function openStretch() {
+  const html = () => `<p class="hint">«Фикс» — размер не меняется при изменении габаритов. «Тянется» — забирает или отдаёт разницу.</p>
+    <h3>Ширины секций</h3>
+    <table class="st">${m.sections.map((s, si) => `<tr><td>Секция ${si + 1}</td><td>${Math.round(s.w)} мм</td><td>${lock(s.fixed, 'sec-lock', `data-s="${si}"`)}</td></tr>`).join('')}</table>
+    ${m.sections.map((s, si) => `<h3>Секция ${si + 1}: высоты отсеков</h3>
+    <table class="st">${s.comps.map((c, ci) => ({ c, ci })).reverse().map(({ c, ci }) => `<tr><td>Отсек ${ci + 1} · ${FILLS[c.fill]}</td><td>${Math.round(c.h)} мм</td><td>${lock(c.fixed, 'comp-lock', `data-s="${si}" data-c="${ci}"`)}</td></tr>`).join('')}</table>`).join('')}
+    <div class="row2"><button data-act="all-stretch">Всё тянется</button><button data-act="close" class="pri">Готово</button></div>`;
+  openModal('Растяжение и фиксация', html());
+  modal.onclick = (e) => {
+    const b = e.target.closest('[data-act]');
+    if (!b) return;
+    if (b.dataset.act === 'all-stretch') commit((m) => { m.sections.forEach((s) => { s.fixed = false; s.comps.forEach((c) => { c.fixed = false; }); }); });
+    if (['sec-lock', 'comp-lock', 'all-stretch'].includes(b.dataset.act)) setTimeout(() => { if (!modal.hidden) modal.querySelector('.box').innerHTML = modal.querySelector('.box .mh').outerHTML + html(); });
+  };
+}
+
+const RULE_LABELS = {
+  t: 'Толщина корпуса', tFront: 'Толщина фасадов', tBox: 'Толщина ЛДСП ящиков', tBack: 'Толщина задней стенки',
+  plinth: 'Высота цоколя', plinthSetback: 'Отступ цоколя', legH: 'Высота опор', topT: 'Толщина столешницы',
+  topOverFront: 'Свес столешницы спереди', topOverSide: 'Свес столешницы по бокам',
+  gap: 'Зазор между фасадами', shelfSetback: 'Отступ полки спереди', runnerGap: 'Зазор под направляющую (на сторону)',
+  edgeVisible: 'Кромка видимая', edgeHidden: 'Кромка скрытая', sheetL: 'Лист, длина', sheetW: 'Лист, ширина',
+  legInset: 'Отступ опор от края', modesty: 'Высота царги', modestyInset: 'Отступ царги от заднего края',
+};
+function openRules() {
+  const defs = m.type === 'table' ? DEFAULT_TABLE : m.type === 'free' ? DEFAULT_FREE : DEFAULT_RULES;
+  const keys = Object.keys(defs).filter((k) => typeof defs[k] === 'number' && RULE_LABELS[k]);
+  openModal('Правила построения', `<div class="rules">${keys.map((k) => numIn(`${RULE_LABELS[k]}, мм`, k, m.rules[k])).join('')}</div>
+    <div class="row2"><button data-act="rules-reset">Сбросить</button><button data-act="close" class="pri">Готово</button></div>`);
+  modal.onclick = (e) => { if (e.target.dataset.act === 'rules-reset') { commit((m) => { m.rules = { ...defs, ...(PRODUCTS[m.kind]?.rules || {}) }; }); openRules(); } };
+}
+
+function openWizard(kind = 'wardrobe') {
+  const P = PRODUCTS[kind];
+  const isCab = P.type === 'cabinet';
+  const f = (k, label, v, t = 'number') => `<label>${label}<input type="${t}" name="${k}" value="${esc(v)}"></label>`;
+  openModal('Новый проект: вопросы', `<form id="wiz" class="rules">
+    <label class="full">Что делаем?<select name="kind" id="wkind">${productOptions(kind)}</select></label>
+    ${f('name', 'Название', P.name, 'text')}
+    ${f('W', 'Ширина, мм', P.W)}${f('H', 'Высота, мм', P.H)}${f('D', 'Глубина, мм', P.D)}
+    ${isCab ? `${f('sections', 'Секций', P.sections.length)}
+    <label>Наполнение секций<select name="preset"><option value="">как обычно для «${esc(P.name)}»</option>${opt(Object.fromEntries(Object.entries(SECTION_PRESETS).map(([k, v]) => [k, v.name])))}</select></label>
+    ${f('leaves', 'Створок на секцию', P.sections[0][1])}
+    <label>Двери<select name="doors"><option value="1">Да</option><option value="">Без дверей</option></select></label>
+    ${f('t', 'Толщина ЛДСП, мм', 18)}` : ''}
+    <label>${isCab || P.type === 'free' ? 'Корпус' : 'Опоры'}<select name="body">${opt(DECORS, 'white')}</select></label>
+    <label>${isCab || P.type === 'free' ? 'Фасады' : 'Столешница'}<select name="front">${opt(DECORS, 'white')}</select></label>
+    <div class="row2 full"><button type="button" data-act="close">Отмена</button><button class="pri">Создать</button></div>
+  </form>`);
+  $('#wkind').onchange = (e) => openWizard(e.target.value);
+  $('#wiz').onsubmit = (e) => {
+    e.preventDefault();
+    const a = Object.fromEntries(new FormData(e.target));
+    if ('doors' in a) a.doors = !!a.doors;
+    setSpace('furn', null);
+    commit(() => { m = newProduct(a.kind, a); });
+    setTab(m.type === 'free' ? 'free' : 'asm');
+    view.reframe(m);
+    closeModal();
+  };
+}
+
+function openCutList() {
+  const cl = cutList(built.parts);
+  openModal('Карта раскроя', `<div class="tw big"><table><thead><tr><th>№</th><th>Деталь</th><th>Материал</th><th>Декор</th><th>Длина</th><th>Ширина</th><th>Толщ.</th><th>Шт</th><th>Кромка Д1/Д2/Ш1/Ш2</th></tr></thead>
+    <tbody>${cl.map((r, i) => `<tr><td>${i + 1}</td><td>${esc(r.name)}</td><td>${matName(r)}</td><td>${esc(r.decorName)}</td><td>${n1(r.L)}</td><td>${n1(r.Wd)}</td><td>${r.T}</td><td>${r.qty}</td><td>${r.edges.map((x) => (x ? mm(x) : '–')).join(' / ')}</td></tr>`).join('')}</tbody></table></div>
+    <div class="row2"><button data-act="csv">Скачать для Excel (CSV)</button><button data-act="close" class="pri">Закрыть</button></div>`);
+  modal.onclick = (e) => { if (e.target.dataset.act === 'csv') exportAs('csv'); };
+}
+
+const safe = () => m.name.replace(/[^\p{L}\p{N}_-]+/gu, '_');
+// «Фото»: реалистичный расчёт света в отдельном окне; в помещении — его 3D-вид
+const roomShown = () => space === 'room' && tab === 'room' && roomUI.st.view === '3d';
+const photo = createPhoto({
+  download,
+  current: () => (roomShown() ? { view: rview, host: roomUI.viewHost, name: (RM?.name || 'Помещение').replace(/[^\p{L}\p{N}_-]+/gu, '_') } : { view, host: $('#view'), name: safe() }),
+});
+// «Видео»: ролик из того же 3D-вида, что и «Фото»
+const video = createVideo({
+  download,
+  current: () => (roomShown() ? { view: rview, room: true, name: (RM?.name || 'Помещение').replace(/[^\p{L}\p{N}_-]+/gu, '_') } : { view, room: false, name: safe() }),
+});
+function exportAs(kind) {
+  if (kind === 'csv') download(`${safe()}_раскрой.csv`, toCSV(m, built), 'text/csv');
+  if (kind === 'obj') download(`${safe()}.obj`, toOBJ(m, built));
+  if (kind === 'dxf') download(`${safe()}_детали.dxf`, toDXF(m, built, drillMap(m, built)), 'application/dxf');
+  // проект из Базиса: фурнитура, штанги и смета исходного файла едут внутри проекта (сжатыми)
+  if (kind === 'json') projNow().then((d) => download(`${safe()}.mebel.json`, JSON.stringify(d), 'application/json'));
+  if (kind === 'b3d') exportBasis();
+  if (kind === 'png' || kind === 'png4k') {
+    // снимок в высоком разрешении: Full HD 1920×1080 или 4K 3840×2160; в помещении — его 3D-вид
+    const big = kind === 'png4k', size = big ? { w: 3840, h: 2160 } : { w: 1920, h: 1080 };
+    const v = space === 'room' && tab === 'room' && roomUI.st.view === '3d' ? rview : view;
+    const nm = space === 'room' && v === rview ? (RM.name || 'Помещение').replace(/[^\p{L}\p{N}_-]+/gu, '_') : safe();
+    fetch(v.snapshot(size)).then((r) => r.blob()).then((b) => download(`${nm}_${big ? '4K' : 'FullHD'}.png`, b));
+  }
+}
+
+// Окно «Из эскиза»
+const openPiece = (nm) => { setSpace('furn', null); commit(() => { m = nm; }); setTab('asm'); view.reframe(m); };
+// ИИ-помощник (необязательный, свой ключ): изделие по фото/эскизу, помещение по фото комнаты
+const aiGen = createAiGen({
+  onPiece: openPiece,
+  onRoom: async (R) => { await autosave(); commitRoom(() => ({ replace: R })); setTab('room'); },
+  onSettings: () => { closeStart(); setTab('files'); files.openAi(); },
+});
+const sketch = createSketchUI({ current: () => furn, onBuild: openPiece, onAi: (c, d) => aiGen.open('piece', { image: c, name: 'эскиз', ...d }) });
+
+// Меню работ
+$('#menu').addEventListener('click', (e) => {
+  const b = e.target.closest('button[data-w]');
+  if (!b) return;
+  const w = b.dataset.w;
+  if (w === 'new') openWizard(furn.kind in PRODUCTS ? furn.kind : 'wardrobe');
+  if (w === 'example') { setSpace('furn', null); commit(() => { m = exampleWardrobe(); }); setTab('asm'); view.reframe(m); }
+  if (w === 'open') $('#file').click();
+  if (w === 'sketch') { setSpace('furn'); sketch.open(); }
+  if (w === 'photo') photo.open();
+  if (w === 'video') video.open();
+  if (w === 'ai-piece' || w === 'ai-room' || w === 'ai-plan') aiGen.open(w.slice(3));
+  if (w === 'start') openStart();
+  if (w === 'files') setTab('files');
+  if (w === 'cut') openCutList();
+  if (w === 'spec') { showSide('r', true); setTab('asm'); $('#specs').scrollTop = 0; document.querySelectorAll('#specs details').forEach((d) => { d.open = true; }); }
+  if (['csv', 'obj', 'dxf', 'json', 'png', 'png4k', 'b3d'].includes(w)) exportAs(w);
+  b.closest('details')?.removeAttribute('open');
+});
+$('#file').addEventListener('change', async (e) => {
+  const f = e.target.files[0];
+  if (!f) return;
+  const head = new Uint8Array(await f.slice(0, 16).arrayBuffer());
+  if (isB3D(head)) { e.target.value = ''; return openBasis(f); }
+  try {
+    const data = JSON.parse(await f.text());
+    if (!data.rules) throw new Error('не тот формат');
+    await openProject(data, { keep: true });
+  } catch (err) { alertBox(`Не удалось открыть файл: ${err.message}`); }
+  e.target.value = '';
+});
+// Файл Базиса: детали, материалы, кромки и фурнитура → изделие «С нуля»
+async function openBasis(f) {
+  try {
+    const r = b3dToParts(readB3D(new Uint8Array(await f.arrayBuffer())));
+    if (!r.parts.length) throw new Error('в модели нет панелей');
+    r.colors = materialColors(r.parts);
+    r.ref = newRef(); await putSide(r.ref, packSide(r));
+    closeStart(); setSpace('furn', null); commit(() => { m = fromBasis(r); });
+    sel = []; view.reframe(m); setTab('asm');
+    const rp = r.report, arts = new Set(r.parts.map((p) => p.art).filter(Boolean)).size;
+    const hwN = Object.values(r.hardware).reduce((a, b) => a + b, 0);
+    openModal('Открыт файл Базиса', `<p><b>${esc(r.name)}</b>${r.app ? ` · Базис ${esc(r.app)}` : ''}</p>
+      <dl class="kv"><dt>Панелей</dt><dd>${rp.panels}</dd><dt>Позиций</dt><dd>${arts}</dd><dt>Дверей на петлях</dt><dd>${rp.doors}</dd><dt>Фурнитура</dt><dd>${hwN} шт., ${Object.keys(r.hardware).length} наименований</dd><dt>Материалы</dt><dd>${[...new Set(r.parts.map((p) => p.matName))].map(esc).join('<br>')}</dd></dl>
+      ${rp.shaped ? `<p class="hint">Фигурных деталей (вырезы, скругления): ${rp.shaped}. Здесь они показаны прямоугольником по габариту, в раскрое — с габаритными размерами.</p>` : ''}
+      ${rp.rotated ? `<p class="hint">Деталей под углом: ${rp.rotated} — показаны по габариту.</p>` : ''}
+      <p class="hint">Изделие открыто как «своё»: детали можно двигать во вкладке «С нуля», спецификация и раскрой — справа и в «Мастерской». Обратно в Базис — «Экспорт → Базис-Мебельщик».</p>
+      <div class="row2"><button data-act="close" class="pri">Готово</button></div>`);
+  } catch (err) { alertBox(`Не удалось открыть файл Базиса: ${err.message}`); }
+}
+// картинка для коммерческого предложения: кадр 3D 1200×900, JPEG
+async function quoteImg(v) {
+  if (!v) return '';
+  try {
+    const img = new Image(); img.src = v.snapshot({ w: 1200, h: 900 }); await img.decode();
+    const c = document.createElement('canvas'); c.width = img.width; c.height = img.height;
+    const g = c.getContext('2d'); g.fillStyle = '#eef0f3'; g.fillRect(0, 0, c.width, c.height); g.drawImage(img, 0, 0);
+    return c.toDataURL('image/jpeg', 0.88);
+  } catch (e) { return ''; }
+}
+// снимок 3D 256×256 для картинки в файле Базиса
+async function thumbPng() {
+  try {
+    const img = new Image();
+    img.src = view.snapshot();
+    await img.decode();
+    const c = document.createElement('canvas'); c.width = c.height = 256;
+    const g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, 256, 256);
+    const k = Math.min(256 / img.width, 256 / img.height);
+    g.drawImage(img, (256 - img.width * k) / 2, (256 - img.height * k) / 2, img.width * k, img.height * k);
+    const b = await new Promise((res) => c.toBlob(res, 'image/png'));
+    return new Uint8Array(await b.arrayBuffer());
+  } catch (e) { return undefined; }
+}
+async function exportBasis() {
+  const raw = await getSide(m.b3dRef);
+  if (m.b3dRef && !raw) showNote('Фурнитура и штанги из исходного файла Базиса не найдены в этом браузере — в файл уйдут только детали. Откройте исходный .b3d заново, чтобы перенести всё.');
+  const bytes = modelToB3D(m, built, { thumbnail: await thumbPng(), cutRows: cutList(built.parts), side: raw ? unpackSide(raw) : null });
+  download(`${safe()}.b3d`, new Blob([bytes], { type: 'application/octet-stream' }));
+}
+
+setDownloadError((msg) => alertBox(msg));
+function alertBox(msg) { openModal('Сообщение', `<p>${esc(msg)}</p><div class="row2"><button data-act="close" class="pri">OK</button></div>`); }
+
+$('#name').addEventListener('change', (e) => {
+  const v = e.target.value.trim() || 'Без названия';
+  if (space === 'room') { if (RM) commitRoom((R0) => { R0.name = v; }); } else commit((m) => { m.name = v; });
+});
+// события панелей в режиме «Помещение»
+document.addEventListener('click', (e) => { if (roomSide() && e.target.closest('#panel,#specs')) roomUI.onClick(e); });
+document.addEventListener('change', (e) => { if (roomSide() && e.target.closest('#panel,#specs,.rtools')) roomUI.onChange(e); });
+// размеры покупной вещи в её карточке («Дизайнер», «Детали»)
+document.addEventListener('change', (e) => {
+  const k = e.target.dataset?.oc;
+  if (!k || !objIt()) return;
+  const v = Math.round(+e.target.value);
+  if (!Number.isFinite(v) || (k !== 'y' && v < 10) || v < 0) return;
+  commitRoom((R) => { const it = R.items.find((x) => x.id === objFocus); if (it) it[k] = v; });
+});
+$('#undo').onclick = () => step(-1);
+$('#redo').onclick = () => step(1);
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape' && !modal.hidden) closeModal();
+  if (e.key === 'Escape' && !$('#start').hidden) closeStart();
+  if (e.key === 'Escape' && modal.hidden && sel.length && !view.isHolo()) setSel([]);
+  // Delete / Backspace — убрать выбранную вещь из помещения (на плане или когда открыта сама вещь)
+  if ((e.key === 'Delete' || e.key === 'Backspace') && space === 'room' && modal.hidden && $('#start').hidden && (tab === 'room' || objIt()) && roomSel
+    && !['INPUT', 'SELECT', 'TEXTAREA'].includes(document.activeElement?.tagName) && !document.activeElement?.isContentEditable) { e.preventDefault(); delRoomItem(roomSel); return; }
+  if (!(e.ctrlKey || e.metaKey) || ['INPUT', 'SELECT'].includes(document.activeElement?.tagName)) return;
+  if (e.key.toLowerCase() === 'z') { e.preventDefault(); e.shiftKey ? step(1) : step(-1); }
+  if (e.key.toLowerCase() === 'y') { e.preventDefault(); step(1); }
+});
+
+// Кнопка языка показывает, на какой язык переключит.
+function langLabels() {
+  document.querySelectorAll('.langbtn').forEach((b) => { b.textContent = lang === 'en' ? 'RU' : 'EN'; });
+  document.querySelectorAll('.st-lang').forEach((b) => { b.textContent = lang === 'en' ? 'Русский' : 'English'; });
+}
+langLabels();
+
+// Перетаскиваемые границы панелей: ширина 3D-области меняется мышью.
+const app = $('.app');
+const applyWidths = () => {
+  app.style.removeProperty('--lw'); app.style.removeProperty('--rw');
+  if (ui.lw) app.style.setProperty('--lw', `${ui.lw}px`);
+  if (ui.rw) app.style.setProperty('--rw', `${ui.rw}px`);
+  // Скрытая панель — нулевая ширина, 3D занимает освободившееся место.
+  if (ui.hideL) app.style.setProperty('--lw', '0px');
+  if (ui.hideR) app.style.setProperty('--rw', '0px');
+  document.body.classList.toggle('hide-l', !!ui.hideL);
+  document.body.classList.toggle('hide-r', !!ui.hideR);
+  document.querySelectorAll('[data-side-tog]').forEach((b) => {
+    const hid = b.dataset.sideTog === 'l' ? ui.hideL : ui.hideR;
+    const what = b.dataset.sideTog === 'l' ? 'левую' : 'правую';
+    b.setAttribute('aria-label', `${hid ? 'Показать' : 'Скрыть'} ${what} панель`);
+    b.setAttribute('aria-expanded', hid ? 'false' : 'true');
+  });
+};
+// Показать / скрыть боковую панель (side 'l' | 'r'; show: true/false, без него — переключить).
+function showSide(side, show) {
+  const k = side === 'l' ? 'hideL' : 'hideR';
+  const hide = show === undefined ? !ui[k] : !show;
+  if (!!ui[k] === hide) return;
+  if (hide) ui[k] = true; else delete ui[k];
+  saveUi(); applyWidths();
+}
+document.querySelectorAll('[data-side-tog]').forEach((b) => b.addEventListener('click', () => showSide(b.dataset.sideTog)));
+document.querySelectorAll('.split').forEach((h) => {
+  h.addEventListener('pointerdown', (e) => {
+    e.preventDefault();
+    h.setPointerCapture(e.pointerId);
+    const left = h.dataset.side === 'l';
+    const move = (ev) => {
+      const r = app.getBoundingClientRect();
+      if (left) ui.lw = Math.max(240, Math.min(640, ev.clientX - r.left));
+      else ui.rw = Math.max(220, Math.min(560, r.right - ev.clientX));
+      applyWidths();
+    };
+    const up = () => { h.removeEventListener('pointermove', move); saveUi(); };
+    h.addEventListener('pointermove', move);
+    h.addEventListener('pointerup', up, { once: true });
+  });
+  h.addEventListener('dblclick', () => { delete ui.lw; delete ui.rw; applyWidths(); saveUi(); });
+});
+applyWidths();
+
+// ---------- Проекты: сохраняются сами, список — во вкладке «Мои файлы» ----------
+// Изделие и помещение — два отдельных проекта со своими номерами (furn.pid, RM.pid).
+const projBase = () => furn;
+function projKey(pid) { return RM && pid === RM.pid ? JSON.stringify(RM) : JSON.stringify(furn); }
+function scheduleSave() { clearTimeout(saveT); saveT = setTimeout(autosave, 1500); }
+// маленький снимок 3D для карточки проекта: изделие — из «Сборки», помещение — из 3D плана
+async function shot(url) {
+  try {
+    const img = new Image(); img.src = url; await img.decode();
+    if (!img.width) return '';
+    const W = 320, Hh = 240, c = document.createElement('canvas'); c.width = W; c.height = Hh;
+    const g = c.getContext('2d'); g.fillStyle = '#eef0f3'; g.fillRect(0, 0, W, Hh);
+    const k = Math.max(W / img.width, Hh / img.height);
+    g.drawImage(img, (W - img.width * k) / 2, (Hh - img.height * k) / 2, img.width * k, img.height * k);
+    return c.toDataURL('image/jpeg', 0.8);
+  } catch (e) { return ''; }
+}
+function thumbOf(kind) {
+  if (document.hidden) return Promise.resolve('');
+  if (kind === 'furn' && space === 'furn' && tab === 'asm') return shot(view.snapshot());
+  if (kind === 'room' && space === 'room' && tab === 'room' && roomUI.st.view === '3d') return shot(rview.snapshot());
+  return Promise.resolve('');
+}
+// данные проекта-изделия; файл Базиса едет внутри (в настольной версии и при «В файл»)
+async function projNow({ withSide = true } = {}) {
+  const raw = withSide && furn.b3dRef ? await getSide(furn.b3dRef) : null;
+  return projectData(furn, null, { thumb: thumbs.get(furn.pid) || '', side: raw ? toB64(raw) : null });
+}
+const roomNow = () => roomData(RM, { thumb: thumbs.get(RM.pid) || '' });
+let saving = null, bootReady = Promise.resolve();
+async function autosave() {
+  await bootReady;
+  if (saving) { await saving; return scheduleSave(); }
+  saving = (async () => {
+    for (const kind of ['furn', 'room']) {
+      const o = kind === 'room' ? RM : furn;
+      if (!o?.pid) continue;
+      const k = projKey(o.pid);
+      if (lastSaved.get(o.pid) === k || born.get(o.pid) === k) continue; // уже записан / новый и нетронутый
+      try {
+        const t = await thumbOf(kind);
+        if (t) thumbs.set(o.pid, t);
+        const data = kind === 'room' ? roomNow() : await projNow({ withSide: projIsFolder() });
+        const r = await projWrite(data, { base: diskSaved.has(o.pid) ? diskSaved.get(o.pid) : null });
+        if (r?.conflict) { await forkMine(kind, o, r.conflict); continue; }
+        diskSaved.set(o.pid, data.saved);
+        lastSaved.set(o.pid, k); born.delete(o.pid);
+      } catch (e) { /* не получилось — попробуем при следующей правке */ }
+    }
+    if (tab === 'files') files.reload();
+  })();
+  await saving; saving = null;
+}
+// Открыть проект (из списка или из файла). Изделие открывается в «Изделии», помещение — в «Помещении»;
+// другое рабочее место не трогается. keep — файл с диска: сохранить в список, даже если не правили.
+async function openProject(data, { keep = false, openBy = null } = {}) {
+  if (openBy && !confirm(`Этот проект сейчас открыт на компьютере «${openBy.name}». Если вы оба будете его менять, получится две версии. Открыть всё равно?`)) return;
+  let r;
+  try { r = fromProject(data); } catch (e) { alertBox(`Не удалось открыть проект: ${e.message}`); return; }
+  if (r.m && r.side) { if (!r.m.b3dRef) r.m.b3dRef = newRef(); await putSide(r.m.b3dRef, fromB64(r.side)); }
+  await autosave(); // открытые сейчас проекты — сначала сохранить
+  closeStart(); sel = [];
+  const target = r.m ? 'furn' : 'room';
+  setSpace(target, null);
+  pushUndo();
+  if (r.m) { m = r.m; furn = m; }
+  if (r.RM) { RM = r.RM; roomSel = null; editing = null; roomEditing = null; if (!r.m) m = furn; } // в старых файлах — оба вместе
+  const pid = r.m ? r.m.pid : r.RM.pid;
+  if (r.thumb && pid) thumbs.set(pid, r.thumb);
+  recompute();
+  for (const o of [r.m, r.RM]) if (o?.pid) { born.delete(o.pid); if (keep) lastSaved.delete(o.pid); else lastSaved.set(o.pid, projKey(o.pid)); if (!keep && data.saved) diskSaved.set(o.pid, data.saved); }
+  presence();
+  if (keep || (r.m && r.RM)) scheduleSave();
+  setTab(target === 'room' ? 'room' : 'asm'); render(); view.reframe(m);
+}
+async function saveCopy(data) {
+  const d = data || (space === 'room' && RM ? roomNow() : await projNow());
+  const copy = { ...d, pid: newPid(), name: `${d.name || 'Проект'} (копия)`, saved: Date.now() };
+  if (copy.room && copy.project === 'room') copy.room = { ...copy.room, pid: copy.pid, name: copy.name };
+  await projWrite(copy);
+  showNote(`Копия сохранена: «${copy.name}» — во вкладке «Мои файлы».`);
+}
+// Новое помещение: прежнее уже сохранено в «Мои файлы», план начинается с выбора типа комнаты
+async function newRoomSpace() {
+  await autosave();
+  setSpace('room', null);
+  if (RM) { pushUndo(); RM = null; RB = null; editing = null; roomSel = null; roomEditing = null; m = furn; recompute(); }
+  setTab('room'); render();
+}
+// ---------- Синхронизация через общую папку (Google Диск) ----------
+// diskSaved: pid → время сохранения версии файла, с которой работает это окно. Если файл сохранил другой компьютер
+// позже — наша запись не затирает его: наши правки уходят отдельным проектом «… (моя версия)».
+const diskSaved = new Map(), seenNewer = new Set();
+let syncBar = null;
+function showSync(text, acts = []) {
+  syncBar ||= Object.assign(document.createElement('div'), { className: 'sync-bar', role: 'status' });
+  syncBar.innerHTML = `<span>${esc(text)}</span>${acts.map((a) => `<button data-sync="${a.act}" ${a.pid ? `data-pid="${esc(a.pid)}"` : ''}>${esc(a.label)}</button>`).join('')}<button class="x" data-sync="close" aria-label="Закрыть">×</button>`;
+  if (!syncBar.isConnected) document.body.appendChild(syncBar);
+}
+const whoWhen = (by, t) => `«${by?.name || 'другой компьютер'}»${t ? `, ${new Date(t).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}` : ''}`;
+async function forkMine(kind, o, c) {
+  const old = o.pid, oldName = o.name || (kind === 'room' ? 'Помещение' : 'Проект'), dev = await projDevice();
+  o.pid = newPid();
+  o.name = `${oldName} (моя версия${dev?.name ? `, ${dev.name}` : ''})`;
+  const data = kind === 'room' ? roomNow() : await projNow({ withSide: projIsFolder() });
+  await projWrite(data);
+  diskSaved.set(o.pid, data.saved); lastSaved.set(o.pid, projKey(o.pid)); born.delete(o.pid);
+  projLeave(old); presence();
+  showSync(`Проект «${oldName}» изменили на компьютере ${whoWhen(c.by, c.saved)}, пока вы работали здесь. Ваши правки сохранены отдельным проектом «${o.name}».`, [{ act: 'theirs', pid: old, label: 'Открыть их версию' }]);
+  render();
+}
+// отметка «открыт здесь» для открытых проектов — раз в минуту; закрытые снимаются
+let herePids = new Set();
+function presence() {
+  if (!projIsFolder()) return;
+  const now = new Set([furn?.pid, RM?.pid].filter(Boolean));
+  for (const p of herePids) if (!now.has(p)) projLeave(p);
+  for (const p of now) projHere(p);
+  herePids = now;
+}
+setInterval(presence, 60000);
+window.addEventListener('pagehide', () => { for (const p of herePids) projLeave(p); });
+// файлы в папке изменились (или окно снова в фокусе): списки обновить; открытый проект сохранили на другом
+// компьютере — предложить загрузить ту версию
+async function checkRemote() {
+  if (!projIsFolder()) return;
+  let list = [];
+  try { list = await projList(); } catch (e) { return; }
+  const dev = await projDevice();
+  for (const o of [furn, RM]) {
+    const p = o?.pid && list.find((x) => x.pid === o.pid);
+    if (!p || !p.by || p.by.id === dev?.id) continue;
+    const base = diskSaved.get(o.pid) ?? 0, key = `${o.pid}@${p.saved}`;
+    if (p.saved > base && !seenNewer.has(key)) {
+      seenNewer.add(key);
+      showSync(`«${p.name}» сохранили на компьютере ${whoWhen(p.by, p.saved)}. Здесь открыта прежняя версия.`, [{ act: 'theirs', pid: o.pid, label: 'Загрузить новую версию' }]);
+    }
+  }
+}
+document.addEventListener('click', async (e) => {
+  const b = e.target.closest('[data-sync]');
+  if (!b) return;
+  if (b.dataset.sync === 'theirs') {
+    const pid = b.dataset.pid;
+    try {
+      await projList();
+      const d = await projRead(pid);
+      // открытая сейчас версия с тем же номером не сохраняется поверх загружаемой
+      for (const o of [furn, RM]) if (o?.pid === pid) lastSaved.set(pid, projKey(pid));
+      clearTimeout(saveT);
+      await openProject(d);
+    } catch (err) { alertBox(`Не удалось открыть: ${err.message}`); }
+  }
+  syncBar?.remove();
+});
+let syncT = null;
+window.desktop?.sync?.onChanged?.((what) => {
+  clearTimeout(syncT);
+  syncT = setTimeout(() => {
+    if (what.lib) lib.reload?.();
+    if (tab === 'files') files.reload();
+    if (what.proj) checkRemote();
+  }, 300);
+});
+window.addEventListener('focus', () => { checkRemote(); });
+
+const files = createFiles($('#files'), {
+  current: () => ({ pids: [furn?.pid, RM?.pid].filter(Boolean) }),
+  // папка переехала: список проектов и библиотека — из новой папки, открытые проекты сохраняются туда
+  onMoved: async () => { diskSaved.clear(); try { await projList(); } catch (e) { /* нет */ } await lib.reload?.(); lastSaved.clear(); scheduleSave(); presence(); },
+  onOpen: (d, p) => openProject(d, { openBy: p?.openBy || null }),
+  onNew: () => openStart(),
+  onNewRoom: () => newRoomSpace(),
+  onOpenFile: () => $('#file').click(),
+  onSaveCopy: (d) => saveCopy(d),
+  onDownload: async (d) => {
+    if (!d.b3dSide && d.b3dRef) { const raw = await getSide(d.b3dRef); if (raw) d.b3dSide = toB64(raw); }
+    download(`${String(d.name || 'Проект').replace(/[^\p{L}\p{N}_-]+/gu, '_')}.mebel.json`, JSON.stringify(d), 'application/json');
+  },
+  lib,
+  onLibShow: (id) => { lib.st.side = 'rest'; lib.st.sel = id; setTab('lib'); },
+  onLibDel: async (e) => { await libDel(e); await lib.reload(); },
+  onToLib: () => { lib.st.side = 'rest'; setTab('lib'); },
+});
+// перед закрытием окна — сохранить последнюю правку
+window.addEventListener('pagehide', () => { clearTimeout(saveT); autosave(); });
+document.addEventListener('visibilitychange', () => { if (document.hidden) { clearTimeout(saveT); autosave(); } });
+// браузер не будет сам удалять данные программы при нехватке места (если разрешит)
+try { navigator.storage?.persist?.().catch(() => {}); } catch (e) { /* нет */ }
+
+const hadSaved = (() => { try { return !!localStorage.getItem(KEY); } catch (e) { return false; } })();
+m = load(); furn = m;
+RM = loadRoom();
+const hadRoom = !!RM;
+// раньше модули помещения и изделие жили вместе: если помещение открыло модуль, в KEY могло остаться изделие — это нормально
+recompute();
+// работа, сохранённая до появления «Мои файлы», попадает в список
+if (hadSaved) born.delete(furn.pid);
+if (hadRoom && RM) born.delete(RM.pid);
+// при запуске: если в списке уже лежит то же самое — не перезаписывать (иначе проект «поднимался» бы наверх)
+bootReady = (async () => {
+  try { await projList(); } catch (e) { /* список недоступен */ }
+  for (const o of [furn, RM]) {
+    if (!o?.pid) continue;
+    try {
+      const d = await projRead(o.pid);
+      if (d.thumb) thumbs.set(o.pid, d.thumb);
+      const mine = o === RM ? roomData(RM, { saved: 0 }) : projectData(furn, null, { saved: 0 });
+      const strip = (x) => { const { thumb, b3dSide, saved, by, ...rest } = x; return JSON.stringify(rest); };
+      const dev = await projDevice();
+      if (strip(d) === strip(mine)) { lastSaved.set(o.pid, projKey(o.pid)); diskSaved.set(o.pid, d.saved || 0); }
+      // в общей папке лежит другая версия, сохранённая на другом компьютере: не затирать её, предложить загрузить
+      else if (d.by && dev && d.by.id !== dev.id) { diskSaved.set(o.pid, 0); seenNewer.add(`${o.pid}@${d.saved}`); showSync(`«${d.name}» сохранили на компьютере ${whoWhen(d.by, d.saved)}. Здесь открыта прежняя версия.`, [{ act: 'theirs', pid: o.pid, label: 'Загрузить новую версию' }]); }
+      else diskSaved.set(o.pid, d.saved || 0);
+    } catch (e) { /* такого проекта в списке ещё нет */ }
+  }
+  presence();
+})();
+render();
+setTab('asm');
+// пакеты 3D-моделей и фотоматериалов (настольная программа): когда загрузятся — обновить панели и помещение
+loadPacks().then((P) => { if (P.list.length) { render(); roomUI.render(); } });
+// рабочее место, где закончили в прошлый раз
+if (ui.space === 'room' && RM) setSpace('room');
+
+// Режим и стартовый экран
+document.querySelectorAll('[data-mode]').forEach((b) => { b.onclick = () => setMode(b.dataset.mode); });
+document.querySelectorAll('[data-space]').forEach((b) => { b.onclick = () => setSpace(b.dataset.space); });
+setMode(simple() ? 'simple' : 'full');
+if (simple()) openStart();
+// правовые документы: окно согласия при первом запуске (поверх всего), документы — из меню и «Моих файлов»
+window.mebelLegal = openLegal;
+ensureConsent({ onLang: () => { setLang(lang === 'en' ? 'ru' : 'en'); langLabels(); } });
+knownErr = new Set(issues.filter((x) => x.level === 'error').map((x) => x.id));
+
+// ---------- Телефон: внизу «Настройки · Модель · Итог», на экране один раздел ----------
+const phone = matchMedia('(max-width:720px)');
+function setMv(v) {
+  document.body.classList.remove('mv-panel', 'mv-stage', 'mv-specs');
+  document.body.classList.add(`mv-${v}`);
+  document.querySelectorAll('.mnav [data-mv]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.mv === v)));
+  if (v === 'stage') requestAnimationFrame(() => window.dispatchEvent(new Event('resize')));
+}
+setMv('stage');
+document.querySelector('.mnav')?.addEventListener('click', (e) => { const b = e.target.closest('[data-mv]'); if (b) setMv(b.dataset.mv); });
+// «Разобрать по шагам» и замечания живут в «Итоге»; переход к вкладке или к 3D — в «Модель»
+document.addEventListener('click', (e) => {
+  if (!phone.matches) return;
+  if (e.target.closest('[data-act="iss-steps"]')) setMv('specs');
+  else if (e.target.closest('[data-act="goto-free"], [data-w="spec"]')) setMv(e.target.closest('[data-w="spec"]') ? 'specs' : 'stage');
+}, true);

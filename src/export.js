@@ -1,0 +1,109 @@
+import { cutList } from './rules.js';
+import { zipSync } from 'fflate';
+import { tr, trText } from './i18n.js';
+
+export const MAT_NAMES = { body: 'ЛДСП корпус', front: 'ЛДСП фасад', box: 'ЛДСП ящики', back: 'ХДФ', top: 'Столешница' };
+// материал детали / строки раскроя / группы листов: фасады из МДФ и покупные — отдельно
+export const matName = (p) => (p.sheet ? `${p.sheet} фасад` : p.buy ? 'Фасад покупной' : MAT_NAMES[p.mat] || p.mat);
+const fmt = (v) => String(Math.round(v * 10) / 10).replace('.', ',');
+const edgeText = (e) => e.map((v) => (v ? String(v).replace('.', ',') : '-')).join(' / ');
+
+// Внутри окна Claude прямое скачивание запрещено: там файлы сохраняются через claude.use('downloads').
+// Форматы, которых нет в списке разрешённых (.b3d, .obj, .dxf), кладём в zip.
+const OK_EXT = /\.(gif|png|jpe?g|webp|txt|json|md|csv|html|svg|pdf|xlsx|zip|stl)$/i;
+let DL = null;
+try { window.claude?.use?.('downloads').then((d) => { DL = d; }, () => {}); } catch { /* обычный браузер */ }
+export let onDownloadError = (msg) => alert(msg);
+export function setDownloadError(fn) { onDownloadError = fn; }
+
+export async function download(name, data, type = 'text/plain') {
+  // Английский интерфейс: таблицы, SVG и HTML выгружаются тоже по-английски (проект .json — нет, это данные).
+  name = tr(name);
+  if (typeof data === 'string' && /csv|svg|html|text\/plain/.test(type) && !/\.(json|obj|dxf)$/i.test(name)) data = trText(data);
+  const blob = data instanceof Blob ? data : new Blob([data], { type });
+  if (DL) {
+    let filename = name, out = blob;
+    if (!OK_EXT.test(name)) {
+      out = new Blob([zipSync({ [name]: new Uint8Array(await blob.arrayBuffer()) })]);
+      filename = name.replace(/\.[^.]+$/, '') + '.zip';
+    }
+    try { await DL.save({ filename, data: out }); } catch (e) {
+      if (e?.code !== 'declined') onDownloadError(`Не удалось сохранить файл: ${e?.message || e?.code || e}`);
+    }
+    return;
+  }
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = name;
+  document.body.appendChild(a);
+  a.click();
+  setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
+}
+
+// Карта раскроя для Excel: разделитель «;», BOM для кириллицы.
+export function toCSV(m, built) {
+  const rows = [['№', 'Деталь', 'Группа', 'Материал', 'Декор', 'Толщина', 'Длина', 'Ширина', 'Кол-во', 'Кромка Д1/Д2/Ш1/Ш2', 'Примечание']];
+  cutList(built.parts).forEach((r, i) => rows.push([i + 1, r.name, r.group, matName(r), r.decorName, r.T, fmt(r.L), fmt(r.Wd), r.qty, edgeText(r.edges), r.note || '']));
+  rows.push([]);
+  rows.push(['Фурнитура']);
+  for (const [k, v] of Object.entries(built.hardware)) rows.push(['', k, '', '', '', '', '', '', v]);
+  return '﻿' + rows.map((r) => r.map((c) => `"${String(c ?? '').replace(/"/g, '""')}"`).join(';')).join('\r\n');
+}
+
+// 3D-модель OBJ: каждая деталь — отдельный объект-параллелепипед (мм).
+export function toOBJ(m, built) {
+  let out = `# ${m.name}\n# единицы: мм\n`, v = 1;
+  built.parts.forEach((p, i) => {
+    const [x, y, z, w, h, d] = p.box;
+    out += `o ${i + 1}_${p.name.replace(/\s+/g, '_')}\n`;
+    for (const [a, b, c] of [[0, 0, 0], [w, 0, 0], [w, h, 0], [0, h, 0], [0, 0, d], [w, 0, d], [w, h, d], [0, h, d]]) out += `v ${x + a} ${y + b} ${z + c}\n`;
+    for (const f of [[1, 4, 3, 2], [5, 6, 7, 8], [1, 2, 6, 5], [2, 3, 7, 6], [3, 4, 8, 7], [4, 1, 5, 8]]) out += `f ${f.map((k) => k + v - 1).join(' ')}\n`;
+    v += 8;
+  });
+  return out;
+}
+
+// DXF (R12 — читает любая CAD-программа): все детали раскроя в ряд, с подписями.
+// Слои: CONTOUR_<материал> — контуры, TEXT — подписи, DRILL_A — отверстия в пласти (лицо),
+// DRILL_B — с обратной стороны (чашки петель), DRILL_EDGE — в торце (кружок на кромке + линия глубины).
+// holes — карта присадки drillMap(m, built) (необязательно).
+export const DXF_LAYERS = { TEXT: 7, DRILL_A: 1, DRILL_B: 5, DRILL_EDGE: 3 };
+export function toDXF(m, built, holes = null) {
+  const L = [];
+  const add = (...a) => L.push(...a.map(String));
+  const f = (v) => (+v).toFixed(2);
+  const rows = cutList(built.parts);
+  const mats = [...new Set(rows.map((r) => `CONTOUR_${String(r.mat).toUpperCase()}`))];
+  const layers = { ...Object.fromEntries(mats.map((k) => [k, 7])), ...DXF_LAYERS };
+  add(0, 'SECTION', 2, 'HEADER', 9, '$ACADVER', 1, 'AC1009', 9, '$INSUNITS', 70, 4, 0, 'ENDSEC');
+  add(0, 'SECTION', 2, 'TABLES', 0, 'TABLE', 2, 'LAYER', 70, Object.keys(layers).length);
+  for (const [k, c] of Object.entries(layers)) add(0, 'LAYER', 2, k, 70, 0, 62, c, 6, 'CONTINUOUS');
+  add(0, 'ENDTAB', 0, 'ENDSEC', 0, 'SECTION', 2, 'ENTITIES');
+  const line = (layer, x1, y1, x2, y2) => add(0, 'LINE', 8, layer, 10, f(x1), 20, f(y1), 30, 0, 11, f(x2), 21, f(y2), 31, 0);
+  const circle = (layer, x, y, r) => add(0, 'CIRCLE', 8, layer, 10, f(x), 20, f(y), 30, 0, 40, f(r));
+  // кириллица — как \U+0410: файл остаётся чистым ASCII, CAD-программы показывают буквы
+  const uni = (t) => tr(String(t)).replace(/[^\x20-\x7e]/g, (c) => `\\U+${c.charCodeAt(0).toString(16).toUpperCase().padStart(4, '0')}`);
+  const text = (x, y, hgt, t) => add(0, 'TEXT', 8, 'TEXT', 10, f(x), 20, f(y), 30, 0, 40, f(hgt), 1, uni(t));
+  let x = 0, y = 0, rowH = 0;
+  const maxW = 6000;
+  rows.forEach((r, i) => {
+    const w = r.L, h = r.Wd, lay = `CONTOUR_${String(r.mat).toUpperCase()}`;
+    if (x + w > maxW) { x = 0; y -= rowH + 200; rowH = 0; }
+    // фигурная деталь (ЧПУ): настоящий контур и вырезы; иначе прямоугольник
+    const poly = (pts) => pts.forEach(([u, v], k) => { const [u2, v2] = pts[(k + 1) % pts.length]; line(lay, x + u, y + v, x + u2, y + v2); });
+    if (r.outline) { poly(r.outline); (r.outlineHoles || []).forEach(poly); }
+    else { line(lay, x, y, x + w, y); line(lay, x + w, y, x + w, y + h); line(lay, x + w, y + h, x, y + h); line(lay, x, y + h, x, y); }
+    text(x + 20, y + h / 2, Math.min(40, h / 4), `${i + 1}. ${r.name} ${fmt(r.L)}x${fmt(r.Wd)}x${r.T} - ${r.qty} шт`);
+    for (const hl of (holes && holes.get(r.keys[0])) || []) {
+      if (hl.face === 'E1' || hl.face === 'E2') {
+        const ex = hl.face === 'E1' ? x : x + w, dir = hl.face === 'E1' ? 1 : -1, dep = typeof hl.depth === 'number' ? hl.depth : 0;
+        circle('DRILL_EDGE', ex, y + hl.y, hl.d / 2);
+        if (dep) line('DRILL_EDGE', ex, y + hl.y, ex + dir * dep, y + hl.y);
+      } else circle(hl.face === 'B' ? 'DRILL_B' : 'DRILL_A', x + hl.x, y + hl.y, hl.d / 2);
+    }
+    x += w + 200;
+    rowH = Math.max(rowH, h);
+  });
+  add(0, 'ENDSEC', 0, 'EOF');
+  return L.join('\n');
+}

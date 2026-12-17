@@ -1,0 +1,31 @@
+# Cookie and Local Storage Policy
+
+Version {{VERSION}}, {{DATE}}
+
+## Cookies
+
+«Мебель 3D» **does not use cookies** — neither its own nor third-party ones. It has no advertising, visitor counters, analytics or tracking.
+
+## What the Program keeps on your device
+
+To work, the Program keeps data on your device. All of it is **needed for the Program to work** or keeps your settings; none of it is used for tracking or sent to us.
+
+| What | Where | Why |
+|---|---|---|
+| Projects | «…mebel.json» files in the projects folder; in a browser — IndexedDB "mebel3d-proj" | your furniture and rooms |
+| Library | the library folder; in a browser — IndexedDB "mebel3d-lib" | colours and textures you added |
+| Texture cache | IndexedDB "mebel3d-tex" | not drawing textures again, faster start |
+| Bazis data | IndexedDB, program memory | returning a .b3d file without losses |
+| Settings | localStorage (keys "mebel3d.*") | language, theme, mode, panels, last room, consent record |
+| Window and folders | the desktop version's data folder | window size, chosen folders, export log |
+| AI assistant key | the data folder (encrypted by the system); in a browser — localStorage | only if you turned the AI assistant on |
+
+## Consent
+
+Because this storage is needed for the Program to work, no separate consent is required for it; on first start the Program tells you about it and asks you to accept the terms. Sending data to the AI assistant is turned on only by you, separately.
+
+## How to delete
+
+- texture cache and Bazis data — "My files → Program memory";
+- projects and the library — in "My files" or in the folders themselves;
+- everything — by removing the Program and its folders, and in a browser by clearing the site data.

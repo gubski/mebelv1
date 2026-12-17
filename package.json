@@ -1,0 +1,37 @@
+{
+  "name": "mebelv1",
+  "version": "1.0.0",
+  "description": "Мебель 3D: редактор корпусной мебели по правилам",
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "test": "node --test test/*.test.mjs"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/gubski/mebelv1.git"
+  },
+  "author": "",
+  "license": "ISC",
+  "bugs": {
+    "url": "https://github.com/gubski/mebelv1/issues"
+  },
+  "homepage": "https://github.com/gubski/mebelv1#readme",
+  "dependencies": {
+    "@anthropic-ai/sdk": "^1.21.0",
+    "fflate": "^0.8.4",
+    "mp4-muxer": "^5.2.2",
+    "pdfjs-dist": "^3.11.174",
+    "three": "^0.187.0",
+    "three-gpu-pathtracer": "^0.0.28",
+    "three-mesh-bvh": "^0.9.18"
+  },
+  "devDependencies": {
+    "@gltf-transform/core": "^4.5.1",
+    "@gltf-transform/extensions": "^4.5.1",
+    "acorn": "^8.19.2",
+    "acorn-walk": "^8.3.5",
+    "esbuild": "^0.24.0",
+    "sharp": "^0.35.6"
+  },
+  "type": "module"
+}
