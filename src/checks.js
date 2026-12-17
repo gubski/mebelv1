@@ -30,6 +30,7 @@ export function check(m, built, layoutWarnings = []) {
     }
   }
 
+  if (m.type !== 'free') checkNiche(m, add);
   if (m.type === 'cabinet') checkCabinet(m, add, keysOf, parts);
   else if (m.type === 'table') checkTable(m, add);
   else if (m.type === 'free') checkFree(m, add);
@@ -53,6 +54,31 @@ export function check(m, built, layoutWarnings = []) {
   const seen = new Set();
   return out.filter((x) => (seen.has(x.id) ? false : seen.add(x.id)))
     .sort((a, b) => (a.level === b.level ? 0 : a.level === 'error' ? -1 : 1));
+}
+
+// Ниша / место установки: замеры ширины (верх, середина, низ) и высоты (слева, середина, справа).
+// Стены и потолок редко ровные — изделие делают по самому узкому месту минус монтажный зазор.
+export const NICHE_GAP = 20;
+export function nicheMin(v) {
+  const a = (v || []).map(Number).filter((x) => x > 0);
+  return a.length ? { min: Math.min(...a), max: Math.max(...a) } : null;
+}
+function checkNiche(m, add) {
+  const nw = nicheMin(m.niche?.w), nh = nicheMin(m.niche?.h);
+  if (nw && m.W > nw.min - NICHE_GAP) {
+    const to = nw.min - NICHE_GAP;
+    add({ id: 'niche-w', level: 'error', text: `Не войдёт в нишу по ширине: изделие ${R(m.W)} мм, ниша в самом узком месте ${R(nw.min)} мм.`, why: `Нужен зазор от ${NICHE_GAP} мм на неровные стены и монтаж.`, fixes: [{ label: `Ширина ${R(to)} мм`, apply: (m) => { m.W = to; } }] });
+  }
+  if (nh && m.H > nh.min - NICHE_GAP) {
+    const to = nh.min - NICHE_GAP;
+    add({ id: 'niche-h', level: 'error', text: `Не войдёт в нишу по высоте: изделие ${R(m.H)} мм, ниша в самом низком месте ${R(nh.min)} мм.`, why: `Нужен зазор от ${NICHE_GAP} мм на неровный пол и потолок.`, fixes: [{ label: `Высота ${R(to)} мм`, apply: (m) => { m.H = to; } }] });
+  } else if (nh && m.type === 'cabinet' && Math.hypot(m.H, m.D) > nh.min) {
+    const to = Math.floor((Math.sqrt(nh.min ** 2 - m.D ** 2) - 10) / 10) * 10;
+    add({ id: 'niche-tilt', text: `Собранный корпус не поднять: по диагонали ${R(Math.hypot(m.H, m.D))} мм, а до потолка ${R(nh.min)} мм.`, why: 'Шкаф собирают лёжа и поднимают — его угол описывает диагональ. Либо собирать стоя на месте, либо сделать ниже.', fixes: to > 0 ? [{ label: `Высота ${R(to)} мм`, apply: (m) => { m.H = to; } }] : [] });
+  }
+  for (const [k, v, what] of [['w', nw, 'по ширине'], ['h', nh, 'по высоте']]) {
+    if (v && v.max - v.min >= 15) add({ id: `niche-skew-${k}`, text: `Ниша неровная ${what}: разница замеров ${R(v.max - v.min)} мм.`, why: `Изделие делают по меньшему замеру — щель до ${R(v.max - v.min + NICHE_GAP)} мм закройте планкой (нащельником).` });
+  }
 }
 
 function checkCabinet(m, add, keysOf, partList) {

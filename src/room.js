@@ -383,6 +383,37 @@ function plinths(R0, items, parts, hw) {
 
 // ---------- Проверки помещения ----------
 // { id, level, text, why, items: [id], fixes: [{label, apply(R)}] }
+// Угол комнаты на конце стены: end 0 = левый край (u = 0), 1 = правый (u = длина стены)
+const CORNER = { b: [['l', 1], ['r', 0]], f: [['r', 1], ['l', 0]], l: [['f', 1], ['b', 0]], r: [['b', 1], ['f', 0]] };
+const isBase = (it) => it.wall !== 'free' && it.level !== 'wall' && dimsOf(it).H <= 1000;
+// Варочная у края столешницы: с каждой стороны нужно от 300 мм рабочей поверхности.
+function hobEdge(R0, es, hb, add) {
+  const h = hb.it, w = h.wall;
+  if (w === 'free') return;
+  const run = es.map((e) => e.it).filter((it) => it.wall === w && isBase(it));
+  const [a0, a1] = spanOf(h);
+  let lo = a0, hi = a1;
+  for (let go = true; go;) { go = false; for (const it of run) { const [u0, u1] = spanOf(it); if (u1 >= lo - 5 && u0 < lo - 5) { lo = u0; go = true; } if (u0 <= hi + 5 && u1 > hi + 5) { hi = u1; go = true; } } }
+  const L = wallLen(R0, w);
+  // ряд продолжается за угол, если на соседней стене у этого угла стоит нижний модуль
+  const turns = (end) => {
+    const [nw, ne] = CORNER[w][end], NL = wallLen(R0, nw);
+    return es.some((e) => e.it.wall === nw && isBase(e.it) && (ne ? spanOf(e.it)[1] >= NL - 700 : spanOf(e.it)[0] <= 700));
+  };
+  const left = lo <= 5 && turns(0) ? Infinity : a0 - lo, right = hi >= L - 5 && turns(1) ? Infinity : hi - a1;
+  for (const [side, gap] of [['l', left], ['r', right]]) {
+    if (gap >= 300) continue;
+    const nb = run.find((it) => it !== h && (side === 'l' ? Math.abs(spanOf(it)[0] - a1) <= 5 : Math.abs(spanOf(it)[1] - a0) <= 5));
+    const fixes = nb ? [{ label: `Поменять местами с «${itemName(nb)}»`, apply: (R1) => {
+      const q = R1.items.find((x) => x.id === h.id), n = R1.items.find((x) => x.id === nb.id);
+      if (!q || !n) return;
+      const qw = dimsOf(q).W, nw = dimsOf(n).W;
+      if (side === 'l') { const s0 = q.u; q.u = s0 + nw; n.u = s0; } else { const s0 = n.u; n.u = s0 + qw; q.u = s0; }
+    } }] : [];
+    add({ id: `hob-edge-${h.id}-${side}`, text: `Варочная у края столешницы: ${side === 'l' ? 'слева' : 'справа'} ${R(Math.max(0, gap))} мм.`, why: 'Нужно от 300 мм с каждой стороны: у открытого края ручку сковороды задевают, у стены жар и копоть портят отделку.', items: [h.id], fixes });
+  }
+}
+
 export function checkRoom(R0, b) {
   const out = [];
   const add = (o) => out.push({ level: 'warn', why: '', items: [], fixes: [], ...o });
@@ -447,6 +478,7 @@ export function checkRoom(R0, b) {
         const gap = Math.max(b0 - a1, a0 - b1);
         if (gap < 400 && gap > -1) add({ id: `hob-sink-${hb.it.id}`, text: `Мойка и варочная слишком близко: ${R(gap)} мм.`, why: 'Между ними нужна рабочая зона от 400 мм — брызги воды на плите опасны.', items: [hb.it.id, sk.it.id] });
       }
+      hobEdge(R0, es, hb, add);
       const above = es.filter((o) => o.it.level === 'wall' && o.it.wall === hb.it.wall && !(spanOf(o.it)[1] <= spanOf(hb.it)[0] || spanOf(o.it)[0] >= spanOf(hb.it)[1]));
       for (const o of above) {
         const gap = (o.it.y || 0) - KITCHEN.baseH;

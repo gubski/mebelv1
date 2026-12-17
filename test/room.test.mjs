@@ -11,7 +11,7 @@ test('помещения: каждый элемент каталога в пус
     const R = newRoom(t); R.openings = [];
     const { fits } = addItem(R, c, 'b');
     assert.ok(fits, `${t}: ${c.name || c.k || c.a} помещается`);
-    const iss = checkRoom(R, buildRoom(R)).filter((i) => i.id !== 'no-sink');
+    const iss = checkRoom(R, buildRoom(R)).filter((i) => i.id !== 'no-sink' && !i.id.startsWith('hob-edge'));
     assert.deepEqual(iss.map((i) => i.text), [], `${t}: ${c.name || c.k || c.a}`);
   }
 });
@@ -163,4 +163,19 @@ test('moveItem: тянем модуль в любую сторону — сте�
   assert.equal(p.u, 100);
   R.rules.collide = false;
   assert.equal(moveItem(R, it2, { x: W / 2 + 100, z: D / 2 }, { snap: false }).u, 100, 'настройка комнаты');
+});
+
+test('варочная у края столешницы: замечание и исправление «поменять местами»', () => {
+  const R = newRoom('kitchen'); R.openings = [];
+  for (const n of ['Под варочную', 'Ящики', 'Под мойку']) addItem(R, cat('kitchen', n), 'b');
+  const hob = R.items.find((x) => x.hob);
+  const sorted = R.items.filter((x) => x.wall === 'b').sort((a, b) => a.u - b.u);
+  assert.equal(sorted[0], hob, 'варочная первая слева');
+  const iss = checkRoom(R, buildRoom(R)).filter((i) => i.id.startsWith('hob-edge'));
+  assert.equal(iss.length, 1, iss.map((i) => i.text).join('; '));
+  assert.match(iss[0].text, /слева/);
+  iss[0].fixes[0].apply(R);
+  assert.equal(checkRoom(R, buildRoom(R)).filter((i) => i.id.startsWith('hob-edge')).length, 0, 'после обмена — с обеих сторон модули');
+  const all = checkRoom(R, buildRoom(R)).filter((i) => i.id.startsWith('ov-'));
+  assert.equal(all.length, 0, 'модули не заходят друг в друга');
 });

@@ -120,6 +120,15 @@ export function build(m) {
   return m.type === 'table' ? buildTable(m) : m.type === 'free' ? buildFree(m) : buildCabinet(m);
 }
 
+export const TIP_HW = 'Уголок крепления к стене (от опрокидывания)';
+// Сколько уголков против опрокидывания: от 1500 мм высоты или если ящики и изделие вдвое выше глубины.
+export function tipBrackets(m) {
+  if (m.type !== 'cabinet' || m.island || m.rules.base === 'none' || m.H < 1000) return 0;
+  const drawers = m.sections.some((s) => s.comps.some((c) => c.fill === 'drawers' && c.drawers > 0));
+  if (m.H < 1500 && !(drawers && m.H >= 2 * m.D)) return 0;
+  return m.W > 1200 ? 3 : 2;
+}
+
 // ---------- Корпусная мебель: шкафы, комоды, тумбы, стеллажи, пеналы ----------
 function buildCabinet(m) {
   if (m.island) return buildIsland(m);
@@ -157,6 +166,9 @@ function buildCabinet(m) {
     c.parts[1].box[1] = P; c.parts[1].box[4] = Hc - P; c.parts[1].L = Hc - P;
   }
   if (r.base === 'none') hw('Навес мебельный (пара)', 1);
+  // высокий или узкий шкаф на полу крепят к стене — иначе выдвинутые ящики или ребёнок его опрокинут
+  const nTip = tipBrackets(m);
+  if (nTip) hw(TIP_HW, nTip);
   if (r.top === 'countertop') {
     const tw = W + 2 * r.topOverSide, td = D + r.topOverFront;
     part({ key: 'countertop', name: 'Столешница', group: 'Корпус', mat: 'body', L: tw, Wd: td, T: r.topT, edges: [ev, 0, ev, ev], box: [-r.topOverSide, Hc, 0, tw, r.topT, td] });

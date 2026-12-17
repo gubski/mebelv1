@@ -65,3 +65,33 @@ test('проверка: много ящиков в низком отсеке', (
   x.fixes[0].apply(m);
   assert.ok(!run(m).some((i) => i.id === 'drw-low-0-0'));
 });
+
+test('ниша: по ширине, высоте, подъём под потолок и неровные стены', () => {
+  const m = newProduct('wardrobe2');
+  solve(m);
+  m.niche = { w: [m.W + 10, m.W + 30, m.W + 40], h: [0, 0, 0] };
+  let iss = run(m);
+  const w = iss.find((i) => i.id === 'niche-w');
+  assert.ok(w && w.level === 'error', 'не входит по ширине');
+  assert.ok(iss.find((i) => i.id === 'niche-skew-w'), 'разница 30 мм — нащельник');
+  w.fixes[0].apply(m);
+  assert.ok(!run(m).some((i) => i.id === 'niche-w'), 'после исправления входит');
+  m.niche.h = [m.H + 40, 0, 0];
+  iss = run(m);
+  const t = iss.find((i) => i.id === 'niche-tilt');
+  assert.ok(t, 'диагональ больше высоты ниши');
+  t.fixes[0].apply(m);
+  assert.ok(Math.hypot(m.H, m.D) < m.niche.h[0], 'ниже — поднимается');
+  assert.ok(!run(m).some((i) => i.id.startsWith('niche-') && i.id !== 'niche-skew-w'));
+});
+
+test('уголки от опрокидывания: высокий шкаф и узкий комод с ящиками — да, навесной и тумба — нет', async () => {
+  const { tipBrackets, TIP_HW } = await import('../src/rules.js');
+  const hw = (k) => { const m = newProduct(k); solve(m); return [m, build(m).hardware[TIP_HW] || 0]; };
+  const [w, n] = hw('wardrobe2');
+  assert.equal(n, w.W > 1200 ? 3 : 2);
+  const m = newProduct('wardrobe2'); m.rules.base = 'none'; solve(m);
+  assert.equal(tipBrackets(m), 0, 'навесной');
+  m.rules.base = 'plinth'; m.H = 800;
+  assert.equal(tipBrackets(m), 0, 'низкий');
+});

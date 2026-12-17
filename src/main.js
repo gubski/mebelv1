@@ -9,7 +9,7 @@ import { createView } from './view3d.js';
 import { createPartView, EDGE_COLORS } from './partview.js';
 import { download, setDownloadError, toCSV, toOBJ, toDXF, MAT_NAMES } from './export.js';
 import { createSketchUI } from './sketchui.js';
-import { check } from './checks.js';
+import { check, NICHE_GAP } from './checks.js';
 import { swatchUrl, registerLibTexture, forgetLibTexture } from './textures.js';
 import { createLibrary } from './libui.js';
 import { catalogHtml, bindCatalog } from './catalogui.js';
@@ -419,6 +419,7 @@ function renderPanel() {
     </div>`}
     ${isFree ? '' : isCab ? `<label class="tog"><input type="checkbox" data-act="linked" ${m.linked ? 'checked' : ''}> Связанные изменения <span class="hint">правка одного размера подгоняет соседние, габарит не меняется</span></label>
     <div class="row2"><button data-act="open-stretch">Растяжение и фиксация…</button><button data-act="open-rules">Правила…</button></div>` : '<div class="row2" style="margin-top:12px"><button data-act="open-rules">Правила…</button></div>'}
+    ${isFree ? '' : nicheHtml()}
   </section>`;
   const construct = isFree ? '' : isCab ? `
   <section class="blk">
@@ -470,6 +471,16 @@ function renderPanel() {
 // ---------- Простой режим: путь по шагам, лишнее спрятано под «Подробнее» ----------
 const simple = () => ui.mode !== 'full';
 const openSet = new Set(ui.open || []);
+// Замеры ниши: 3 по ширине и 3 по высоте — стены и потолок редко ровные
+function nicheHtml() {
+  const n = m.niche || {}, f = (k, i, lbl) => `<label>${lbl}<input type="number" data-act="niche" data-k="${k}" data-i="${i}" value="${n[k]?.[i] > 0 ? Math.round(n[k][i]) : ''}" placeholder="—"></label>`;
+  const set = [...(n.w || []), ...(n.h || [])].some((x) => x > 0);
+  return more('niche', `Встраивается в нишу — замеры${set ? ' ✓' : ''}`, `
+    <p class="hint">Замерьте место в трёх точках. Изделие проверится по самому узкому месту с зазором ${NICHE_GAP} мм, а высокий шкаф — ещё и на подъём под потолок.</p>
+    <h3 class="cl">Ширина ниши</h3><div class="dims">${f('w', 0, 'Вверху')}${f('w', 1, 'В середине')}${f('w', 2, 'Внизу')}</div>
+    <h3 class="cl">Высота ниши</h3><div class="dims">${f('h', 0, 'Слева')}${f('h', 1, 'В середине')}${f('h', 2, 'Справа')}</div>
+    ${set ? '<button class="wide" data-act="niche-clear">Убрать замеры</button>' : ''}`);
+}
 const more = (id, title, body) => `<details class="more" data-open="${id}" ${openSet.has(id) ? 'open' : ''}><summary>${title}</summary><div class="more-in">${body}</div></details>`;
 const decorName = (v) => decorInfo(v)?.name || '';
 const swatches = (k, cur) => `${decorPal(cur, (dk) => `data-act="decor-b" data-k="${k}" data-c="${dk}"`)}<span class="hint">${esc(DECORS[cur]?.name || '')}</span>`;
@@ -507,7 +518,7 @@ function renderPanelSimple() {
       <label>Ширина<input type="number" data-act="dim" data-k="W" value="${Math.round(m.W)}"></label>
       <label>Высота<input type="number" data-act="dim" data-k="H" value="${Math.round(m.H)}"></label>
       <label>Глубина<input type="number" data-act="dim" data-k="D" value="${Math.round(m.D)}"></label>
-    </div>`}`);
+    </div>${nicheHtml()}`}`);
   const fill = isFree ? step(2, 'Детали', `<p class="hint">Своё изделие собирается из панелей во вкладке «С нуля».</p><button class="pri wide" data-act="goto-free">Открыть «С нуля»</button>`) : isCab ? step(2, 'Что внутри', `
     ${m.sections.map((sec, si) => `
     <div class="ssec">
@@ -1129,6 +1140,7 @@ document.addEventListener('change', (e) => {
   if (!a) return;
   const v = num(el);
   if (a === 'dim' && v) commit((m) => { m[el.dataset.k] = v; });
+  if (a === 'niche') commit((m) => { m.niche = m.niche || { w: [0, 0, 0], h: [0, 0, 0] }; m.niche[el.dataset.k][+el.dataset.i] = v > 0 ? v : 0; });
   // другое изделие из списка: новое с обычными размерами, прежнее вернёт ↶
   if (a === 'kind') {
     const k = el.value, keep = { body: m.decor.body, front: m.decor.front };
@@ -1212,6 +1224,7 @@ document.addEventListener('click', (e) => {
   if (!el || el.tagName === 'INPUT' || el.tagName === 'SELECT') return;
   const a = el.dataset.act, si = +el.dataset.s, ci = +el.dataset.c;
   if (a === 'goto-free') setTab('free');
+  if (a === 'niche-clear') commit((m) => { delete m.niche; });
   if (a === 'sec-lock') commit((m) => { m.sections[si].fixed = !m.sections[si].fixed; });
   if (a === 'comp-lock') commit((m) => { const c = m.sections[si].comps[ci]; c.fixed = !c.fixed; });
   if (a === 'del-comp') commit((m) => { m.sections[si].comps.splice(ci, 1); m.sections[si].preset = 'custom'; });
