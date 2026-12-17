@@ -1111,3 +1111,35 @@ body.dark .ai-ok{color:#7fd093}
 .ic-btn svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
 .tools .seg button{padding:0 6px;font-size:13px}
 .tools .views{margin-left:0}
+
+/* ---------- Стоимость: цены, итог, предложение, заказ поставщику ---------- */
+.ct-sum{display:grid;grid-template-columns:repeat(4,minmax(0,1fr)) minmax(0,1.4fr);gap:8px;margin:12px 0 6px}
+.ct-sum>div{border:1px solid var(--line);border-radius:10px;padding:10px 12px;background:var(--panel);display:grid;gap:2px}
+.ct-sum span{font-size:12px;color:var(--mut)}
+.ct-sum b{font-size:16px;font-variant-numeric:tabular-nums}
+.ct-sum .ct-client{background:var(--acc2);border-color:var(--acc)}
+.ct-sum .ct-client b{font-size:22px}
+.ct-mk{display:inline-flex;align-items:center;gap:4px;font-weight:600}
+.ct-mk input{width:70px;height:28px}
+.ct-miss{margin:2px 0 0}
+.ct-gs{float:right;text-transform:none;letter-spacing:0;color:var(--ink);font-size:13px}
+.cost-t.ct .cp{width:120px}.cost-t.ct .cs{width:120px}
+.cost-t.ct td .nt{color:var(--mut);font-size:12px;margin-top:2px}
+.cost-t.ct input{width:100%;height:30px;text-align:right;font-variant-numeric:tabular-nums}
+.cost-t.ct tr.nop input{border-color:#e2b36b;background:var(--warnbg)}
+.ct-firm{margin-top:26px;border:1px solid var(--line);border-radius:10px;padding:10px 14px}
+.ct-firm summary{cursor:pointer;font-weight:600}
+.ct-grid{display:grid;grid-template-columns:1fr 1fr auto auto;gap:10px;margin:12px 0 6px;align-items:end}
+.ct-grid .full{grid-column:1/-1}
+.ct-pop{position:fixed;inset:0;z-index:55;background:#14192373;display:grid;place-items:center;padding:16px}
+.ct-box{background:var(--panel);border-radius:14px;padding:16px 18px;width:min(640px,100%);max-height:92vh;display:flex;flex-direction:column;gap:10px}
+.ct-box.wide{width:min(900px,100%);height:92vh}
+.ct-chk{gap:14px}
+.ct-txt{width:100%;min-height:300px;font:13px/1.5 ui-monospace,monospace;padding:10px;border:1px solid var(--line);border-radius:8px;background:var(--soft);color:var(--ink);resize:vertical}
+.ct-frame{flex:1;width:100%;border:1px solid var(--line);border-radius:8px;background:#fff}
+.ct-warn{color:var(--warn);margin:0}
+@media (max-width:900px){.ct-sum{grid-template-columns:1fr 1fr}.ct-sum .ct-client{grid-column:1/-1}.ct-grid{grid-template-columns:1fr 1fr}}
+.cost-t.ct .cu{width:118px}
+.cost-t.ct td:nth-child(3){font-size:12.5px;color:var(--mut)}
+.ct-chk label{flex:0 0 auto}
+.ct-chk label.inl input{width:16px}

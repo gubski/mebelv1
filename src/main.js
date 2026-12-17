@@ -164,8 +164,14 @@ fz.setReplace((nm) => { m = nm; setTimeout(() => view.reframe(m)); });
 const cost = createCost($('#cost'), {
   get: (scope) => {
     // «Изделие» — только сам предмет мебели; в «Помещении» — всё помещение или открытый модуль
-    if (space === 'room' && RM && RB && (scope === 'room' || !editing)) return { parts: RB.parts, hardware: RB.hardware, rules: RM.rules, title: RM.name, hasRoom: !!editing };
-    return { parts: built.parts, hardware: built.hardware, rules: m.rules, title: m.name, hasRoom: space === 'room' && !!RB };
+    const holes = (mm, bb) => { let n = 0; for (const h of drillMap(mm, bb).values()) n += h.length; return n; };
+    if (space === 'room' && RM && RB && (scope === 'room' || !editing)) {
+      let n = 0; for (const e of RB.items) if (e.built) n += holes(e.m, e.built);
+      return { parts: RB.parts, hardware: RB.hardware, rules: RM.rules, title: RM.name, hasRoom: !!editing, holes: n,
+        size: `помещение ${RM.room.W} × ${RM.room.D} мм`, img: () => quoteImg(rview) };
+    }
+    return { parts: built.parts, hardware: built.hardware, rules: m.rules, title: m.name, hasRoom: space === 'room' && !!RB, holes: holes(m, built),
+      size: `${Math.round(m.W)} × ${Math.round(m.H)} × ${Math.round(m.D)} мм (ширина × высота × глубина)`, img: () => quoteImg(view) };
   },
   download: (n, d, t) => download(n, d, t),
 });
@@ -1447,6 +1453,16 @@ async function openBasis(f) {
       <p class="hint">Изделие открыто как «своё»: детали можно двигать во вкладке «С нуля», спецификация и раскрой — справа и в «Мастерской». Обратно в Базис — «Экспорт → Базис-Мебельщик».</p>
       <div class="row2"><button data-act="close" class="pri">Готово</button></div>`);
   } catch (err) { alertBox(`Не удалось открыть файл Базиса: ${err.message}`); }
+}
+// картинка для коммерческого предложения: кадр 3D 1200×900, JPEG
+async function quoteImg(v) {
+  if (!v) return '';
+  try {
+    const img = new Image(); img.src = v.snapshot({ w: 1200, h: 900 }); await img.decode();
+    const c = document.createElement('canvas'); c.width = img.width; c.height = img.height;
+    const g = c.getContext('2d'); g.fillStyle = '#eef0f3'; g.fillRect(0, 0, c.width, c.height); g.drawImage(img, 0, 0);
+    return c.toDataURL('image/jpeg', 0.88);
+  } catch (e) { return ''; }
 }
 // снимок 3D 256×256 для картинки в файле Базиса
 async function thumbPng() {
