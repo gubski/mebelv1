@@ -1216,8 +1216,62 @@ export function createView(host, { onPick, onHolo = () => {}, onMove = () => {},
   ro.observe(host);
   resize();
   let loopT = 0;
-  renderer.setAnimationLoop((time) => { if (!host.clientWidth || !host.clientHeight) { loopT = time; return; } // скрытый вид не рисуем
-    const dt = Math.min(0.1, (time - loopT) / 1000 || 0); loopT = time; applyMotion(false, dt); animateHolo(time); controls.update(); if (real && !holo.on) composer.render(); else renderer.render(scene, camera); });
+  const loop = (time) => { if (!host.clientWidth || !host.clientHeight) { loopT = time; return; } // скрытый вид не рисуем
+    const dt = Math.min(0.1, (time - loopT) / 1000 || 0); loopT = time; applyMotion(false, dt); animateHolo(time); controls.update(); if (real && !holo.on) composer.render(); else renderer.render(scene, camera); };
+  renderer.setAnimationLoop(loop);
+
+  // ---------- «Видео»: кадр за кадром по расписанию сцен (anim.js) ----------
+  // Двери и ящики в порядке слева направо (в одной колонке — сверху вниз); у купе — как «Открыть двери».
+  function animKeys() {
+    const pick = (f) => {
+      const seen = new Map();
+      for (const u of units) if (f(u) && u.okey && !seen.has(u.okey)) seen.set(u.okey, u);
+      return [...seen.values()].sort((a, b) => (Math.round(a.center.x * 10) - Math.round(b.center.x * 10)) || (b.center.y - a.center.y)).map((u) => u.okey);
+    };
+    return { doors: pick((u) => u.kind === 'door' && !(u.rot === 'slide' && u.track === 0)), drawers: pick((u) => u.kind === 'drawer') };
+  }
+  // o: { w, h, fps, frames, stateAt(t) → {az, dist, open, explode}, onFrame(canvas, i, n) (может ждать), stop() }
+  // Камера — от текущего ракурса: поворот вокруг точки, на которую смотрим. Экран после записи — как был.
+  async function record(o) {
+    const w = Math.round(o.w / 2) * 2, h = Math.round(o.h / 2) * 2, n = o.frames, fps = o.fps || 30;
+    const cam0 = camera.position.clone(), tgt = controls.target.clone(), asp = camera.aspect, pr = renderer.getPixelRatio();
+    const open0 = new Map(openState), look0 = { ...look }, sph0 = new THREE.Spherical().setFromVector3(cam0.clone().sub(tgt));
+    const undo = [];
+    const swap = (obj, k, v) => { undo.push([obj, k, obj[k]]); obj[k] = v; };
+    scene.traverse((c) => { if (c.isMesh && c.material === selMat && c.userData.base) swap(c, 'material', c.userData.base); });
+    swap(gizmoHelper, 'visible', false);
+    renderer.setAnimationLoop(null);
+    let done = 0;
+    try {
+      renderer.setPixelRatio(1); renderer.setSize(w, h, false);
+      camera.aspect = w / h; camera.updateProjectionMatrix();
+      composer.setPixelRatio(1); composer.setSize(w, h);
+      look.dims = false;
+      for (let i = 0; i < n && !o.stop?.(); i++) {
+        const st = o.stateAt(i / fps), sp = sph0.clone();
+        sp.theta += st.az; sp.radius *= st.dist;
+        camera.position.copy(tgt).add(new THREE.Vector3().setFromSpherical(sp)); camera.lookAt(tgt);
+        openState.clear();
+        for (const [k, v] of Object.entries(st.open)) openState.set(k, v);
+        for (const u of units) if (u.kind === 'door' || u.kind === 'drawer') u.t = targetOf(u);
+        applyMotion(true);
+        look.explode = roomMode ? 0 : st.explode; applyLook();
+        if (real && !holo.on) composer.render(); else renderer.render(scene, camera);
+        await o.onFrame(renderer.domElement, i, n);
+        done = i + 1;
+      }
+    } finally {
+      for (let i = undo.length - 1; i >= 0; i--) { const [obj, k, v] = undo[i]; obj[k] = v; }
+      openState.clear(); for (const [k, v] of open0) openState.set(k, v);
+      for (const u of units) if (u.kind === 'door' || u.kind === 'drawer') u.t = targetOf(u);
+      applyMotion(true);
+      Object.assign(look, look0); applyLook();
+      camera.position.copy(cam0); controls.target.copy(tgt); camera.aspect = asp;
+      renderer.setPixelRatio(pr); resize(); controls.update();
+      renderer.setAnimationLoop(loop);
+    }
+    return { frames: done, w, h };
+  }
 
   // ---------- «Фото»: честный расчёт света (трассировка путей) ----------
   // Отдельный рендерер и холст: живой вид не трогаем. Сцена та же: на время подготовки прячем служебное
@@ -1313,6 +1367,7 @@ export function createView(host, { onPick, onHolo = () => {}, onMove = () => {},
       }
     },
     photo,
+    animKeys, record,
     setOpen: setOpenAll,
     toggleDoors: toggle,
     setMove(v) { moveOn = v; if (!v) renderer.domElement.style.cursor = ''; },

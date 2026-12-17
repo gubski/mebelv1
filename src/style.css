@@ -1150,3 +1150,21 @@ body.dark .ai-ok{color:#7fd093}
 .ai-room.on{border-color:var(--acc);background:var(--acc2)}
 .ai-room input{width:16px;height:16px;margin-top:2px;flex:none}
 .ai-want{grid-column:span 2}
+
+/* «Видео» */
+.vd-body{display:grid;grid-template-columns:minmax(0,1fr) 340px;gap:16px;align-items:start}
+.vd-body .ph-pic video,.vd-body .ph-pic canvas{display:block;max-width:100%;max-height:68vh}
+.vd-opts{display:flex;flex-direction:column;gap:10px}
+.vd-opts>label,.vd-add{display:flex;flex-direction:column;gap:3px;font-size:13px}
+.vd-list{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px}
+.vd-list li{display:flex;align-items:center;gap:6px;flex-wrap:wrap;border:1px solid var(--line);border-radius:8px;padding:6px 8px;font-size:13px}
+.vd-list li.skip{opacity:.55}
+.vd-list li b{flex:1;font-weight:500}
+.vd-list li .hint{flex-basis:100%;order:9;font-size:12px}
+.vd-n{width:18px;height:18px;border-radius:50%;border:1px solid var(--line);display:inline-flex;align-items:center;justify-content:center;font-size:11px;color:var(--mut)}
+.vd-sec{display:flex;align-items:center;gap:3px;color:var(--mut)}
+.vd-sec input{width:48px}
+.vd-list button{min-width:28px;height:28px;padding:0 6px}
+@media (max-width:820px){.vd-body{grid-template-columns:1fr}}
+/* простой режим: «3/4» уже вписывает изделие — отдельная кнопка «Вписать» не нужна, место отдано «Видео» */
+body.simple .tools:has(.views) .zoom{display:none}

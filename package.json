@@ -19,6 +19,7 @@
   "dependencies": {
     "@anthropic-ai/sdk": "^1.21.0",
     "fflate": "^0.8.4",
+    "mp4-muxer": "^5.2.2",
     "pdfjs-dist": "^3.11.174",
     "three": "^0.187.0",
     "three-gpu-pathtracer": "^0.0.28",

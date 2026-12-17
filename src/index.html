@@ -34,6 +34,7 @@
       <button data-w="dxf">Детали в DXF</button>
       <button data-w="obj">3D-модель OBJ</button>
       <button data-w="photo" title="Реалистичный расчёт света: отражения, мягкие тени">Фото (реалистичное)…</button>
+      <button data-w="video" title="Ролик из 3D: облёт, двери, ящики, сборка — MP4 для Reels">Видео…</button>
       <button data-w="png">Снимок Full HD (1920×1080)</button>
       <button data-w="png4k">Снимок 4K (3840×2160)</button>
       <button data-w="b3d" title="Файл модели .b3d: панели, материалы, кромки">Базис-Мебельщик (.b3d)</button>
@@ -43,6 +44,7 @@
       <button data-w="cut">Карта раскроя</button>
       <button data-w="csv">Раскрой для Excel (CSV)</button>
       <button data-w="photo" title="Реалистичный расчёт света: отражения, мягкие тени">Фото (реалистичное)…</button>
+      <button data-w="video" title="Ролик из 3D: облёт, двери, ящики, сборка — MP4 для Reels">Видео…</button>
       <button data-w="png">Снимок Full HD (1920×1080)</button>
       <button data-w="png4k">Снимок 4K (3840×2160)</button>
       <button data-w="b3d">В Базис-Мебельщик (.b3d)</button>
@@ -84,7 +86,7 @@
         <button id="paintbtn" class="no-obj" aria-pressed="false">Покраска</button>
         <button id="movebtn" class="no-obj" aria-pressed="false" title="Тяните полку вверх-вниз или перегородку влево-вправо. Alt — без шага">Двигать</button>
         <div class="views seg" role="group" aria-label="Вид" title="Вращать — левая кнопка мыши, сдвигать — правая, приближать — колесо (к курсору)">
-          <button data-act="view-preset" data-v="iso">3/4</button><button data-act="view-preset" data-v="front">Спереди</button><button data-act="view-preset" data-v="side">Сбоку</button><button data-act="view-preset" data-v="top">Сверху</button><button data-act="view-preset" data-v="eye" title="Камера на высоте глаз, вертикали прямые — как на фото">Как фото</button>
+          <button data-act="view-preset" data-v="iso" title="Вид 3/4, изделие целиком">3/4</button><button data-act="view-preset" data-v="front">Спереди</button><button data-act="view-preset" data-v="side">Сбоку</button><button data-act="view-preset" data-v="top">Сверху</button><button data-act="view-preset" data-v="eye" title="Камера на высоте глаз, вертикали прямые — как на фото">Как фото</button>
         </div>
         <details class="dd look no-obj" id="lookdd"><summary title="Разнести детали и сделать корпус прозрачным, чтобы видеть, как всё собрано">Вид</summary>
           <div class="ddm look-m">
@@ -97,7 +99,7 @@
             <p class="hint">Крепёж внутри корпуса лучше видно с прозрачностью. Щелчок по фурнитуре — справка о ней.</p>
             <button data-act="look-reset">Как было</button>
           </div></details>
-        <button class="photobtn no-obj" data-act="photo" title="Реалистичная картинка: честный расчёт света, отражения, мягкие тени. Без интернета">Фото</button>
+        <button class="photobtn no-obj" data-act="photo" title="Реалистичная картинка: честный расчёт света, отражения, мягкие тени. Без интернета">Фото</button><button class="photobtn no-obj ic-btn" data-act="video" title="Видео: ролик из 3D — облёт, двери, ящики, сборка (MP4 для Reels). Без интернета" aria-label="Видео"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="6" width="13" height="12" rx="2"/><path d="M16 10.5l5-3v9l-5-3z"/></svg></button>
         <div class="zoom" aria-label="Масштаб">
           <button data-act="zoom-out" aria-label="Отдалить">−</button>
           <input type="range" id="zoomr" data-act="zoom" min="-2" max="2" step="0.05" value="0" aria-label="Масштаб">

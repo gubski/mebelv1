@@ -25,6 +25,7 @@ import { createRoomUI } from './roomui.js';
 import { createFiles } from './filesui.js';
 import { createAiGen } from './aiui.js';
 import { createPhoto } from './photoui.js';
+import { createVideo } from './videoui.js';
 import { newPid, projectData, roomData, fromProject, projWrite, projList, projRead, sortProjects, projIsFolder, isRoomProject, projDevice, projHere, projLeave } from './projects.js';
 import { drillMap } from './drill.js';
 import { hwInfo } from './hardware.js';
@@ -766,6 +767,7 @@ document.addEventListener('click', (e) => {
   if (a === 'theme') setTheme(!document.body.classList.contains('dark'));
   if (a === 'lang') { setLang(lang === 'en' ? 'ru' : 'en'); langLabels(); }
   if (a === 'photo') photo.open();
+  if (a === 'video') video.open();
   if (a === 'look-reset') { view.setLook({ explode: 0, ghost: 0, dims: false, hw: true }); document.querySelectorAll('[data-look]').forEach((x) => { if (x.type === 'checkbox') { if (x.dataset.look !== 'real') x.checked = x.dataset.look === 'hw'; } else if (x.tagName !== 'SELECT') x.value = 0; }); }
   if (a === 'step-prev') openSteps(stepAt - 1);
   if (a === 'step-next') { if (stepAt < issues.length - 1) openSteps(stepAt + 1); else { closeModal(); view.select(null); } }
@@ -1394,6 +1396,11 @@ const photo = createPhoto({
   download,
   current: () => (roomShown() ? { view: rview, host: roomUI.viewHost, name: (RM?.name || 'Помещение').replace(/[^\p{L}\p{N}_-]+/gu, '_') } : { view, host: $('#view'), name: safe() }),
 });
+// «Видео»: ролик из того же 3D-вида, что и «Фото»
+const video = createVideo({
+  download,
+  current: () => (roomShown() ? { view: rview, room: true, name: (RM?.name || 'Помещение').replace(/[^\p{L}\p{N}_-]+/gu, '_') } : { view, room: false, name: safe() }),
+});
 function exportAs(kind) {
   if (kind === 'csv') download(`${safe()}_раскрой.csv`, toCSV(m, built), 'text/csv');
   if (kind === 'obj') download(`${safe()}.obj`, toOBJ(m, built));
@@ -1430,6 +1437,7 @@ $('#menu').addEventListener('click', (e) => {
   if (w === 'open') $('#file').click();
   if (w === 'sketch') { setSpace('furn'); sketch.open(); }
   if (w === 'photo') photo.open();
+  if (w === 'video') video.open();
   if (w === 'ai-piece' || w === 'ai-room' || w === 'ai-plan') aiGen.open(w.slice(3));
   if (w === 'start') openStart();
   if (w === 'files') setTab('files');

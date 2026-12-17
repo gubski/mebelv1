@@ -17,7 +17,7 @@ export function createRoomUI({ host, get, commit, onEdit, onSelect, notify, onAi
   host.innerHTML = `<div class="tools rtools">
       <div class="seg" role="group" aria-label="Как показать">
         <button data-rv="3d">3D</button><button data-rv="plan">План</button><button data-rv="wall">Развёртка стены</button></div>
-      <span class="rt-3d"><button data-ra="doors">Открыть двери</button><button data-act="photo" title="Реалистичная картинка помещения: честный расчёт света, отражения, мягкие тени. Без интернета">Фото</button>
+      <span class="rt-3d"><button data-ra="doors">Открыть двери</button><button data-act="photo" title="Реалистичная картинка помещения: честный расчёт света, отражения, мягкие тени. Без интернета">Фото</button><button data-act="video" title="Ролик помещения: облёт, двери, ящики — MP4. Без интернета">Видео</button>
         <label class="tog inl"><input type="checkbox" data-rk="walls" checked> Стены</label>
         <label class="tog inl" title="Чайник, книги, посуда, подушки, растения — только для красоты, в спецификацию не попадают"><input type="checkbox" data-rk="props" ${st.props ? 'checked' : ''}> Декор</label>
         <label class="tog inl" title="Вкл: модули не заходят друг в друга и в стены. Выкл: ставьте куда угодно, хоть внахлёст"><input type="checkbox" data-rrule="collide" checked> Столкновения</label>
