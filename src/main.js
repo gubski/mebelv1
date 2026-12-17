@@ -29,6 +29,9 @@ import { createVideo } from './videoui.js';
 import { newPid, projectData, roomData, fromProject, projWrite, projList, projRead, sortProjects, projIsFolder, isRoomProject, projDevice, projHere, projLeave } from './projects.js';
 import { drillMap } from './drill.js';
 import { hwInfo } from './hardware.js';
+import { texKey } from './packs.js';
+import { packMatsHtml } from './packui.js';
+import { loadPacks } from './assets.js';
 import './style.css';
 
 const $ = (s) => document.querySelector(s);
@@ -939,6 +942,7 @@ function finishPicker(target, cur = finCurrent(target)) {
       <label class="rgbl">HEX<input type="text" value="${hex.toUpperCase()}" data-kind="hext" maxlength="7" spellcheck="false" aria-label="Код цвета"></label>
     </div>` : ''}
     <div class="texs" role="group" aria-label="Текстура">${[...Object.entries(TEXTURES), ...Object.entries(LIB_TEX_NAMES)].map(([k, name]) => `<button class="texb ${(t || 'none') === k ? 'on' : ''}" data-kind="tex" data-t="${k}" title="${esc(name)}" aria-pressed="${(t || 'none') === k}"><img src="${texImg(k, hex)}" alt=""><span>${esc(name.replace(' (без текстуры)', ''))}</span></button>`).join('')}</div>
+    ${packMatsHtml(t, (e) => `data-kind="tex" data-t="${texKey(e)}"`)}
   </div>`;
 }
 function setFinish(target, value) {
@@ -954,7 +958,7 @@ function finishEvent(el, isChange) {
   if (!isChange) {
     if (kind === 'base') { if (target === 'pick') paint.open = false; setFinish(target, joinFinish(el.dataset.c, cur.t)); } // кисть: выбрал цвет — сразу красить
     // картинка из библиотеки — это уже готовый цвет: основу ставим белой, чтобы не затемнять фото
-    if (kind === 'tex') setFinish(target, joinFinish(/^lib:/.test(el.dataset.t) ? '#ffffff' : cur.c, el.dataset.t));
+    if (kind === 'tex') setFinish(target, joinFinish(/^(lib|pk):/.test(el.dataset.t) ? '#ffffff' : cur.c, el.dataset.t));
     if (kind === 'rgbtog') { rgbOpen.has(target) ? rgbOpen.delete(target) : rgbOpen.add(target); rerenderFinish(target); }
     return true;
   }
@@ -1813,6 +1817,8 @@ bootReady = (async () => {
 })();
 render();
 setTab('asm');
+// пакеты 3D-моделей и фотоматериалов (настольная программа): когда загрузятся — обновить панели и помещение
+loadPacks().then((P) => { if (P.list.length) { render(); roomUI.render(); } });
 // рабочее место, где закончили в прошлый раз
 if (ui.space === 'room' && RM) setSpace('room');
 

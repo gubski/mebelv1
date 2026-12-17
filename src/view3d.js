@@ -13,6 +13,7 @@ import { FullScreenQuad } from 'three/examples/jsm/postprocessing/Pass.js';
 import { WebGLPathTracer, DenoiseMaterial } from 'three-gpu-pathtracer';
 import { GLTFExporter } from 'three/examples/jsm/exporters/GLTFExporter.js';
 import { texSet, boxUV, SURFACE } from './textures.js';
+import { modelNow, loadModel, placeModel } from './assets.js';
 import { handlePlace } from './drill.js';
 import { roomProps } from './props.js';
 import { hardwarePlace } from './hardware.js';
@@ -187,6 +188,8 @@ export function createView(host, { onPick, onHolo = () => {}, onMove = () => {},
       if (ts.normalMap) o.normalMap = ts.normalMap;
       o.normalScale = new THREE.Vector2(ts.bump, ts.bump);
       if (ts.roughnessMap) { o.roughnessMap = ts.roughnessMap; o.roughness = Math.min(1, surf.roughness / 0.7); }
+      // фото-материал из пакета: шероховатость и металл — по его картам
+      if (ts.pbr) { o.roughness = ts.roughnessMap ? 1 : 0.6; if (ts.metalnessMap) { o.metalnessMap = ts.metalnessMap; o.metalness = 1; } }
     }
     // глянец (эмаль, акрил, лак): прозрачный слой лака с бликом поверх цвета
     const mt = real && surf.roughness < 0.3
@@ -816,6 +819,9 @@ export function createView(host, { onPick, onHolo = () => {}, onMove = () => {},
     for (const q of pr.room) shell.add(propMesh(q, RW, RD));
   }
 
+  // модели догружаются по одной: перерисовываем помещение один раз на пачку
+  let redrawT = 0;
+  const redrawSoon = () => { clearTimeout(redrawT); redrawT = setTimeout(() => { if (roomMode && lastDraw) lastDraw(); }, 60); };
   function updateRoom(R, b, opt = {}) {
     roomGen++;
     lastDraw = () => updateRoom(R, b, opt);
@@ -871,7 +877,20 @@ export function createView(host, { onPick, onHolo = () => {}, onMove = () => {},
         target = inner;
         const A = it.a, tag = { id: `${it.id}:appl`, item: it.id, name: it.name, mat: 'appl', key: 'appl' };
         const col = opt.applColors?.[A] || '#dcdfe3';
-        if (it.lib) {
+        if (it.asset) {
+          // модель из пакета: копия образца, растянутая в габариты элемента; пока грузится — прозрачная коробка
+          const t = modelNow(it.asset);
+          if (t) {
+            const o = placeModel(t, it.W, it.H, it.D, S);
+            o.position.x += (it.W * S) / 2; o.position.z += (it.D * S) / 2; // коробка элемента — от 0 до W, D
+            o.traverse((m) => { if (m.isMesh) { m.userData.part = tag; m.userData.asset = it.asset; meshes.push(m); } });
+            target.add(o);
+          } else {
+            addBox(tag, [0, 0, 0, it.W, it.H, it.D], libPhMat, false);
+            const gen = roomGen;
+            loadModel(it.asset).then((r) => { if (r && gen === roomGen) redrawSoon(); });
+          }
+        } else if (it.lib) {
           // старая загруженная модель (3D-модели больше не загружаются) — полупрозрачная коробка её размера
           addBox(tag, [0, 0, 0, it.W, it.H, it.D], libPhMat);
         } else if (A === 'bed160' || A === 'bed90') {
@@ -964,8 +983,13 @@ export function createView(host, { onPick, onHolo = () => {}, onMove = () => {},
     const ids = new Set(Array.isArray(id) ? id : [id]);
     for (const mesh of meshes) {
       const on = ids.has(mesh.userData.part.id);
-      if (on && !mesh.userData.base) { mesh.userData.base = mesh.material; mesh.material = selMat; }
-      if (!on && mesh.userData.base) { mesh.material = mesh.userData.base; mesh.userData.base = null; }
+      if (on && !mesh.userData.base) {
+        mesh.userData.base = mesh.material;
+        // модель из пакета: не заливать красным (теряется вид) — лёгкий красный отсвет поверх её материала
+        if (mesh.userData.asset) { const tint = (mt) => { const c = mt.clone(); if (c.emissive) { c.emissive.set('#e0453a'); c.emissiveIntensity = 0.35; } c.userData = { ...c.userData, selTint: true }; return c; }; mesh.material = Array.isArray(mesh.material) ? mesh.material.map(tint) : tint(mesh.material); }
+        else mesh.material = selMat;
+      }
+      if (!on && mesh.userData.base) { if (mesh.userData.asset) [mesh.material].flat().forEach((mt) => mt.dispose()); mesh.material = mesh.userData.base; mesh.userData.base = null; }
     }
   }
 
@@ -1284,7 +1308,7 @@ export function createView(host, { onPick, onHolo = () => {}, onMove = () => {},
     for (const g of parts) g.traverse((c) => {
       if (!c.visible) return;
       if (c.isLine || c.isLineSegments || c.isSprite || c.isPoints || c.isLight) swap(c, 'visible', false);
-      else if (c.isMesh && c.material === selMat && c.userData.base) swap(c, 'material', c.userData.base);
+      else if (c.isMesh && c.userData.base && (c.material === selMat || c.userData.asset)) swap(c, 'material', c.userData.base);
     });
     try {
       for (const g of parts) ex.add(g);
@@ -1304,7 +1328,7 @@ export function createView(host, { onPick, onHolo = () => {}, onMove = () => {},
     const open0 = new Map(openState), look0 = { ...look }, sph0 = new THREE.Spherical().setFromVector3(cam0.clone().sub(tgt));
     const undo = [];
     const swap = (obj, k, v) => { undo.push([obj, k, obj[k]]); obj[k] = v; };
-    scene.traverse((c) => { if (c.isMesh && c.material === selMat && c.userData.base) swap(c, 'material', c.userData.base); });
+    scene.traverse((c) => { if (c.isMesh && c.userData.base && (c.material === selMat || c.userData.asset)) swap(c, 'material', c.userData.base); });
     swap(gizmoHelper, 'visible', false);
     renderer.setAnimationLoop(null);
     let done = 0;
@@ -1353,7 +1377,7 @@ export function createView(host, { onPick, onHolo = () => {}, onMove = () => {},
     scene.traverse((c) => {
       if (!c.visible) return;
       if (c.isLine || c.isLineSegments || c.isSprite || c.isPoints) swap(c, 'visible', false);
-      else if (c.isMesh && c.material === selMat && c.userData.base) swap(c, 'material', c.userData.base);
+      else if (c.isMesh && c.userData.base && (c.material === selMat || c.userData.asset)) swap(c, 'material', c.userData.base);
     });
     swap(gizmoHelper, 'visible', false); swap(dimsG, 'visible', false);
     if (shellShown) swap(floor, 'visible', false); else swap(floor, 'material', studioFloor);

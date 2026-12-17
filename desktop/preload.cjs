@@ -20,6 +20,8 @@ contextBridge.exposeInMainWorld('desktop', {
   data: { root: call('app:data'), open: call('app:openData') },
   // ключ ИИ-помощника: хранится зашифрованным системой в служебной папке
   ai: { get: call('ai:get'), set: call('ai:set'), clear: call('ai:clear'), safe: call('ai:safe') },
+  // пакеты моделей и материалов (файлы — по адресам masset://…)
+  assets: { packs: call('assets:packs'), folder: call('assets:folder') },
   // видео через Blender: найти, выбрать вручную, отрисовать (ход — в onProgress), остановить, показать файл
   blender: { find: call('blender:find'), choose: call('blender:choose'), render: call('blender:render'), cancel: call('blender:cancel'), show: call('blender:show'),
     onProgress: (fn) => { const h = (e, p) => fn(p); ipcRenderer.on('blender:progress', h); return () => ipcRenderer.removeListener('blender:progress', h); } },

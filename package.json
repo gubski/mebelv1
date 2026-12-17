@@ -26,9 +26,12 @@
     "three-mesh-bvh": "^0.9.18"
   },
   "devDependencies": {
+    "@gltf-transform/core": "^4.5.1",
+    "@gltf-transform/extensions": "^4.5.1",
     "acorn": "^8.19.2",
     "acorn-walk": "^8.3.5",
-    "esbuild": "^0.24.0"
+    "esbuild": "^0.24.0",
+    "sharp": "^0.35.6"
   },
   "type": "module"
 }

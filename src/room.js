@@ -10,6 +10,7 @@
 import { PRODUCTS, newProduct, newId, DECORS, BRAND_DECORS, migrate } from './model.js';
 import { solve } from './layout.js';
 import { build, decorInfo, summarize, overlap } from './rules.js';
+import { assetY } from './packs.js';
 import { check } from './checks.js';
 
 const R = Math.round;
@@ -152,7 +153,13 @@ export const itemName = (it) => it.name || (it.m ? it.m.name : APPLIANCES[it.a]?
 export function itemFrom(R0, c) {
   const kit = R0.roomType === 'kitchen' && R0.worktop.on;
   const it = { id: newId('i'), name: c.name || null, wall: c.level === 'free' || (c.a && APPLIANCES[c.a].level === 'free') ? 'free' : 'b', u: 0, y: 0 };
-  if (c.lib) {
+  if (c.asset) {
+    // модель из пакета (стул, люстра, ваза…): в помещении — ссылка на модель и габариты, её можно растянуть
+    const place = c.place || 'floor';
+    Object.assign(it, { asset: c.asset, W: Math.round(c.W) || 600, H: Math.round(c.H) || 600, D: Math.round(c.D) || 600, level: place === 'wall' ? 'wall' : 'floor', place,
+      wall: place === 'wall' ? 'b' : 'free', name: c.name || 'Модель' });
+    it.y = assetY(place, it.H, R0.room.H);
+  } else if (c.lib) {
     // 3D-модель из библиотеки («Загрузки»): в помещении хранится только ссылка и габариты
     Object.assign(it, { lib: c.lib, W: Math.round(c.W) || 600, H: Math.round(c.H) || 600, D: Math.round(c.D) || 600, level: c.level === 'wall' ? 'wall' : 'floor', name: c.name || 'Модель', y: c.level === 'wall' ? 1400 : 0 });
   } else if (c.a) {
@@ -285,9 +292,24 @@ export function addItem(R0, c, wall = 'b') {
     fits = s.ok !== false;
     Object.assign(it, { wall: s.wall, u: s.u });
   }
+  else fits = freeFloorSpot(R0, it);
   R0.items.push(it);
   R0.cur = it.id;
   return { it, fits };
+}
+// свободно стоящий предмет: ближайшее к центру место, где он ни с чем не пересекается (шаг 50 мм, 50 мм от стен)
+function freeFloorSpot(R0, it) {
+  const { W: RW, D: RD } = R0.room, others = R0.items.map((x) => itemBox(R0, x));
+  const hit = (b) => others.some((o) => b[0] < o[0] + o[3] - 1 && o[0] < b[0] + b[3] - 1 && b[1] < o[1] + o[4] - 1 && o[1] < b[1] + b[4] - 1 && b[2] < o[2] + o[5] - 1 && o[2] < b[2] + b[5] - 1);
+  const b0 = itemBox(R0, it), hw = b0[3] / 2, hd = b0[5] / 2, gap = 50, step = 50;
+  const cands = [];
+  for (let x = gap + hw; x <= RW - gap - hw; x += step) for (let z = gap + hd; z <= RD - gap - hd; z += step) cands.push([x, z]);
+  cands.sort((a, b) => Math.hypot(a[0] - RW / 2, a[1] - RD / 2) - Math.hypot(b[0] - RW / 2, b[1] - RD / 2));
+  for (const [x, z] of cands) {
+    const b = [x - hw, b0[1], z - hd, b0[3], b0[4], b0[5]];
+    if (!hit(b)) { it.cx = Math.round(x); it.cz = Math.round(z); return true; }
+  }
+  return false;
 }
 
 // ---------- Сборка помещения ----------

@@ -1,6 +1,7 @@
 // Описание изделия (проект). Все размеры в миллиметрах.
 // Корпусное изделие = корпус + секции слева направо; секция = отсеки снизу вверх, разделённые полками.
 // Стол = столешница + опоры + царга (отдельный набор правил).
+import { matOfKey } from './packs.js';
 import { EGGER, EGGER_NAMES } from './egger.js';
 
 export const DECORS = {
@@ -58,8 +59,8 @@ export const TEXTURES = {
 // Текстуры из библиотеки (картинки, которые пользователь положил во вкладку «Загрузки»): ключ «lib:<id>».
 // Имена заполняет программа при запуске; в проекте хранится только ключ.
 export const LIB_TEX_NAMES = {};
-export const texName = (t) => TEXTURES[t] || LIB_TEX_NAMES[t] || 'Текстура из библиотеки';
-export const splitFinish = (v) => { const [c, t] = String(v || '').split('|'); return { c, t: (TEXTURES[t] && t !== 'none') || /^lib:/.test(t || '') ? t : null }; };
+export const texName = (t) => TEXTURES[t] || LIB_TEX_NAMES[t] || matOfKey(t)?.name || 'Текстура из библиотеки';
+export const splitFinish = (v) => { const [c, t] = String(v || '').split('|'); return { c, t: (TEXTURES[t] && t !== 'none') || /^(lib|pk):/.test(t || '') ? t : null }; };
 // У древесных декоров (DECORS.tex) своя текстура по умолчанию; «c|none» — явно гладкий.
 export const joinFinish = (c, t) => (t && (t !== 'none' || DECORS[c]?.tex) ? `${c}|${t}` : c);
 // Текстура, которая на самом деле видна: выбранная, иначе текстура декора по умолчанию.

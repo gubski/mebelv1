@@ -2,9 +2,12 @@
 // Помещение хранится отдельно от «текущего изделия»: модуль открывается в обычном редакторе кнопкой «Изменить».
 
 import { ROOM_TYPES, APPLIANCES, WALLS, OPENINGS, newRoom, itemFrom, nextSpot, addItem, freeSpot, dimsOf, itemName, wallLen, spanOf, placeOf, xfBox, KITCHEN, snapU, moveItem, roomFloor, eggerFloors } from './room.js';
-import { DECORS, newId, PRODUCTS } from './model.js';
+import { DECORS, newId, PRODUCTS, splitFinish } from './model.js';
+import { decorInfo } from './rules.js';
 import { decorPal } from './decorpal.js';
 import { productThumb } from './thumb.js';
+import { packModels, byCat, assetById, assetRow, texKey } from './packs.js';
+import { packMatsHtml } from './packui.js';
 
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const R = Math.round;
@@ -216,6 +219,7 @@ export function createRoomUI({ host, get, commit, onEdit, onSelect, notify, onAi
     const cat = `<section class="blk rcat"><div class="hrow"><h2>Добавить</h2></div>
       <label class="lbl">Куда ставить</label><div class="seg">${['b', 'l', 'r', 'f'].map((w) => `<button data-rto="${w}" aria-pressed="${st.to === w}">${WALL_SHORT[w]}</button>`).join('')}</div>
       ${Object.entries(T.catalog).map(([g, list]) => `<h3 class="rcat-h">${esc(g)}</h3><div class="rtiles">${list.map((c, i) => tile(c, g, i)).join('')}</div>`).join('')}
+      ${modelsHtml()}
       <details class="more" data-open="r-all" ${openSet().has('r-all') ? 'open' : ''}><summary>Другие изделия и техника</summary><div class="more-in">
         <div class="rtiles">${Object.entries(PRODUCTS).filter(([k, p]) => p.type !== 'free').map(([k, p]) => `<button class="rtile" data-radd-k="${k}" title="${esc(p.name)}">${icon(p.cat)}<b>${esc(p.name)}</b><span>${p.W}</span></button>`).join('')}
         ${Object.entries(APPLIANCES).map(([k, a]) => `<button class="rtile ap" data-radd-a="${k}" title="${esc(a.name)}">${icon(a.cat)}<b>${esc(a.name)}</b><span>${a.W}</span></button>`).join('')}</div></div></details></section>`;
@@ -224,11 +228,20 @@ export function createRoomUI({ host, get, commit, onEdit, onSelect, notify, onAi
       ${RM.worktop.on ? `<div class="dims two"><label>Толщина столешницы<select data-rset="topT">${[26, 28, 38, 40].map((v) => `<option ${v === RM.worktop.T ? 'selected' : ''}>${v}</option>`).join('')}</select></label><label>Свес спереди<input type="number" data-rset="topOver" value="${RM.worktop.over}"></label></div>` : ''}
       <label class="tog"><input type="checkbox" data-rset="plinth" ${RM.plinth.on ? 'checked' : ''}> Общий цоколь (планка спереди, ${RM.plinth.h} мм)</label></section>` : '';
     const colors = `<section class="blk"><h2>Цвет всех модулей</h2>
-      ${['body', 'front', 'top'].filter((k) => k !== 'top' || RM.worktop.on).map((k) => `<h3 class="cl">${{ body: 'Корпус', front: 'Фасады', top: 'Столешница' }[k]} <span class="hint">${esc(DECORS[RM.decor[k]]?.name || RM.decor[k])}</span></h3>
-        ${decorPal(RM.decor[k], (dk) => `data-rdec="${k}" data-c="${dk}"`)}`).join('')}
+      ${['body', 'front', 'top'].filter((k) => k !== 'top' || RM.worktop.on).map((k) => `<h3 class="cl">${{ body: 'Корпус', front: 'Фасады', top: 'Столешница' }[k]} <span class="hint">${esc(DECORS[RM.decor[k]]?.name || decorInfo(RM.decor[k])?.name || RM.decor[k])}</span></h3>
+        ${decorPal(RM.decor[k], (dk) => `data-rdec="${k}" data-c="${dk}"`)}
+        ${packMatsHtml(splitFinish(RM.decor[k]).t, (e) => `data-rdec="${k}" data-c="#ffffff|${texKey(e)}"`, k === 'top' ? ['Камень', 'Дерево', 'Металл', 'Плитка'] : ['Дерево', 'Камень', 'Металл', 'Кожа', 'Ткани'])}`).join('')}
       <p class="hint">Меняет цвет у всех модулей сразу. Свой цвет у отдельного модуля — «Изменить» и вкладка «Сборка».</p></section>`;
     return room + cat + kit + colors + ops;
   }
+  // модели из пакета (стулья, столы, свет, декор): картинки-плитки по категориям
+  const modelsHtml = () => {
+    const ms = packModels();
+    if (!ms.length) return `<p class="hint">Стулья, столы, светильники и декор (настоящие 3D-модели) — в настольной программе.</p>`;
+    return `<details class="more mdl" data-open="r-mdl" ${openSet().has('r-mdl') ? 'open' : ''}><summary>Мебель, свет и декор — 3D-модели (${ms.length})</summary><div class="more-in">
+      ${byCat(ms).map(([g, l]) => `<h3 class="rcat-h">${esc(g)}</h3><div class="rtiles">${l.map((e) => `<button class="rtile mdl" data-radd-m="${esc(e.id)}" title="${esc(e.name)} · ${e.dims.join(' × ')} мм"><img src="${esc(e.thumbUrl || '')}" alt="" loading="lazy"><b>${esc(e.name)}</b><span>${e.dims[0]}</span></button>`).join('')}</div>`).join('')}
+      <p class="hint">Модели Poly Haven (CC0, бесплатно). Свои пакеты — в папку «Мебель 3D/Пакеты».</p></div></details>`;
+  };
   const tile = (c, g, i) => {
     const P = c.k ? PRODUCTS[c.k] : null, A = c.a ? APPLIANCES[c.a] : null;
     const name = c.name || P?.name || A?.name, W = c.W || P?.W || A?.W;
@@ -288,7 +301,7 @@ export function createRoomUI({ host, get, commit, onEdit, onSelect, notify, onAi
     if (!fits) notify('У стен нет свободного места — элемент поставлен с наложением. Сдвиньте его или уберите лишнее.');
   }
   function onClick(e) {
-    const t = e.target.closest('[data-rai],[data-rv],[data-rw],[data-ra],[data-rnew],[data-radd],[data-radd-k],[data-radd-a],[data-rto],[data-rsel],[data-rdec],[data-rit]');
+    const t = e.target.closest('[data-rai],[data-rv],[data-rw],[data-ra],[data-rnew],[data-radd],[data-radd-k],[data-radd-a],[data-radd-m],[data-rto],[data-rsel],[data-rdec],[data-rit]');
     if (!t) return;
     const { R: RM, sel, issues } = get();
     if (t.dataset.rai) { onAi?.(t.dataset.rai); return; }
@@ -296,6 +309,7 @@ export function createRoomUI({ host, get, commit, onEdit, onSelect, notify, onAi
     if (t.dataset.rw) { st.wall = t.dataset.rw; render(); return; }
     if (t.dataset.rnew) { commit(() => ({ replace: newRoom(t.dataset.rnew) })); return; }
     if (t.dataset.rto) { st.to = t.dataset.rto; notify('panel'); return; }
+    if (t.dataset.raddM) { const a = assetById(t.dataset.raddM); if (a) addFrom(assetRow(a)); return; }
     if (t.dataset.radd !== undefined) { addFrom(ROOM_TYPES[RM.roomType].catalog[t.dataset.radd][+t.dataset.i]); return; }
     if (t.dataset.raddK) { const P = PRODUCTS[t.dataset.raddK]; addFrom({ k: t.dataset.raddK, level: P.rules?.base === 'none' ? 'wall' : 'floor' }); return; }
     if (t.dataset.raddA) { addFrom({ a: t.dataset.raddA }); return; }

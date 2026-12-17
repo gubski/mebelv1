@@ -10,6 +10,7 @@
 import * as THREE from 'three';
 import { PAINTERS, TILE, BUMP, TEXVER, genMaps, painterOf, clamp } from './texgen.js';
 import WORKER_SRC from './texworker.js?worker';
+import { PK, matOfKey } from './packs.js';
 
 export { TILE };
 // Как блестит поверхность.
@@ -173,8 +174,27 @@ function libSet(key) {
   t.colorSpace = THREE.SRGBColorSpace; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 16; t.needsUpdate = true;
   return { map: t, normalMap: null, roughnessMap: null, bump: 0, tile: o.tile || [600, 600] };
 }
+// Материал из пакета ('pk:<id>'): фото-карты (цвет, рельеф, шероховатость, металл) грузятся при первом
+// обращении; пока грузятся — однотонная заглушка, потом карты подменяются и вид перерисовывается (listeners).
+const blank = () => { const c = document.createElement('canvas'); c.width = c.height = 4; const g = c.getContext('2d'); g.fillStyle = '#d8d4cc'; g.fillRect(0, 0, 4, 4); return c; };
+function packSet(kind) {
+  const e = matOfKey(kind);
+  if (!e?.mapUrls?.color) return null;
+  const mk = (srgb) => { const t = new THREE.Texture(blank()); if (srgb) t.colorSpace = THREE.SRGBColorSpace; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 16; t.needsUpdate = true; return t; };
+  const set = { map: mk(true), normalMap: e.mapUrls.normal ? mk(false) : null, roughnessMap: e.mapUrls.rough ? mk(false) : null, metalnessMap: e.mapUrls.metal ? mk(false) : null, bump: 1, tile: e.tile, pbr: true };
+  for (const [k, t] of [['color', set.map], ['normal', set.normalMap], ['rough', set.roughnessMap], ['metal', set.metalnessMap]]) {
+    if (!t) continue;
+    const img = new Image();
+    img.crossOrigin = 'anonymous';
+    img.onload = () => { t.dispose(); t.image = img; t.needsUpdate = true; for (const fn of listeners) fn(kind); };
+    img.src = e.mapUrls[k];
+  }
+  return set;
+}
+
 // Общий набор карт материала (один на всё изделие). UV деталей задаются в долях TILE — см. boxUV.
 export function texSet(kind) {
+  if (PK.test(kind || '')) { if (!sets.has(kind)) { const r = packSet(kind); if (!r) return null; sets.set(kind, r); } return sets.get(kind); }
   if (/^lib:/.test(kind || '')) { if (!sets.has(kind)) { const r = libSet(kind); if (!r) return null; sets.set(kind, r); } return sets.get(kind); }
   if (!PAINTERS[kind]) return null;
   if (!sets.has(kind)) {
@@ -207,7 +227,7 @@ export function boxUV(geo, { size, org, grain, tile, shift = [0, 0], S = 0.001 }
 
 // Простая карта для одной детали (окно «Детали»): размер детали в мм (u, v), волокна вдоль длинной стороны.
 export function textureFor(kind, uMm = 600, vMm = 600) {
-  const lib = /^lib:/.test(kind || '') ? texSet(kind) : null;
+  const lib = /^(lib|pk):/.test(kind || '') ? texSet(kind) : null;
   if (!PAINTERS[kind] && !lib) return null;
   const tex = (lib || texSet(kind)).map.clone();
   const [tu, tv] = lib ? lib.tile : TILE[kind] || [600, 600];
@@ -222,6 +242,7 @@ export function textureFor(kind, uMm = 600, vMm = 600) {
 // Рисуется прямо по формуле в 48×48 точек — не ждёт большой карты.
 const swCache = new Map();
 export function swatchUrl(kind, color = '#c8a27a') {
+  if (PK.test(kind || '')) return matOfKey(kind)?.thumbUrl || ''; // материал пакета — готовая миниатюра
   const c = document.createElement('canvas'); c.width = c.height = 48;
   const g = c.getContext('2d');
   g.fillStyle = color; g.fillRect(0, 0, 48, 48);

@@ -31,6 +31,8 @@ export function decorInfo(v) {
   // своя текстура декора — название не меняется; фото декора уже цветное — основа белая
   if (t && t === def) return { ...base, texture: t, ...(t === DECORS[d]?.lib ? { color: '#ffffff' } : {}) };
   if (!t && def) return { ...base, key: `${base.key}|none`, name: `${base.name}, гладкий` };
+  // фотоматериал из пакета на белой основе — это и есть цвет: называем по материалу
+  if (/^pk:/.test(t || '') && base.color.toLowerCase() === '#ffffff') return { key: `${base.key}|${t}`, name: texName(t), color: '#ffffff', texture: t };
   return t ? { key: `${base.key}|${t}`, name: `${base.name}, ${texName(t).toLowerCase()}`, color: base.color, texture: t } : base;
 }
 

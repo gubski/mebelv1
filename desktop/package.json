@@ -32,6 +32,7 @@
       "syncipc.cjs",
       "aikey.cjs",
       "blender.cjs",
+      "assets.cjs",
       "app/**"
     ],
     "win": {
@@ -67,7 +68,16 @@
       "icon": "build/icon.png",
       "identity": null
     },
-    "publish": null
+    "publish": null,
+    "extraResources": [
+      {
+        "from": "assets-pack",
+        "to": "assets",
+        "filter": [
+          "**/*"
+        ]
+      }
+    ]
   },
   "repository": {
     "type": "git",

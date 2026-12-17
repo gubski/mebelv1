@@ -3469,4 +3469,13 @@ export const EN = {
   "Отлично — Cycles, долго": "Best — Cycles, slow",
   "быстрый движок EEVEE": "fast EEVEE engine",
   "Если Blender не смог включить EEVEE, выберите качество «Черновик — Cycles».": "If Blender could not start EEVEE, choose the quality «Draft — Cycles».",
+  "модель не загрузилась": "model did not load",
+  "Фотоматериалы (": "Photo materials (",
+  "Фотоматериалы": "Photo materials",
+  "Стулья, столы, светильники и декор (настоящие 3D-модели) — в настольной программе.": "Chairs, tables, lamps and decor (real 3D models) are in the desktop app.",
+  "Мебель, свет и декор — 3D-модели (": "Furniture, lights and decor — 3D models (",
+  "Хранение": "Storage",
+  "Ткани": "Fabrics",
+  "Кожа": "Leather",
+  "Полы": "Floors",
 };
