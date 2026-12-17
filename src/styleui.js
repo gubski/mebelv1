@@ -1,6 +1,6 @@
 // Выбор вида фасадов и ручек: картинки-кнопки (одинаковые в «Сборке», «Мастерской» и в помещении).
 // attr(k, v) — атрибуты кнопки (k = 'front' | 'handle' | 'handleColor'); compact — мелкие плитки для боковой панели.
-import { FRONT_STYLES, HANDLES } from './model.js';
+import { FRONT_STYLES, HANDLES, HW_SYSTEMS } from './model.js';
 
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
 export const HCOL = { '#2a2b2e': 'Чёрный', '#c9ccd1': 'Хром', '#b8955a': 'Золото', '#f2f1ed': 'Белый', '#7a5537': 'Бронза' };
@@ -43,4 +43,10 @@ export function styleHtml(s, attr, { compact = false, colors = true } = {}) {
   return `<h3>Вид фасада</h3><div class="${cls}">${Object.entries(FRONT_STYLES).map(([k, f]) => card('front', k, s.front === k, frontIcon(k), f.name, f.note)).join('')}</div>
     <h3>Ручки</h3><div class="${cls}">${Object.entries(HANDLES).map(([k, h]) => card('handle', k, s.handle === k, handleIcon(k), h.name, handleNote(k, h))).join('')}</div>
     ${colors ? `<h3>Цвет ручек</h3><div class="pal">${Object.entries(HCOL).map(([c, n]) => `<button class="swb ${s.handleColor === c ? 'on' : ''}" ${attr('handleColor', c)} title="${n}" aria-label="${n}" style="background:${c}"></button>`).join('')}</div>` : ''}`;
+}
+
+// Выбор системы фурнитуры: Стандарт / Blum / Hettich (только названия — без логотипов производителей)
+export function hwSysHtml(cur, attr) {
+  return `<div class="cardsel hwsys">${Object.entries(HW_SYSTEMS).map(([k, h]) => `<button class="opt ${(cur || 'std') === k ? 'on' : ''}" ${attr('hwSys', k)} aria-pressed="${(cur || 'std') === k}"><b>${esc(h.name)}</b><span>${esc(h.note)}</span></button>`).join('')}</div>
+    <p class="hint">Blum и Hettich: ящики на скрытых направляющих — зазор 5 мм на сторону, дно из ЛДСП утоплено на 13 мм. В спецификации — названия систем; щелчок по фурнитуре в 3D — материалы и ссылка на производителя.</p>`;
 }

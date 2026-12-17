@@ -102,6 +102,30 @@ export const HANDLES = {
   push: { name: 'Без ручек (push-to-open)', hw: 'Толкатель push-to-open', holes: [] },
 };
 export const GOLA = 30; // на сколько ниже верх фасада под профилем Gola, мм
+
+// Система фурнитуры (типовые изделия производителей; модели в 3D нарисованы нами, не CAD производителя).
+// under — скрытые направляющие под дном: зазор ящик/корпус 5 мм на сторону, дно ящика из ЛДСП утоплено на 13 мм.
+export const HW_SYSTEMS = {
+  std: { name: 'Стандарт', note: 'шариковые направляющие на боках ящика, обычные петли' },
+  blum: { name: 'Blum', note: 'петли CLIP top BLUMOTION, скрытые направляющие MOVENTO, подъёмник AVENTOS HK top',
+    hinge: 'Blum CLIP top BLUMOTION 110°', runner: 'Blum MOVENTO', lift: 'Blum AVENTOS HK top', under: true, gap: 5 },
+  hettich: { name: 'Hettich', note: 'петли Sensys 8645i, скрытые направляющие Actro 5D, подъёмник Lift Advanced HK',
+    hinge: 'Hettich Sensys 8645i 110°', runner: 'Hettich Actro 5D', lift: 'Hettich Lift Advanced HK', under: true, gap: 5 },
+};
+export const BOT_RECESS = 13; // дно ящика под скрытые направляющие — выше низа боков, мм
+export const hwSysOf = (m) => (m?.type !== 'free' && HW_SYSTEMS[m?.rules?.hwSys]) || HW_SYSTEMS.std;
+// зазор между боком ящика и корпусом: у скрытых направляющих — свой
+export const runGap = (m) => { const s = hwSysOf(m); return s.under ? s.gap : m.rules.runnerGap; };
+// Название позиции фурнитуры с учётом системы: «Петля накладная, Blum CLIP top BLUMOTION 110°»
+export function hwName(m, base) {
+  const s = hwSysOf(m);
+  if (!s.hinge) return base;
+  if (base === 'Петля накладная' || base === 'Ответная планка петли') return `${base}, ${s.hinge}`;
+  if (/^Направляющие \d+ мм \(пара\)$/.test(base)) return base.replace('Направляющие', 'Направляющие скрытые') + `, ${s.runner}`;
+  if (base === 'Подъёмный механизм (пара)') return `${base}, ${s.lift}`;
+  if (base === 'Захваты скрытых направляющих (пара)') return `${base}, ${s.runner}`;
+  return base;
+}
 // Остров с круглым торцом: ends — какие торцы круглые (r | l | both | none), seat — свес столешницы для сидения
 // со стороны облицовки, clad — облицовка 'flute' (рифлёная) | 'flat', rib/ribDepth/ribGap — рейки в мм,
 // endDoors — 2 гнутые двери в торце или 0 (глухая облицовка), endShelves — полок в торце, hob — варочная панель,
@@ -210,7 +234,7 @@ export const DEFAULT_RULES = {
   base: 'plinth', plinth: 90, plinthSetback: 0, legH: 100,
   top: 'panel', topT: 38, topOverFront: 20, topOverSide: 0,
   back: 1, backMode: 'nail', joint: 'confirmat', splitBig: false,
-  gap: 3, shelfSetback: 20, runnerGap: 13,
+  gap: 3, shelfSetback: 20, runnerGap: 13, hwSys: 'std',
   doors: 'hinged', slideN: 0, slideOverlap: 30,
   edgeVisible: 2, edgeHidden: 0.4,
   sheetL: 2800, sheetW: 2070, kerf: 4, trim: 10, offMin: 200,

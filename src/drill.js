@@ -3,7 +3,7 @@
 // face: 'A' — пласть (рисуется сплошным кругом), 'B' — внутренняя сторона фасада (пунктир), 'E1'/'E2' — торцы; side — понятное название стороны.
 // Правила упрощённые (система 32): конфирмат Ø7/Ø5, чашка петли Ø35, планка петли и направляющие Ø5.
 
-import { HANDLES } from './model.js';
+import { HANDLES, runGap, hwSysOf } from './model.js';
 
 const EPS = 1.5;
 const thinAxis = (b) => { const [, , , w, h, d] = b; return w <= h && w <= d ? 'x' : h <= d ? 'y' : 'z'; };
@@ -76,12 +76,12 @@ export function drillMap(m, built) {
   for (const bs of parts.filter((p) => p.name === 'Бок ящика')) {
     const [bx, by, bz, bw, , bd] = bs.box;
     const left = bs.key.endsWith('side-l');
-    const gap = m.rules.runnerGap + (bs.spacer || 0);
+    const gap = runGap(m) + (bs.spacer || 0), under = !!hwSysOf(m).under;
     const faceX = left ? bx - gap : bx + bw + gap;
     const vp = vert.find((v) => Math.abs((left ? v.box[0] + v.box[3] : v.box[0]) - faceX) < 3 && v.box[1] <= by && v.box[1] + v.box[4] >= by);
     if (!vp) continue;
     const front = bz + bd;
-    for (const off of [37, 37 + 224, 37 + 448]) if (off < bd - 20) add(vp, { x: by + 10 - vp.box[1], y: front - off - vp.box[2], d: 5, depth: 12, face: 'A', side: left ? 'правая сторона' : 'левая сторона', note: 'направляющая' });
+    for (const off of [37, 37 + 224, 37 + 448]) if (off < bd - 20) add(vp, { x: by + (under ? 2 : 10) - vp.box[1], y: front - off - vp.box[2], d: 5, depth: 12, face: 'A', side: left ? 'правая сторона' : 'левая сторона', note: under ? 'скрытая направляющая' : 'направляющая' });
   }
   for (const fp of parts.filter((p) => p.name === 'Фасад ящика')) handleHoles(m, fp, add, 'drawer');
 

@@ -3,7 +3,7 @@
 
 import { ROOM_TYPES, APPLIANCES, WALLS, OPENINGS, newRoom, itemFrom, nextSpot, addItem, freeSpot, dimsOf, itemName, wallLen, spanOf, placeOf, xfBox, KITCHEN, snapU, moveItem, roomFloor, eggerFloors, applyRoomStyle, ROOM_STYLE0 } from './room.js';
 import { DECORS, newId, PRODUCTS, splitFinish, FRONT_STYLES, HANDLES } from './model.js';
-import { styleHtml } from './styleui.js';
+import { styleHtml, hwSysHtml } from './styleui.js';
 import { decorInfo } from './rules.js';
 import { decorPal } from './decorpal.js';
 import { productThumb } from './thumb.js';
@@ -236,6 +236,7 @@ export function createRoomUI({ host, get, commit, onEdit, onSelect, notify, onAi
       <section class="blk"><h2>Фасады и ручки всех модулей</h2>
         <details class="more" ${RM.style ? 'open' : ''}><summary>${esc(FRONT_STYLES[(RM.style || ROOM_STYLE0).front]?.name || '')}, ${esc((HANDLES[(RM.style || ROOM_STYLE0).handle]?.name || '').toLowerCase())}</summary><div class="more-in">
         ${styleHtml(RM.style || ROOM_STYLE0, (k, v) => `data-rstyle="${k}" data-v="${v}"`, { compact: true })}
+        <h3>Фурнитура</h3>${hwSysHtml((RM.style || ROOM_STYLE0).hwSys, (k, v) => `data-rstyle="${k}" data-v="${v}"`)}
         <p class="hint">Витрины и шкафы со стеклом из каталога оставляют свой вид фасада, ручки меняются у всех.</p></div></details></section>`;
     return room + cat + kit + colors + ops;
   }

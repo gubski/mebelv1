@@ -1,11 +1,13 @@
 import { TIP_HW } from './rules.js';
+import { hwName, hwSysOf, runGap } from './model.js';
 // Фурнитура: где каждая штука стоит в изделии (для 3D) и что это такое (справка).
 // Координаты — мм в системе изделия (x слева направо, y вверх, z от задней стенки к фасаду).
 // Расстановка повторяет правила присадки drill.js: петля там же, где её чашка Ø35, конфирмат — где отверстие Ø7 и т. д.
 //
 // hardwarePlace(m, built) → [{ name, label, key, where, prims: [{ t:'cyl', a:[x,y,z], b:[x,y,z], r } | { t:'box', box:[x,y,z,w,h,d] }], mat }]
 //   name — как в списке фурнитуры (по нему ищется справка), key — деталь, вместе с которой это двигается
-//   (дверь, ящик) или null (стоит на корпусе), mat — steel | zinc | wood | plastic | dark.
+//   (дверь, ящик) или null (стоит на корпусе), mat — steel | nickel | zinc | wood | plastic | dark | cap | screw; у примитива может быть свой m.
+//   Примитив rbox — скруглённый брусок {box, r}.
 
 const EPS = 1.5;
 const thinAxis = (b) => { const [, , , w, h, d] = b; return w <= h && w <= d ? 'x' : h <= d ? 'y' : 'z'; };
@@ -51,20 +53,58 @@ export function hardwarePlace(m, built) {
     }
   }
 
-  // 2. Петли: чашка Ø35 в двери (едет с дверью), плечо и ответная планка на боковине.
+  // 2. Петли — свои упрощённые модели типовых петель (не CAD производителя). Чашка Ø35 с крыльями и винтами
+  // едет с дверью; плечо с регулировочными винтами и крестовая планка стоят на боковине.
+  // Blum (CLIP top BLUMOTION) — доводчик в плече; Hettich (Sensys) — доводчик в чашке; Стандарт — без него.
+  const sys = hwSysOf(m), brand = m.rules.hwSys || 'std';
+  const HN = hwName(m, 'Петля накладная'), PN = hwName(m, 'Ответная планка петли');
+  const xr = (a, b) => [Math.min(a, b), Math.abs(b - a)];
+  const rb = (x0, x1, y, h, z, d, rr = 2, mt) => { const [x, w] = xr(x0, x1); return { t: 'rbox', box: [x, y, z, w, h, d], r: rr, ...(mt ? { m: mt } : {}) }; };
+  const cupPrims = (cupX, y, dz, s) => {
+    const pr = [cyl([cupX, y, dz - 1.2], [cupX, y, dz + 0.1], 18), rb(cupX + s * 4, cupX + s * 15, y - 24, 48, dz - 1.3, 1.3, 0.6)];
+    for (const o of [-18, 18]) pr.push({ ...cyl([cupX + s * 9.5, y + o, dz - 2], [cupX + s * 9.5, y + o, dz - 1.2], 3.8), m: 'screw' });
+    if (brand === 'hettich') pr.push({ ...cyl([cupX - s * 5, y, dz - 4.5], [cupX - s * 5, y, dz - 1], 5.5), m: 'cap' });
+    return pr;
+  };
+  const armPrims = (face, s, y, front, dz, cupX) => {
+    const pr = [
+      rb(face, face + s * 3, y - 26, 52, front - 44, 14, 1), // крестовая планка: крылья
+      rb(face, face + s * 3, y - 9, 18, front - 64, 50, 1), // её средняя часть
+      rb(face + s * 3, face + s * 15, y - 8.5, 17, front - 62, dz - 2 - (front - 62), 3), // плечо
+      rb(face + s * 9, cupX + s * 6, y - 6, 12, dz - 11, 9, 2), // шарниры к чашке
+    ];
+    for (const o of [-16, 16]) pr.push({ ...cyl([face + s * 3, y + o, front - 37], [face + s * 4.3, y + o, front - 37], 4), m: 'screw' });
+    for (const z of [front - 52, front - 22]) pr.push({ ...cyl([face + s * 15, y, z], [face + s * 16.2, y, z], 3.2), m: 'screw' });
+    if (brand === 'blum') pr.push({ ...cyl([face + s * 10, y, front - 34], [face + s * 10, y, front - 8], 7.5), m: 'cap' });
+    return pr;
+  };
   for (const dp of parts.filter((p) => p.name === 'Дверь')) {
     const [dx, dy, dz, dw, dh] = dp.box, n = dp.hinges || 2, mech = dp.mech || 'hinge';
     if (mech === 'lift' || mech === 'flap') {
       const xs = Array.from({ length: n }, (_, i) => dx + 100 + ((dw - 200) * i) / Math.max(1, n - 1));
       const yy = mech === 'lift' ? dy + dh - 22.5 : dy + 22.5;
-      for (const x of xs) put({ name: 'Петля накладная', label: 'Петля', key: dp.key, where: lc(dp.name), mat: 'steel', prims: [cyl([x, yy, dz - 2], [x, yy, dz + 0.1], 19), bx([x - 9, yy - 6, dz - 14, 18, 12, 12])] });
-      // механизм — коробочка на боковине у верхнего (подъёмный) или нижнего (откидной) края двери
+      for (const x of xs) put({ name: HN, label: 'Петля', key: dp.key, where: lc(dp.name), mat: 'nickel', prims: [cyl([x, yy, dz - 1.2], [x, yy, dz + 0.1], 18), rb(x - 9, x + 9, yy - 6, 12, dz - 14, 12, 2)] });
+      // механизм на боковине у верхнего (подъёмный) или нижнего (откидной) края двери
       for (const vp of vert.filter((v) => v.box[1] <= dy + 1 && v.box[1] + v.box[4] >= dy + dh - 1)
         .filter((v) => Math.abs(v.box[0] + v.box[3] - dx) < 25 || Math.abs(v.box[0] - (dx + dw)) < 25)) {
-        const left = Math.abs(vp.box[0] + vp.box[3] - dx) < 25, fx = left ? vp.box[0] + vp.box[3] : vp.box[0] - 22;
-        const my = mech === 'lift' ? dy + dh - 240 : dy + 40;
-        put({ name: mech === 'lift' ? 'Подъёмный механизм (пара)' : 'Механизм откидной двери (пара)', label: mech === 'lift' ? 'Подъёмник' : 'Механизм', key: null, where: lc(vp.name), mat: 'dark',
-          prims: [bx([fx, my, vp.box[2] + vp.box[5] - 260, 22, 200, 220])] });
+        const left = Math.abs(vp.box[0] + vp.box[3] - dx) < 25, face = left ? vp.box[0] + vp.box[3] : vp.box[0], s = left ? 1 : -1;
+        const front = vp.box[2] + vp.box[5], yt = dy + dh - t - 20;
+        if (mech === 'lift' && sys.lift) {
+          // компактный механизм (тип AVENTOS HK top / Lift Advanced HK): корпус с крышкой и рычаг к двери
+          put({ name: hwName(m, 'Подъёмный механизм (пара)'), label: 'Подъёмник', key: null, where: lc(vp.name), mat: 'cap',
+            prims: [rb(face, face + s * 21, yt - 118, 118, front - 225, 200, 5), rb(face + s * 21, face + s * 22.5, yt - 100, 80, front - 200, 140, 1, 'steel'),
+              rb(face + s * 6, face + s * 15, yt - 64, 14, front - 30, dz - 2 - (front - 30), 2, 'nickel')] });
+          put({ name: 'Крепление рычага на двери', label: 'Крепление рычага', key: dp.key, where: lc(dp.name), mat: 'nickel', count: false,
+            prims: [rb(face + s * 2, face + s * 28, yt - 80, 46, dz - 4, 4, 1.5)] });
+        } else if (mech === 'lift') {
+          // газлифт: цилиндр со штоком от боковины к двери
+          put({ name: 'Подъёмный механизм (пара)', label: 'Газлифт', key: null, where: lc(vp.name), mat: 'dark',
+            prims: [cyl([face + s * 8, yt - 230, front - 150], [face + s * 8, yt - 110, front - 80], 9), { ...cyl([face + s * 8, yt - 110, front - 80], [face + s * 8, yt - 20, front - 25], 4), m: 'steel' },
+              rb(face, face + s * 3, yt - 250, 40, front - 170, 40, 1, 'steel')] });
+        } else {
+          put({ name: 'Механизм откидной двери (пара)', label: 'Механизм', key: null, where: lc(vp.name), mat: 'cap',
+            prims: [rb(face, face + s * 18, dy + 30, 90, front - 190, 170, 4), rb(face + s * 6, face + s * 12, dy + 60, 12, front - 30, dz - 2 - (front - 30), 2, 'nickel')] });
+        }
       }
       continue;
     }
@@ -74,36 +114,42 @@ export function hardwarePlace(m, built) {
     // может быть чуть ниже двери — дверь накладывается на крышу), не дальше 60 мм от кромки
     const vp = vert.filter((v) => v.box[1] <= dy + dh / 2 && v.box[1] + v.box[4] >= dy + dh / 2 && Math.abs(v.box[0] + v.box[3] / 2 - edgeX) < 60)
       .sort((a, b) => Math.abs(a.box[0] + a.box[3] / 2 - edgeX) - Math.abs(b.box[0] + b.box[3] / 2 - edgeX))[0];
-    const fold2 = dp.fold === 2;
+    const fold2 = dp.fold === 2, name = dp.fold ? 'Петля для складной двери' : HN;
     for (const y0 of ys) {
       const y = dy + y0;
-      const prims = [cyl([cupX, y, dz - 2.5], [cupX, y, dz + 0.1], 19)];
       if (vp && !fold2) {
-        // плечо петли: от чашки внутрь корпуса к планке на внутренней пласти боковины
         const face = vp.box[0] + vp.box[3] / 2 < edgeX ? vp.box[0] + vp.box[3] : vp.box[0], s = face < cupX ? 1 : -1;
         const front = vp.box[2] + vp.box[5];
-        const xa = Math.min(face + s * 2, cupX), xb = Math.max(face + s * 2, cupX);
-        prims.push(bx([xa, y - 8, dz - 14, xb - xa, 16, 11]));
-        const xs0 = s > 0 ? face : face - 14;
-        prims.push(bx([xs0, y - 8, front - 58, 14, 16, dz - (front - 58) - 3]));
-        put({ name: dp.fold ? 'Петля для складной двери' : 'Петля накладная', label: 'Петля', key: dp.key, where: lc(dp.name), mat: 'steel', prims });
-        put({ name: 'Ответная планка петли', label: 'Планка петли', key: null, where: lc(vp.name), mat: 'steel', count: false,
-          prims: [bx([s > 0 ? face : face - 3, y - 26, front - 37 - 20, 3, 52, 40])] });
-      } else put({ name: dp.fold ? 'Петля для складной двери' : 'Петля накладная', label: 'Петля', key: dp.key, where: lc(dp.name), mat: 'steel', prims });
+        put({ name, label: 'Петля', key: dp.key, where: lc(dp.name), mat: 'nickel', prims: cupPrims(cupX, y, dz, s) });
+        put({ name: PN, label: 'Плечо и планка петли', key: null, where: lc(vp.name), mat: 'nickel', count: false, prims: armPrims(face, s, y, front, dz, cupX) });
+      } else put({ name, label: 'Петля', key: dp.key, where: lc(dp.name), mat: 'nickel', prims: cupPrims(cupX, y, dz, cupX > dx + dw / 2 ? -1 : 1) });
     }
   }
 
-  // 3. Направляющие ящиков: наружная шина на боковине корпуса, внутренняя — на боку ящика (выезжает с ним).
+  // 3. Направляющие ящиков. Стандарт: шариковые на боках ящика (наружная C-шина на корпусе, средняя
+  // и внутренняя едут с ящиком). Blum MOVENTO / Hettich Actro 5D: скрытые под дном ящика — шина ящика под
+  // утопленным дном, L-профиль на корпусе, захват (замок) спереди под дном.
   for (const bs of parts.filter((p) => p.name === 'Бок ящика')) {
     const [sx, sy, sz, sw, , sd] = bs.box, left = bs.key.endsWith('side-l');
-    const gap = r.runnerGap + (bs.spacer || 0), g2 = Math.min(gap, 13);
-    const x0 = left ? sx - g2 : sx + sw, half = g2 / 2;
-    const y = sy - 4, h = 35, kd = bs.key.replace(/-side-[lr]$/, '');
-    const L = Math.round(sd);
-    put({ name: `Направляющие ${L} мм (пара)`, label: `Направляющая ${L}`, key: null, where: 'боковина корпуса', mat: 'steel', count: false,
-      prims: [bx([left ? x0 : x0 + half, y, sz + 2, half, h, sd - 4])] });
-    put({ name: `Направляющие ${L} мм (пара)`, label: `Направляющая ${L}`, key: `${kd}-side-${left ? 'l' : 'r'}`, where: 'бок ящика', mat: 'steel', count: left ? 1 : false,
-      prims: [bx([left ? x0 + half : x0, y + 4, sz + 2, half, h - 8, sd - 6])] });
+    const gap = runGap(m) + (bs.spacer || 0), kd = bs.key.replace(/-side-[lr]$/, ''), skey = `${kd}-side-${left ? 'l' : 'r'}`;
+    const L = Math.round(sd), RN = hwName(m, `Направляющие ${L} мм (пара)`), lab = `Направляющая ${L}`;
+    if (sys.under) {
+      const xc = left ? sx - gap : sx + sw + gap, inX = left ? sx + sw : sx, dir = left ? 1 : -1, y = sy;
+      put({ name: RN, label: lab, key: null, where: 'боковина корпуса', mat: 'zinc', count: false,
+        prims: [rb(xc, xc + dir * 1.5, y - 4, 15, sz + 4, sd - 8, 0.5), rb(xc, inX + dir * 15, y - 4, 1.5, sz + 4, sd - 8, 0.5)] });
+      put({ name: RN, label: lab, key: skey, where: 'под дном ящика', mat: 'zinc', count: left ? 1 : false,
+        prims: [rb(inX + dir * 0.5, inX + dir * 14.5, y + 0.5, 11.5, sz + 25, sd - 45, 2), { ...rb(inX + dir * 2, inX + dir * 12, y + 2, 8, sz + 6, 20, 2), m: 'dark' }] });
+      put({ name: hwName(m, 'Захваты скрытых направляющих (пара)'), label: 'Захват ящика', key: skey, where: 'спереди под дном ящика', mat: brand === 'blum' ? 'dark' : 'plastic', count: left ? 1 : false,
+        prims: [rb(inX + dir * 1, inX + dir * 42, y + 1.5, 9.5, sz + sd - 75, 45, 2)] });
+      continue;
+    }
+    const g2 = Math.min(gap, 13), x0 = left ? sx - g2 : sx + sw, y = sy - 4, h = 35;
+    const web = left ? x0 : x0 + g2 - 1.2, fl = left ? x0 : x0 + g2 / 2;
+    put({ name: RN, label: lab, key: null, where: 'боковина корпуса', mat: 'steel', count: false,
+      prims: [bx([web, y, sz + 2, 1.2, h, sd - 4]), bx([fl, y, sz + 2, g2 / 2, 1.2, sd - 4]), bx([fl, y + h - 1.2, sz + 2, g2 / 2, 1.2, sd - 4]),
+        { ...bx([fl, y + 3, sz + sd - 14, g2 / 2, h - 6, 10]), m: 'dark' }] });
+    put({ name: RN, label: lab, key: skey, where: 'бок ящика', mat: 'steel', count: left ? 1 : false,
+      prims: [bx([left ? x0 + 1.5 : x0 + g2 / 2 - 4, y + 3, sz + 2, 4, h - 6, sd - 6]), bx([left ? x0 + g2 / 2 + 1 : x0 + 1, y + 7, sz + 2, g2 / 2 - 2, h - 14, sd - 6])] });
   }
 
   // 4. Съёмные полки — полкодержатели под концами полки.
@@ -168,9 +214,42 @@ export const HW_INFO = [
   ['Ручка кожаная петля', { what: 'Кожаная петля на двух винтах.', size: 'Межцентровое 32 мм', holes: '2 × Ø5 насквозь', how: 'Винты с декоративными шляпками снаружи.', tip: 'Кожа темнеет от рук — это нормально.' }],
   ['Блок питания', { what: 'Блок питания для светодиодной ленты.', size: '12 В, мощность — по длине ленты с запасом 20 %', holes: '—', how: '', tip: '' }],
 ];
+// Материалы типовой фурнитуры (без привязки к производителю)
+const HW_MAT = [
+  ['Конфирмат', 'сталь, оцинковка (жёлтая или белая)'], ['Эксцентриковая', 'корпус — цинковый сплав (ЦАМ), шток — сталь'],
+  ['Шкант', 'берёза'], ['Петля', 'сталь с никелированием; чашка — сталь или цинковый сплав'], ['Ответная планка', 'сталь или цинковый сплав, никель'],
+  ['Направляющие', 'оцинкованная сталь, шарики — сталь, сепаратор — пластик'], ['Полкодержатель', 'сталь, никель'],
+  ['Штанга', 'сталь, хром'], ['Штангодержатель', 'цинковый сплав, хром'], ['Подъёмный механизм', 'газовый цилиндр в стальном корпусе'],
+  ['Профиль Gola', 'алюминий, анодирование (серебро, чёрный)'], ['Заглушка профиля Gola', 'пластик или алюминий'], ['Стекло', 'стекло 4 мм (лучше закалённое)'],
+  ['Уголок крепления', 'сталь, оцинковка'], ['Навес', 'сталь и пластиковая крышка'], ['Опора регулируемая', 'пластик (ABS), регулировочный винт'],
+];
+// Системы производителей: что это за изделие, из чего сделано, где смотреть подробности.
+// Ссылки — на страницы производителей; модели в 3D нарисованы нами (не CAD и не логотипы производителей).
+export const HW_BRAND = [
+  ['Blum CLIP top BLUMOTION', { sys: 'Blum CLIP top BLUMOTION — скрытая четырёхшарнирная петля 110° со встроенным доводчиком BLUMOTION в плече; плечо защёлкивается на планку без инструмента (CLIP), регулировка в 3 направлениях.', mat: 'Сталь с никелированием; доводчик — масляный демпфер в пластиковом корпусе.', link: 'https://publications.blum.com/2026/catalogue/en/', site: 'Каталог Blum' }],
+  ['Blum MOVENTO', { sys: 'Blum MOVENTO — скрытые направляющие полного выдвижения под дном ящика, с синхронизацией и доводчиком BLUMOTION; ящик снимается и регулируется захватами спереди.', mat: 'Оцинкованная сталь, полиамидные ролики, пластиковые захваты.', link: 'https://publications.blum.com/2026/catalogue/en/', site: 'Каталог Blum', holes: 'На боковине корпуса — профиль на саморезах у низа ящика (первый в 37 мм от переднего края, дальше по системе 32 мм); в задней стенке ящика — отверстия под крючки по шаблону производителя.', tip: 'Ящик под них: бока 16 мм, зазор к корпусу 5 мм на сторону, дно утоплено на 13 мм — программа так и строит.' }],
+  ['Blum AVENTOS HK top', { sys: 'Blum AVENTOS HK top — подъёмник для откидывающейся вверх двери навесного шкафа: компактный корпус на боковине, дверь останавливается в любом положении, встроенный доводчик.', mat: 'Стальной механизм с пружиной, пластиковая крышка, рычаг — сталь с никелированием.', link: 'https://www.blum.com/us/en/products/liftsystems/aventos-hk-top/assembly/', site: 'Blum: AVENTOS HK top' }],
+  ['Hettich Sensys', { sys: 'Hettich Sensys 8645i — скрытая петля 110° со встроенным доводчиком Silent System в чашке; плечо надевается на монтажную планку, регулировка в 3 направлениях.', mat: 'Сталь с никелированием (есть чёрный вариант); демпфер в чашке.', link: 'https://www.hettich.com', site: 'Hettich' }],
+  ['Hettich Actro 5D', { sys: 'Hettich Actro 5D — скрытые направляющие полного выдвижения под дном ящика с доводчиком Silent System; регулировка в 5 направлениях без инструмента; нагрузка 10, 40 или 70 кг.', mat: 'Оцинкованная сталь, пластиковые захваты.', link: 'https://www.hettich.com/en-in/products/runner-systems', site: 'Hettich: направляющие', holes: 'На боковине корпуса — профиль на саморезах у низа ящика (первый в 37 мм от переднего края, дальше по системе 32 мм); в задней стенке ящика — отверстия под крючки по шаблону производителя.', tip: 'Ящик под них: бока 16 мм, зазор к корпусу 5 мм на сторону, дно утоплено на 13 мм — программа так и строит.' }],
+  ['Hettich Lift Advanced HK', { sys: 'Hettich Lift Advanced HK — подъёмник откидывающейся вверх двери для корпусов высотой 276–720 мм, двери весом 2–17,9 кг; доводчик Silent System, регулировка фасада в 3 направлениях.', mat: 'Стальной механизм, пластиковые крышки (пара: левый и правый).', link: 'https://shop.hettich.com/no_EN/Further-products/Flap-fittings/Upward-opening-flap-fittings/Upward-opening-flap-fitting-Lift-Advanced-HK,-276---720/p/9079603', site: 'Hettich: Lift Advanced HK' }],
+];
 export function hwInfo(name) {
-  const hit = HW_INFO.find(([k]) => String(name || '').startsWith(k));
-  return hit ? hit[1] : null;
+  const nm = String(name || '');
+  if (nm.startsWith('Захваты скрытых')) return { what: 'Пара захватов (замков) спереди под дном ящика: соединяют ящик со скрытыми направляющими, ими же регулируют высоту и наклон ящика.', size: 'По системе направляющих', holes: 'Саморезы в дно ящика спереди', how: 'Привинтить к дну, поставить ящик на выдвинутые направляющие до щелчка.', tip: 'Снять ящик: нажать оба захвата и потянуть на себя.', ...brandOf(nm, true) };
+  if (nm.startsWith('Крепление рычага')) return { what: 'Кронштейн на двери, за который подъёмник держит дверь.', size: '', holes: 'Саморезы в дверь изнутри', how: '', tip: '', ...brandOf(nm) };
+  const hit = HW_INFO.find(([k]) => nm.startsWith(k));
+  if (!hit) return null;
+  const mt = HW_MAT.find(([k]) => nm.startsWith(k));
+  const out = { ...hit[1], mat: mt ? mt[1] : '', ...brandOf(nm) };
+  if (out.sys && nm.startsWith('Направляющие')) out.what = 'Пара скрытых направляющих под дном ящика: профиль на корпусе, шина под дном ящика, захваты спереди.';
+  return out;
+}
+function brandOf(nm, keepMat) {
+  const b = HW_BRAND.find(([k]) => nm.includes(k));
+  if (!b) return {};
+  const o = { ...b[1] };
+  if (keepMat) delete o.mat;
+  return o;
 }
 // Сколько штук каждой позиции нарисовано в 3D (count:false — вторая половина той же штуки)
 export function hwDrawnCount(items) {

@@ -4,7 +4,7 @@ import { PRODUCTS, DECORS, TEXTURES, BASE_DECORS, BRAND_DECORS, decorCodeIn } fr
 import { HW_INFO } from './hardware.js';
 import { catalogHtml, bindCatalog } from './catalogui.js';
 import { unzipSync } from 'fflate';
-import { texMeta, LIB_CATS, SOURCES, AUX_EXT, IMG_EXT, NO_MODELS, classify, extOf, baseName, niceName, newEntry, filterLib, libAll, libPut, libDel, fmtSize, fileBlob, libIsFolder, libRoot, libOpen, libChoose, imageInfo } from './library.js';
+import { texMeta, LIB_CATS, SOURCES, SOURCE_GROUPS, SOURCE_TIP, AUX_EXT, IMG_EXT, NO_MODELS, classify, extOf, baseName, niceName, newEntry, filterLib, libAll, libPut, libDel, fmtSize, fileBlob, libIsFolder, libRoot, libOpen, libChoose, imageInfo } from './library.js';
 
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const R = Math.round;
@@ -120,8 +120,9 @@ export function createLibrary(host, { onNew, onTexture, onChanged, swatch }) {
           <select data-lcat><option value="">Все разделы</option>${LIB_CATS.map((c) => `<option ${c === st.cat ? 'selected' : ''}>${esc(c)}</option>`).join('')}</select>
                   </div>
         ${shown.length ? `<div class="lib-grid">${shown.map(card).join('')}</div>` : `<p class="hint">${list.length ? 'Ничего не найдено.' : 'Пока пусто. Скачайте фото декора или текстуры (ниже — где брать) и перетащите файл сюда.'}</p>`}
-        <details class="lib-src" ${list.length ? '' : 'open'}><summary>Где брать цвета и текстуры</summary>
-          ${SOURCES.map((s) => `<div class="lib-s"><b>${s.url ? `<a href="${esc(s.url)}" target="_blank" rel="noopener">${esc(s.name)}</a>` : esc(s.name)}</b> — ${esc(s.what)}. <span class="nt">Форматы: ${esc(s.formats)}.</span> ${esc(s.note)}</div>`).join('')}
+        <details class="lib-src" ${list.length ? '' : 'open'}><summary>Где скачать текстуры</summary>
+          <p class="hint">${esc(SOURCE_TIP)}</p>
+          ${SOURCE_GROUPS.map((g, gi) => `<h4>${esc(g)}</h4>${SOURCES.filter((s) => s.group === gi).map((s) => `<div class="lib-s"><b>${s.url ? `<a href="${esc(s.url)}" target="_blank" rel="noopener">${esc(s.name)} ↗</a>` : esc(s.name)}</b> — ${esc(s.what)}. <span class="nt">Форматы: ${esc(s.formats)}. Лицензия: ${esc(s.lic)}.</span> ${esc(s.note)}</div>`).join('')}`).join('')}
           <p class="hint">Программа сама ничего не скачивает из интернета: файлы вы скачиваете в браузере (там же вход и условия сайта), а сюда только кладёте. В проект попадает ссылка на текстуру, сам файл остаётся в библиотеке этого компьютера.</p>
         </details>
       </div>

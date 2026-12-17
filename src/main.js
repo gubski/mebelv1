@@ -1,5 +1,5 @@
 import { lang, setLang, tr } from './i18n.js';
-import { ISLAND_ENDS, ISLAND_DEFAULT, FRONT_STYLES, HANDLES, exampleWardrobe, newProduct, migrate, compartment, newId, presetSection, TEXTURES, splitFinish, joinFinish, effTex, LIB_TEX_NAMES, DOOR_SYSTEMS, DOOR_MECH, HANDLE_DIRS, DECORS, BRAND_DECORS, linkDecorPhotos, FILLS, FRONTS, BASES, TOPS, PRODUCTS, SECTION_PRESETS, DEFAULT_RULES, DEFAULT_TABLE, DEFAULT_FREE, productOptions, normalizeFree, fromBasis } from './model.js';
+import { ISLAND_ENDS, ISLAND_DEFAULT, FRONT_STYLES, HANDLES, HW_SYSTEMS, exampleWardrobe, newProduct, migrate, compartment, newId, presetSection, TEXTURES, splitFinish, joinFinish, effTex, LIB_TEX_NAMES, DOOR_SYSTEMS, DOOR_MECH, HANDLE_DIRS, DECORS, BRAND_DECORS, linkDecorPhotos, FILLS, FRONTS, BASES, TOPS, PRODUCTS, SECTION_PRESETS, DEFAULT_RULES, DEFAULT_TABLE, DEFAULT_FREE, productOptions, normalizeFree, fromBasis } from './model.js';
 import { solve, setSectionWidth, setCompHeight } from './layout.js';
 import { build, cutList, sameParts, decorInfo, slideCount, thickAx, TILT_AX } from './rules.js';
 import { CORNER_NAMES, faceAxes, panelOutline } from './shape.js';
@@ -31,7 +31,7 @@ import { drillMap } from './drill.js';
 import { hwInfo } from './hardware.js';
 import { texKey } from './packs.js';
 import { packMatsHtml } from './packui.js';
-import { styleHtml } from './styleui.js';
+import { styleHtml, hwSysHtml } from './styleui.js';
 import { loadPacks } from './assets.js';
 import './style.css';
 
@@ -461,6 +461,7 @@ function renderPanel() {
     ${more('fin-front', `${isCab || isFree ? 'Фасады' : 'Столешница'}: любой цвет RGB и текстура`, finishPicker('front'))}
     ${islandColors((k, name) => more(`fin-${k}`, `${name}: цвет и текстура`, finishPicker(k)))}
     ${isCab ? more('style', `Фасады и ручки: ${esc(FRONT_STYLES[m.style.front]?.name || '')}, ${esc((HANDLES[m.style.handle]?.name || '').toLowerCase())}`, styleHtml(m.style, styleAttr, { compact: true })) : ''}
+    ${isCab ? more('hwsys', `Фурнитура: ${esc(HW_SYSTEMS[m.rules.hwSys || 'std']?.name || '')}`, hwSysHtml(m.rules.hwSys, (k, v) => `data-act="hwsys" data-v="${v}"`)) : ''}
     <p class="hint">${Object.keys(m.paint).length ? `Покрашено отдельно: ${Object.keys(m.paint).length} дет. ` : ''}Покраска деталей — кнопка «Покраска» над 3D.</p>
   </section>`;
   const secs = !isCab ? '' : `
@@ -543,6 +544,7 @@ function renderPanelSimple() {
     <h3 class="cl">${isCab || isFree ? 'Фасады' : 'Столешница'} <span class="hint">${esc(decorName(m.decor.front))}</span></h3>${finishPicker('front')}
     ${islandColors((k, name) => `<h3 class="cl">${name} <span class="hint">${esc(decorName(finCurrent(k)))}</span></h3>${finishPicker(k)}`)}
     ${isCab ? more('style', `Фасады и ручки: ${esc(FRONT_STYLES[m.style.front]?.name || '')}, ${esc((HANDLES[m.style.handle]?.name || '').toLowerCase())}`, styleHtml(m.style, styleAttr, { compact: true })) : ''}
+    ${isCab ? more('hwsys', `Фурнитура: ${esc(HW_SYSTEMS[m.rules.hwSys || 'std']?.name || '')}`, hwSysHtml(m.rules.hwSys, (k, v) => `data-act="hwsys" data-v="${v}"`)) : ''}
     <p class="hint">Отдельные детали — кнопка «Покраска» над 3D.</p>`);
   const constr = isCab ? `<section class="blk">${more('constr', 'Конструкция: основание, верх, задняя стенка', `
     <div class="dims two">
@@ -819,7 +821,8 @@ let hwSel = null;
 function hwCard(name, n) {
   const i = hwInfo(name);
   const row = (k, v) => (v ? `<dt>${k}</dt><dd>${esc(v)}</dd>` : '');
-  return `${i ? `<p>${esc(i.what)}</p><dl class="kv hw-kv">${row('Размер', i.size)}${row('Присадка', i.holes)}${row('Монтаж', i.how)}${row('Совет', i.tip)}</dl>` : '<p class="hint">Справки по этой позиции пока нет.</p>'}
+  const link = i?.link ? `<p class="hw-link"><a href="${esc(i.link)}" target="_blank" rel="noopener">${esc(i.site || 'Сайт производителя')} ↗</a><br><span class="hint">Модель в 3D — наша, упрощённая; точные размеры и присадка — в каталоге производителя.</span></p>` : '';
+  return `${i ? `<p>${esc(i.what)}</p>${i.sys ? `<p class="hw-sys">${esc(i.sys)}</p>` : ''}<dl class="kv hw-kv">${row('Материалы', i.mat)}${row('Размер', i.size)}${row('Присадка', i.holes)}${row('Монтаж', i.how)}${row('Совет', i.tip)}</dl>${link}` : '<p class="hint">Справки по этой позиции пока нет.</p>'}
     ${n != null ? `<p class="hint">В изделии: ${n} шт.</p>` : ''}<div class="row2"><button data-act="hw-show" data-n="${esc(name)}">Показать все в 3D</button></div>`;
 }
 function hwSelHtml() {
@@ -1241,6 +1244,7 @@ document.addEventListener('click', (e) => {
   if (a === 'add-comp') commit((m) => { m.sections[si].comps.push(compartment(300, 'none', false, { front: m.sections[si].comps.at(-1)?.front || 'door' })); m.sections[si].preset = 'custom'; });
   if (a === 'del-sec') commit((m) => { m.sections.splice(si, 1); });
   if (a === 'style') commit((m) => { m.style = { ...m.style, [el.dataset.k]: el.dataset.v }; });
+  if (a === 'hwsys') commit((m) => { m.rules.hwSys = el.dataset.v; });
   if (a === 'open-stretch') openStretch();
   if (a === 'open-rules') openRules();
   if (a === 'close') closeModal();

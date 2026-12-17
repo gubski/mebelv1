@@ -7,11 +7,24 @@ export const LIB_CATS = ['Декор', 'Кромка', 'Ткань', 'Камен
 export const IMG_EXT = ['jpg', 'jpeg', 'png', 'webp'];
 export const AUX_EXT = ['zip'];
 // Откуда брать (только ссылки: файлы скачиваются в обычном браузере, вход и условия — на стороне сайта)
+// Где брать цвета и текстуры. group — раздел списка, lic — лицензия простыми словами.
+// Программа сама ничего не скачивает: ссылки открываются в браузере, файлы пользователь кладёт в «Загрузки».
+export const SOURCE_GROUPS = ['Бесплатно, CC0 (можно всё)', 'Бесплатно, со своими условиями', 'Декоры ЛДСП и МДФ', 'Своё'];
 export const SOURCES = [
-  { name: 'EGGER', url: 'https://www.egger.com', what: 'Фото декоров ЛДСП EGGER: найдите код (H3157, F186…) и скачайте изображение декора', formats: 'JPG', note: 'Оставьте код в имени файла — фото само привяжется к декору. Может понадобиться бесплатная регистрация.' },
-  { name: 'Сайт производителя декоров', url: '', what: 'Сканы декоров ЛДСП (Kronospan, Lamarty…)', formats: 'JPG, PNG', note: 'Используйте как текстуру: укажите настоящий размер куска в мм.' },
-  { name: 'Свои фото', url: '', what: 'Снимки образцов ткани, камня, металла, шпона', formats: 'JPG, PNG, WebP', note: 'Снимайте ровно, при рассеянном свете.' },
+  { group: 0, name: 'Poly Haven', url: 'https://polyhaven.com/textures', what: 'Дерево, камень, бетон, ткань, металл, пол; фото высокого качества', formats: 'JPG, PNG, EXR (1K–8K)', lic: 'CC0 — свободно, в том числе для заказов, без указания автора', note: 'Скачивайте карту Diffuse/Color 2K JPG.' },
+  { group: 0, name: 'ambientCG', url: 'https://ambientcg.com/list?type=material', what: 'Тысячи материалов: дерево, плитка, мрамор, ткань, кожа, металл', formats: 'ZIP с JPG/PNG (1K–8K)', lic: 'CC0 — свободно, в том числе для заказов', note: 'ZIP можно класть целиком — программа возьмёт картинку Color.' },
+  { group: 0, name: 'ShareTextures', url: 'https://www.sharetextures.com/textures', what: 'Дерево, ткань, камень, обои, пол', formats: 'JPG (до 4K)', lic: 'CC0', note: '' },
+  { group: 0, name: 'cgbookcase', url: 'https://www.cgbookcase.com/textures', what: 'Дерево, камень, плитка, кирпич', formats: 'PNG, JPG', lic: 'CC0', note: '' },
+  { group: 0, name: '3DTextures.me', url: 'https://3dtextures.me', what: 'Плитка, дерево, ткань, камень', formats: 'JPG', lic: 'CC0', note: '' },
+  { group: 1, name: 'Textures.com', url: 'https://www.textures.com', what: 'Очень большая библиотека фото-текстур', formats: 'JPG, TIF', lic: 'бесплатный вход с ограничением скачиваний в день; пользоваться можно, продавать и раздавать сами файлы нельзя', note: 'Нужна регистрация.' },
+  { group: 1, name: 'FreePBR', url: 'https://freepbr.com', what: 'Материалы: металл, дерево, камень, ткань', formats: 'PNG', lic: 'бесплатно, в том числе для заказов; раздавать сами файлы нельзя', note: '' },
+  { group: 2, name: 'EGGER', url: 'https://www.egger.com', what: 'Фото декоров ЛДСП EGGER: найдите код (H3157, F186…) и скачайте изображение декора', formats: 'JPG', lic: 'для показа и проектирования с декорами EGGER', note: 'Оставьте код в имени файла — фото само привяжется к декору. Может понадобиться бесплатная регистрация.' },
+  { group: 2, name: 'Kronospan', url: 'https://www.kronospan.com', what: 'Декоры ЛДСП и МДФ Kronospan', formats: 'JPG', lic: 'для показа и проектирования с их декорами', note: 'Укажите настоящий размер куска в мм.' },
+  { group: 2, name: 'Lamarty', url: 'https://lamarty.ru', what: 'Декоры ЛДСП Lamarty', formats: 'JPG', lic: 'для показа и проектирования с их декорами', note: '' },
+  { group: 3, name: 'Свои фото', url: '', what: 'Снимки образцов ткани, камня, металла, шпона', formats: 'JPG, PNG, WebP', lic: 'ваши', note: 'Снимайте ровно, при рассеянном свете.' },
 ];
+// Что качать: программе нужна одна картинка цвета
+export const SOURCE_TIP = 'Что качать: карту цвета (Color, Albedo или Diffuse), 2K, JPG — её хватает. Карты Normal и Roughness из библиотеки пока не используются. Настоящий размер куска в мм можно указать в имени (например «_600x600_») или в карточке после загрузки.';
 // 3D-модели больше не читаются — понятная подсказка вместо ошибки
 const MODEL_LIKE = ['glb', 'gltf', 'obj', 'fbx', 'dae', '3ds', 'stl', 'ifc', 'gsm', 'rfa', 'rvt', 'skp', 'max', 'dwg', 'mtl', 'mat', 'adsklib'];
 export const NO_MODELS = '3D-модели из интернета программа не загружает. Выберите похожее изделие во встроенном каталоге («Загрузки › Свои») или сделайте его по фото/эскизу. Сюда можно класть цвета и текстуры: JPG, PNG, WebP.';

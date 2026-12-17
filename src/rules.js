@@ -2,7 +2,7 @@
 // Оси: x — слева направо, y — снизу вверх, z — от задней стенки (0) к фасаду (D).
 // У каждой детали есть постоянный ключ (key): по нему хранится покраска, он не меняется при правках размеров.
 
-import { DECORS, TEXTURES, HANDLES, FRONT_STYLES, GOLA, ACCESSORIES, INNER_SLOT, DOOR_MECH, PRODUCTS, splitFinish, effTex, texName } from './model.js';
+import { DECORS, TEXTURES, HANDLES, FRONT_STYLES, GOLA, ACCESSORIES, hwName, hwSysOf, runGap, BOT_RECESS, INNER_SLOT, DOOR_MECH, PRODUCTS, splitFinish, effTex, texName } from './model.js';
 import { baseH, topH } from './layout.js';
 import { bentProfile, flatProfile, slabOutline, halfDisc, rectPts, bbox, arcLen, panelOutline, faceAxes, toCutCoords } from './shape.js';
 
@@ -138,6 +138,22 @@ function applyShape(m, p, c) {
   if (notes.length) p.note = [p.note, `Фигурная: ${notes.join(', ')}`].filter(Boolean).join('; ');
 }
 
+// Дно ящика. Шариковые направляющие (Стандарт): ХДФ снизу на боках. Скрытые направляющие (Blum MOVENTO,
+// Hettich Actro 5D): ЛДСП между боками, передней и задней стенкой, на BOT_RECESS мм выше низа боков —
+// под дном остаётся место для направляющей; ещё пара захватов (замков) спереди под дном.
+function drawerBottom(m, part, hw, { kd, bx, by, bz, bw, L, zF, si }) {
+  const r = m.rules, tb = r.tBox;
+  if (!hwSysOf(m).under) {
+    part({ key: `${kd}-bot`, name: 'Дно ящика', group: 'Ящики', mat: 'back', L: bw, Wd: L, T: r.tBack, edges: [0, 0, 0, 0], box: [bx, by - r.tBack, bz, bw, r.tBack, L], sec: si });
+    return;
+  }
+  const w = bw - 2 * tb, d = zF - (bz + tb);
+  part({ key: `${kd}-bot`, name: 'Дно ящика', group: 'Ящики', mat: 'box', L: w, Wd: d, T: tb, edges: [0, 0, 0, 0], box: [bx + tb, by + BOT_RECESS, bz + tb, w, tb, d], sec: si,
+    note: `под скрытые направляющие: дно утоплено на ${BOT_RECESS} мм от низа боков; в задней стенке ящика — отверстия под крючки направляющих по шаблону производителя` });
+  hw('Конфирмат', 4);
+  hw('Захваты скрытых направляющих (пара)', 1);
+}
+
 function finish(m, c) {
   const r = m.rules, trim = r.trim ?? 10;
   if (m.shape) for (const p of c.parts) applyShape(m, p, c);
@@ -162,6 +178,11 @@ function finish(m, c) {
     delete c.hardware['Конфирмат'];
     c.hw('Эксцентриковая стяжка (минификс)', n);
     c.hw('Шкант 8×30', n);
+  }
+  // названия фурнитуры по выбранной системе (Blum, Hettich); Стандарт — без изменений
+  if (hwSysOf(m).hinge) for (const k of Object.keys(c.hardware)) {
+    const nk = hwName(m, k);
+    if (nk !== k) { c.hardware[nk] = (c.hardware[nk] || 0) + c.hardware[k]; delete c.hardware[k]; }
   }
   return { parts: c.parts, hardware: c.hardware, warnings: [...new Set(c.warnings)], extras: c.extras, summary: summarize(m, c.parts) };
 }
@@ -282,7 +303,7 @@ function buildCabinet(m) {
         const hF = (yB - yA - r.gap * nd) / nd;
         const wF = fx1 - fx0 - r.gap;
         const L = [...RUNNERS].reverse().find((v) => v <= D - 10 - BZ) || RUNNERS[0];
-        const bw = s.w - 2 * r.runnerGap;
+        const rg = runGap(m), bw = s.w - 2 * rg;
         const hb = Math.max(60, Math.round(hF - 50));
         if (wF > 1000) warnings.push(`Секция ${si + 1}: фасад ящика ${Math.round(wF)} мм шире 1000 мм.`);
         if (hF < 100) warnings.push(`Секция ${si + 1}: фасад ящика ниже 100 мм.`);
@@ -291,12 +312,12 @@ function buildCabinet(m) {
           const fy = yA + r.gap / 2 + q * (hF + r.gap);
           part({ key: `${kd}-front`, name: 'Фасад ящика', group: 'Фасады', mat: 'front', L: wF, Wd: hF, T: r.tFront, edges: [ev, ev, ev, ev], box: [fx0 + r.gap / 2, fy, D, wF, hF, r.tFront], sec: si, handleDir: m.doorCfg?.[`${kd}-front`]?.handle || 'auto' });
           const by = Math.max(ranges[i].y0 + 5, fy + 15);
-          const bx = x0 + r.runnerGap, bz = D - L;
+          const bx = x0 + rg, bz = D - L;
           part({ key: `${kd}-side-l`, name: 'Бок ящика', group: 'Ящики', mat: 'box', L, Wd: hb, T: r.tBox, edges: [eh, 0, 0, 0], box: [bx, by, bz, r.tBox, hb, L], sec: si });
           part({ key: `${kd}-side-r`, name: 'Бок ящика', group: 'Ящики', mat: 'box', L, Wd: hb, T: r.tBox, edges: [eh, 0, 0, 0], box: [bx + bw - r.tBox, by, bz, r.tBox, hb, L], sec: si });
           part({ key: `${kd}-fr`, name: 'Лоб ящика', group: 'Ящики', mat: 'box', L: bw - 2 * r.tBox, Wd: hb, T: r.tBox, edges: [eh, 0, 0, 0], box: [bx + r.tBox, by, D - r.tBox, bw - 2 * r.tBox, hb, r.tBox], sec: si });
           part({ key: `${kd}-bk`, name: 'Задняя стенка ящика', group: 'Ящики', mat: 'box', L: bw - 2 * r.tBox, Wd: hb, T: r.tBox, edges: [eh, 0, 0, 0], box: [bx + r.tBox, by, bz, bw - 2 * r.tBox, hb, r.tBox], sec: si });
-          part({ key: `${kd}-bot`, name: 'Дно ящика', group: 'Ящики', mat: 'back', L: bw, Wd: L, T: r.tBack, edges: [0, 0, 0, 0], box: [bx, by - r.tBack, bz, bw, r.tBack, L], sec: si });
+          drawerBottom(m, part, hw, { kd, bx, by, bz, bw, L, zF: D - r.tBox, si });
           hw(`Направляющие ${L} мм (пара)`, 1);
           handleHw(m, hw);
           hw('Конфирмат', 4);
@@ -520,14 +541,14 @@ function interior(m, c, { s, si, ci, cm, k, x0, x1, y0, y1 }) {
     const sp = cm.front === 'door' ? 16 : 0; // проставка под направляющие
     const fz = D - 25 - t; // лицо ящика за дверью
     const RUN = [...RUNNERS].reverse().find((v) => v <= fz - 10 - BZ) || RUNNERS[0];
-    const bw = s.w - 2 * (r.runnerGap + sp), hb = 110;
+    const rg = runGap(m), bw = s.w - 2 * (rg + sp), hb = 110;
     for (let q = 0; q < nIn; q++) {
-      const kd = `${kc}-i${q}`, fy = y0 + 5 + q * INNER_SLOT, by = fy + 15, bx = x0 + r.runnerGap + sp, bz = fz - RUN;
+      const kd = `${kc}-i${q}`, fy = y0 + 5 + q * INNER_SLOT, by = fy + 15, bx = x0 + rg + sp, bz = fz - RUN;
       part({ key: `${kd}-front`, name: 'Фасад внутр. ящика', group: 'Ящики', mat: 'body', L: s.w - 2 * sp - 4, Wd: 150, T: t, edges: [ev, ev, ev, ev], box: [x0 + sp + 2, fy, fz, s.w - 2 * sp - 4, 150, t], sec: si });
       part({ key: `${kd}-side-l`, name: 'Бок ящика', group: 'Ящики', mat: 'box', L: RUN, Wd: hb, T: r.tBox, edges: [eh, 0, 0, 0], box: [bx, by, bz, r.tBox, hb, RUN], sec: si, spacer: sp });
       part({ key: `${kd}-side-r`, name: 'Бок ящика', group: 'Ящики', mat: 'box', L: RUN, Wd: hb, T: r.tBox, edges: [eh, 0, 0, 0], box: [bx + bw - r.tBox, by, bz, r.tBox, hb, RUN], sec: si, spacer: sp });
       part({ key: `${kd}-bk`, name: 'Задняя стенка ящика', group: 'Ящики', mat: 'box', L: bw - 2 * r.tBox, Wd: hb, T: r.tBox, edges: [eh, 0, 0, 0], box: [bx + r.tBox, by, bz, bw - 2 * r.tBox, hb, r.tBox], sec: si });
-      part({ key: `${kd}-bot`, name: 'Дно ящика', group: 'Ящики', mat: 'back', L: bw, Wd: RUN, T: r.tBack, edges: [0, 0, 0, 0], box: [bx, by - r.tBack, bz, bw, r.tBack, RUN], sec: si });
+      drawerBottom(m, part, hw, { kd, bx, by, bz, bw, L: RUN, zF: fz, si });
       hw(`Направляющие ${RUN} мм (пара)`, 1);
       if (sp) hw('Проставка под направляющие', 2);
       hw('Конфирмат', 4);

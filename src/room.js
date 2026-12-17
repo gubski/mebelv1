@@ -317,6 +317,7 @@ function freeFloorSpot(R0, it) {
 // у которых он задан в каталоге (витрина, навесной со стеклом).
 export function applyRoomStyle(m, st) {
   if (!m?.style || m.type !== 'cabinet') return m;
+  if (st.hwSys && m.rules) m.rules.hwSys = st.hwSys;
   const own = PRODUCTS[m.kind]?.style?.front;
   m.style = { ...m.style, ...(st.handle ? { handle: st.handle } : {}), ...(st.handleColor ? { handleColor: st.handleColor } : {}), ...(st.front && !own ? { front: st.front } : {}) };
   return m;

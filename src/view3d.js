@@ -372,6 +372,9 @@ export function createView(host, { onPick, onHolo = () => {}, onMove = () => {},
     wood: new THREE.MeshStandardMaterial({ color: '#d9b27c', roughness: 0.8 }),
     plastic: new THREE.MeshStandardMaterial({ color: '#f1f1ee', roughness: 0.6 }),
     dark: new THREE.MeshStandardMaterial({ color: '#3a3d42', metalness: 0.5, roughness: 0.45 }),
+    nickel: new THREE.MeshStandardMaterial({ color: '#d5d8dd', metalness: 0.85, roughness: 0.22 }),
+    cap: new THREE.MeshStandardMaterial({ color: '#8f949b', metalness: 0.1, roughness: 0.5 }),
+    screw: new THREE.MeshStandardMaterial({ color: '#7d828a', metalness: 0.75, roughness: 0.35 }),
   };
   for (const mt of Object.values(HWM)) mt.userData.keep = true;
   let hwItems = [];
@@ -382,14 +385,17 @@ export function createView(host, { onPick, onHolo = () => {}, onMove = () => {},
       g.userData.hwGroup = true;
       for (const pr of h.prims) {
         let mesh;
+        const mt = HWM[pr.m || h.mat] || HWM.steel;
         if (pr.t === 'cyl') {
           const a = P(...pr.a), b = P(...pr.b), len = Math.max(a.distanceTo(b), 1e-4);
-          mesh = new THREE.Mesh(new THREE.CylinderGeometry(pr.r * S, pr.r * S, len, 16), HWM[h.mat] || HWM.steel);
+          mesh = new THREE.Mesh(new THREE.CylinderGeometry(pr.r * S, (pr.r2 ?? pr.r) * S, len, 24), mt);
           mesh.position.copy(a).add(b).multiplyScalar(0.5);
           mesh.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), b.clone().sub(a).normalize());
         } else {
           const [x, y, z, w, hh, d] = pr.box;
-          mesh = new THREE.Mesh(new THREE.BoxGeometry(Math.max(w, 0.1) * S, Math.max(hh, 0.1) * S, Math.max(d, 0.1) * S), HWM[h.mat] || HWM.steel);
+          const sw = Math.max(w, 0.1), sh = Math.max(hh, 0.1), sd = Math.max(d, 0.1);
+          const rr = pr.t === 'rbox' ? Math.min(pr.r || 1, sw / 2 - 0.01, sh / 2 - 0.01, sd / 2 - 0.01) : 0;
+          mesh = new THREE.Mesh(rr > 0.05 ? new RoundedBoxGeometry(sw * S, sh * S, sd * S, 2, rr * S) : new THREE.BoxGeometry(sw * S, sh * S, sd * S), mt);
           mesh.position.copy(P(x + w / 2, y + hh / 2, z + d / 2));
         }
         mesh.castShadow = true;
