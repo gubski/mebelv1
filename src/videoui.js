@@ -3,7 +3,7 @@
 // встроенным кодировщиком браузера (WebCodecs) и упаковываются mp4-muxer.
 import { Muxer, ArrayBufferTarget } from 'mp4-muxer';
 import { SHOTS, RECIPES, FORMATS, timeline, stateAt, frameCount } from './anim.js';
-import { BLENDER_Q, blenderJob, blenderZip, jobName } from './blenderjob.js';
+import { BLENDER_Q, BLENDER_FPS, blenderJob, blenderZip, jobName } from './blenderjob.js';
 import RENDER_PY from './blender/render.py';
 import README from './blender/readme.md';
 
@@ -24,7 +24,7 @@ export async function pickCodec(w, h, fps = FPS) {
 
 // download(name, blob), current() → { view, name, room }
 export function createVideo({ download, current }) {
-  const st = { fmt: 'vert', recipe: 'reel', shots: null, engine: 'app', bq: 'good', bl: undefined, running: false, stop: false, res: null, i: 0, n: 0, t0: 0, err: '' };
+  const st = { fmt: 'vert', recipe: 'reel', shots: null, engine: 'app', bq: 'fast', bl: undefined, running: false, stop: false, res: null, i: 0, n: 0, t0: 0, err: '' };
   try { Object.assign(st, JSON.parse(localStorage.getItem('mebel3d.video') || '{}'), { running: false, res: null }); } catch { /* нет хранилища */ }
   const save = () => { try { localStorage.setItem('mebel3d.video', JSON.stringify({ fmt: st.fmt, recipe: st.recipe, shots: st.shots, engine: st.engine, bq: st.bq })); } catch { /* нет хранилища */ } };
   let ov = null;
@@ -132,9 +132,9 @@ export function createVideo({ download, current }) {
     const { view, name } = current(), f = FORMATS[st.fmt] || FORMATS.vert, cm = /^(\d+)x(\d+)$/.exec(st.fmt);
     const w = cm ? +cm[1] : f.w, h = cm ? +cm[2] : f.h, T = tl();
     if (!T.shots.length) throw new Error('Нет сцен — добавьте хотя бы одну.');
-    const frames = frameCount(T, FPS);
-    const { glb, info } = await view.exportAnim({ w, h, fps: FPS, frames, stateAt: (t) => stateAt(T, t) });
-    return { glb, job: blenderJob({ w, h, fps: FPS, q: st.bq, info, name: jobName(name), preview }), frames };
+    const frames = frameCount(T, BLENDER_FPS);
+    const { glb, info } = await view.exportAnim({ w, h, fps: BLENDER_FPS, frames, stateAt: (t) => stateAt(T, t) });
+    return { glb, job: blenderJob({ w, h, fps: BLENDER_FPS, q: st.bq, info, name: jobName(name), preview }), frames };
   }
   async function goBlender(preview) {
     if (st.res?.url && st.res.blob) URL.revokeObjectURL(st.res.url);
@@ -147,7 +147,7 @@ export function createVideo({ download, current }) {
       st.running = 'blender'; st.n = preview == null ? frames : 1; draw();
       off = window.desktop.blender.onProgress((p) => {
         if (p.frame) { if (st.i === 0) st.t0 = Date.now(); st.i = p.frame; st.n = p.total; }
-        if (p.device) st.dev = p.device === 'CPU' ? 'процессор' : `видеокарта ${p.device}`;
+        if (p.device) st.dev = p.device === 'CPU' ? 'процессор' : p.device === 'EEVEE' ? 'быстрый движок EEVEE' : `видеокарта ${p.device}`;
         draw();
       });
       const r = await window.desktop.blender.render(job, { 'scene.glb': glb, 'render.py': RENDER_PY });
@@ -155,7 +155,7 @@ export function createVideo({ download, current }) {
       st.res = { file: r.file, url: r.url };
       pic.innerHTML = /\.png$/i.test(r.file) ? `<img src="${esc(r.url)}" alt="">` : `<video src="${esc(r.url)}" controls autoplay loop muted playsinline></video>`;
     } catch (e) {
-      st.err = st.stop ? 'Остановлено.' : `Не получилось: ${e.message || e}`;
+      st.err = st.stop ? 'Остановлено.' : `Не получилось: ${e.message || e}` + (st.bq === 'fast' ? ' Если Blender не смог включить EEVEE, выберите качество «Черновик — Cycles».' : '');
     } finally { off?.(); }
     st.running = false; draw();
   }

@@ -3463,4 +3463,10 @@ export const EN = {
   "Blender уже работает — дождитесь или остановите.": "Blender is already working — wait or stop it.",
   "Blender не найден.": "Blender not found.",
   "Blender завершился с ошибкой (код": "Blender stopped with an error (code",
+  "Быстро — EEVEE, минуты": "Fast — EEVEE, minutes",
+  "Черновик — Cycles": "Draft — Cycles",
+  "Хорошо — Cycles": "Good — Cycles",
+  "Отлично — Cycles, долго": "Best — Cycles, slow",
+  "быстрый движок EEVEE": "fast EEVEE engine",
+  "Если Blender не смог включить EEVEE, выберите качество «Черновик — Cycles».": "If Blender could not start EEVEE, choose the quality «Draft — Cycles».",
 };

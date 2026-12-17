@@ -14,6 +14,13 @@ test('Blender: задание и архив', () => {
   assert.deepEqual([j.w, j.h], [1082, 1920], 'чётные размеры');
   assert.equal(j.samples, BLENDER_Q.best[1]);
   assert.equal(j.preview, null);
+  assert.equal(j.engine, 'cycles');
+  assert.equal(j.draft, false);
+  const f = blenderJob({ w: 1080, h: 1920, fps: 24, q: 'fast', info: {}, name: 'x' });
+  assert.equal(f.engine, 'eevee', 'быстрое качество — движок EEVEE');
+  assert.equal(blenderJob({ w: 2, h: 2, fps: 24, q: '??', info: {}, name: 'x' }).engine, 'eevee', 'по умолчанию быстро');
+  assert.match(PY, /use_persistent_data = True/, 'сцена остаётся загруженной между кадрами');
+  assert.match(PY, /BLENDER_EEVEE_NEXT/);
   assert.equal(jobName('Шкаф 30605977', new Date(2026, 11, 17, 9, 5)), 'Шкаф_30605977_2026-12-17_09-05');
   const z = unzipSync(blenderZip(new Uint8Array([1, 2, 3]).buffer, j, { py: PY, readme: 'r' }));
   assert.deepEqual(Object.keys(z).sort(), ['README.txt', 'job.json', 'render.py', 'scene.glb']);

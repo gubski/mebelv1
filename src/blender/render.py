@@ -53,14 +53,40 @@ preview = job.get('preview')  # None = whole video, number = one test frame (0..
 
 # ---- render settings ----
 r = sc.render
-r.engine = 'CYCLES'
 r.resolution_x, r.resolution_y, r.resolution_percentage = int(job['w']), int(job['h']), 100
+# keep the loaded scene (geometry, textures, shaders) between frames: only moved objects are updated
+r.use_persistent_data = True
+draft = bool(job.get('draft'))
+samples = int(job.get('samples', 128))
+eevee = job.get('engine') == 'eevee'
+if eevee:
+    # EEVEE: the fast real-time engine (GPU); 'BLENDER_EEVEE_NEXT' in Blender 4.2-4.5
+    ids = [e.identifier for e in bpy.types.RenderSettings.bl_rna.properties['engine'].enum_items]
+    r.engine = 'BLENDER_EEVEE_NEXT' if 'BLENDER_EEVEE_NEXT' in ids else 'BLENDER_EEVEE'
+    ee = sc.eevee
+    for k, v in (('taa_render_samples', samples), ('use_raytracing', True), ('ray_tracing_method', 'SCREEN'),
+                 ('use_shadows', True), ('shadow_ray_count', 2), ('shadow_step_count', 8), ('use_fast_gi', True),
+                 # Blender before 4.2 (legacy EEVEE)
+                 ('use_gtao', True), ('use_ssr', True), ('use_soft_shadows', True), ('shadow_cube_size', '2048'),
+                 ('shadow_cascade_size', '4096')):
+        if hasattr(ee, k):
+            try:
+                setattr(ee, k, v)
+            except Exception:
+                pass
+else:
+    r.engine = 'CYCLES'
 cy = sc.cycles
-cy.samples = int(job.get('samples', 128))
+cy.samples = samples
 cy.use_adaptive_sampling = True
-cy.adaptive_threshold = 0.02
+cy.adaptive_threshold = 0.05 if draft else 0.02
 cy.use_denoising = True
-cy.max_bounces, cy.diffuse_bounces, cy.glossy_bounces, cy.transmission_bounces = 10, 4, 4, 8
+if hasattr(cy, 'denoising_use_gpu'):
+    cy.denoising_use_gpu = True  # OpenImageDenoise on the graphics card (Blender 4.1+)
+if draft:
+    cy.max_bounces, cy.diffuse_bounces, cy.glossy_bounces, cy.transmission_bounces = 6, 2, 2, 4
+else:
+    cy.max_bounces, cy.diffuse_bounces, cy.glossy_bounces, cy.transmission_bounces = 10, 4, 4, 8
 cy.caustics_reflective = cy.caustics_refractive = False
 sc.view_settings.view_transform = 'AgX'
 sc.view_settings.exposure = float(job.get('exposure', 0))
@@ -93,7 +119,7 @@ def use_gpu():
     return 'CPU'
 
 
-log('DEVICE', use_gpu() if not job.get('cpu') else 'CPU')
+log('DEVICE', 'EEVEE' if eevee else (use_gpu() if not job.get('cpu') else 'CPU'))
 
 # ---- light ----
 light = info.get('light', 'studio')
@@ -136,6 +162,9 @@ def add_light(name, kind, loc, energy, color=(1, 1, 1), size=None, aim=None):
             ld.angle = size
         else:
             ld.shadow_soft_size = size
+    for k, v in (('use_shadow_jitter', True), ('shadow_jitter_overblur', 10)):
+        if hasattr(ld, k):
+            setattr(ld, k, v)  # EEVEE: soft shadows like Cycles
     ob = bpy.data.objects.new(name, ld)
     sc.collection.objects.link(ob)
     ob.location = loc
