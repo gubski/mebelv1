@@ -2,7 +2,9 @@
 // «Построить по фото» — изделие по фото/эскизу или помещение по фото комнаты.
 // Ничего не отправляется без нажатия: окно заранее показывает, что именно уйдёт в Anthropic.
 import { aiSettings, setAiSettings, aiKey, setAiKey, clearAiKey, keySafe, maskKey, listModels, pickDefault, aiError, ask,
-  DESCRIBE_SCHEMA, DESCRIBE_SYSTEM, describeRequest, aiToModel, ROOM_SCHEMA, ROOM_SYSTEM, roomRequest, aiToRoom, imagePart } from './ai.js';
+  DESCRIBE_SCHEMA, DESCRIBE_SYSTEM, describeRequest, aiToModel, ROOM_SCHEMA, ROOM_SYSTEM, roomRequest, aiToRoom, imagePart,
+  PLAN_SCHEMA, PLAN_SYSTEM, planRequest, planRooms, planToRoom } from './ai.js';
+import { pdfPageCanvas } from './sketchui.js';
 import { ROOM_TYPES, itemName } from './room.js';
 import { PRODUCTS } from './model.js';
 import { openLegal } from './legal.js';
@@ -72,7 +74,7 @@ export function createAiSettings({ onChanged } = {}) {
 // mode 'piece' — изделие по фото или эскизу; 'room' — помещение по фото комнаты.
 export function createAiGen({ onPiece, onRoom, onSettings }) {
   let ov = null, st = null;
-  const fresh = (mode, o = {}) => ({ mode, imgs: [], W: o.W || '', H: o.H || '', D: o.D || '', type: o.type || '', comment: '', busy: false, err: '', res: null });
+  const fresh = (mode, o = {}) => ({ mode, imgs: [], W: o.W || '', H: o.H || '', D: o.D || '', type: o.type || '', want: '', comment: '', busy: false, err: '', res: null });
 
   async function addImage(src, name) {
     if (st.imgs.length >= MAXIMG) { st.err = `Не больше ${MAXIMG} картинок.`; return; }
@@ -80,18 +82,40 @@ export function createAiGen({ onPiece, onRoom, onSettings }) {
     catch { st.err = `«${name || 'картинка'}» не открылась. Подойдут JPG, PNG или WebP.`; }
   }
   async function addFiles(files) {
-    for (const f of files) { if (/^image\//.test(f.type) || /\.(jpe?g|png|webp|gif|bmp)$/i.test(f.name)) await addImage(f, f.name); else st.err = `«${f.name}»: нужна картинка (JPG, PNG, WebP). PDF откройте в окне «Из эскиза» и нажмите там «Через ИИ».`; }
+    for (const f of files) {
+      if (st.mode === 'plan' && (f.type === 'application/pdf' || /\.pdf$/i.test(f.name))) {
+        try { const { canvas, pages } = await pdfPageCanvas(f, 1); await addImage(canvas, f.name); if (pages > 1) st.err = `В PDF ${pages} стр. — взята первая. Если план на другой странице, сделайте её снимок экрана.`; }
+        catch { st.err = `«${f.name}» не открылся.`; }
+        continue;
+      }
+      if (/^image\//.test(f.type) || /\.(jpe?g|png|webp|gif|bmp)$/i.test(f.name)) await addImage(f, f.name); else st.err = `«${f.name}»: нужна картинка (JPG, PNG, WebP). PDF откройте в окне «Из эскиза» и нажмите там «Через ИИ».`; }
     draw();
   }
-  const reqText = () => (st.mode === 'room' ? roomRequest({ W: +st.W || 0, D: +st.D || 0, H: +st.H || 0, type: st.type, comment: st.comment.trim() })
+  const reqText = () => (st.mode === 'plan' ? planRequest({ want: st.want.trim(), H: +st.H || 0, comment: st.comment.trim() }) : st.mode === 'room' ? roomRequest({ W: +st.W || 0, D: +st.D || 0, H: +st.H || 0, type: st.type, comment: st.comment.trim() })
     : describeRequest({ W: +st.W || 0, H: +st.H || 0, D: +st.D || 0, comment: st.comment.trim() }));
 
   function bodyHtml() {
     const s = aiSettings(), room = st.mode === 'room';
     if (!s.on || !s.model) {
-      return `<p>ИИ-помощник выключен. Он необязательный: строит ${room ? 'помещение по фото комнаты' : 'изделие по фото или эскизу'} через Claude (Anthropic) по вашему собственному ключу.</p>
+      return `<p>ИИ-помощник выключен. Он необязательный: строит ${st.mode === 'plan' ? 'помещение по плану квартиры' : room ? 'помещение по фото комнаты' : 'изделие по фото или эскизу'} через Claude (Anthropic) по вашему собственному ключу.</p>
         <p class="fl-dim">Без него можно: ${room ? 'выбрать вид помещения и расставить модули из каталога' : 'открыть «Из эскиза» (распознаёт чертёж без интернета) или выбрать изделие из каталога'}.</p>
         <div class="ai-acts"><button class="pri" data-ag="settings">Настроить ИИ-помощника</button><button data-ag="close">Закрыть</button></div>`;
+    }
+    if (st.res?.rooms) {
+      const r = st.res;
+      if (!r.rooms.length) return `<p class="fl-err">На картинке не нашлось помещений с размерами.</p>${r.seen ? `<p><b>Что увидел ИИ:</b> ${esc(r.seen)}</p>` : ''}${r.notes ? `<p class="fl-dim">${esc(r.notes)}</p>` : ''}
+        <div class="ai-acts"><button class="pri" data-ag="again">Попробовать ещё раз</button><button data-ag="close">Закрыть</button></div>`;
+      const OPN = { window: 'окно', door: 'дверь', arch: 'проём' };
+      return `<div class="ai-res">${r.seen ? `<p><b>Что увидел ИИ:</b> ${esc(r.seen)}</p>` : ''}
+        <p>Какое помещение построить?</p>
+        <div class="ai-rooms">${r.rooms.map((x, i) => {
+          const ops = Object.entries((x.openings || []).reduce((a, o) => ((a[o.kind] = (a[o.kind] || 0) + 1), a), {})).map(([k, n]) => `${OPN[k] || k}${n > 1 ? ' × ' + n : ''}`).join(', ');
+          return `<label class="ai-room${i === r.pick ? ' on' : ''}"><input type="radio" name="agroom" data-ag-pick="${i}" ${i === r.pick ? 'checked' : ''}>
+            <span><b>${esc(x.name)}</b> · ${esc(ROOM_TYPES[x.roomType]?.name || '')} · ${x.W} × ${x.D} мм${ops ? ` · ${ops}` : ''}${x.shape === 'other' ? ' · <i>не прямоугольное — взят описывающий прямоугольник</i>' : ''}
+            ${x.note ? `<br><small class="fl-dim">${esc(x.note)}</small>` : ''}</span></label>`; }).join('')}</div>
+        ${r.notes ? `<p class="fl-dim"><b>Что не удалось прочитать:</b> ${esc(r.notes)}</p>` : ''}
+        <p class="fl-dim">Размеры прочитаны с плана ИИ — перед заказом проверьте их замером на месте. Потолок: ${+st.H || 'обычный для этого вида помещения'}${+st.H ? ' мм' : ''}.${r.usage ? ` Израсходовано: ${r.usage.input_tokens + (r.usage.output_tokens || 0)} токенов (${esc(r.model)}).` : ''}</p>
+        <div class="ai-acts"><button class="pri" data-ag="open">Открыть помещение</button><button data-ag="again">Попробовать ещё раз</button><button data-ag="close">Закрыть</button></div></div>`;
     }
     if (st.res) {
       const r = st.res, note = r.note || {};
@@ -102,20 +126,23 @@ export function createAiGen({ onPiece, onRoom, onSettings }) {
         <p class="fl-dim">Модель собрана по правилам программы. Проверьте размеры и устройство перед производством.${r.usage ? ` Израсходовано: ${r.usage.input_tokens + (r.usage.output_tokens || 0)} токенов (${esc(r.model)}).` : ''}</p>
         <div class="ai-acts"><button class="pri" data-ag="open">Открыть ${room ? 'помещение' : 'изделие'}</button><button data-ag="again">Попробовать ещё раз</button><button data-ag="close">Закрыть</button></div></div>`;
     }
-    const dims = room
+    const plan = st.mode === 'plan';
+    const dims = plan
+      ? `<label class="ai-want">Какое помещение нужно<input data-ag-f="want" value="${esc(st.want)}" placeholder="например: кухня"></label><label>Потолок<input type="number" data-ag-f="H" value="${esc(st.H)}" placeholder="мм"></label>`
+      : room
       ? `<label>Вид<select data-ag-f="type"><option value="">определит ИИ</option>${Object.entries(ROOM_TYPES).map(([k, t]) => `<option value="${k}" ${k === st.type ? 'selected' : ''}>${esc(t.name)}</option>`).join('')}</select></label>
          <label>Ширина<input type="number" data-ag-f="W" value="${esc(st.W)}" placeholder="мм"></label><label>Глубина<input type="number" data-ag-f="D" value="${esc(st.D)}" placeholder="мм"></label><label>Потолок<input type="number" data-ag-f="H" value="${esc(st.H)}" placeholder="мм"></label>`
       : `<label>Ширина<input type="number" data-ag-f="W" value="${esc(st.W)}" placeholder="мм"></label><label>Высота<input type="number" data-ag-f="H" value="${esc(st.H)}" placeholder="мм"></label><label>Глубина<input type="number" data-ag-f="D" value="${esc(st.D)}" placeholder="мм"></label>`;
     const bytes = st.imgs.reduce((a, x) => a + x.bytes, 0);
     return `<div class="ai-drop" data-ag="pick" tabindex="0">${st.imgs.length ? st.imgs.map((x, i) => `<span class="ai-im"><img src="${x.url}" alt=""><button class="x" data-ag="rm" data-i="${i}" aria-label="Убрать">×</button></span>`).join('') : ''}
-        <span class="ai-dhint">${st.imgs.length ? (st.imgs.length < MAXIMG ? '+ ещё фото' : '') : (room ? 'Перетащите сюда фото комнаты (1–3 ракурса) или нажмите, чтобы выбрать' : 'Перетащите сюда фото мебели или эскиз (можно 2–3 ракурса) или нажмите, чтобы выбрать')}</span></div>
-      <input type="file" accept="image/*" multiple hidden data-ag-file>
-      <p class="fl-dim">Известные размеры (необязательно — иначе ИИ оценит сам):</p>
+        <span class="ai-dhint">${st.imgs.length ? (st.imgs.length < MAXIMG ? '+ ещё фото' : '') : (plan ? 'Перетащите сюда план квартиры: картинку, скан или PDF (можно снимок экрана с сайта застройщика), или нажмите, чтобы выбрать' : room ? 'Перетащите сюда фото комнаты (1–3 ракурса) или нажмите, чтобы выбрать' : 'Перетащите сюда фото мебели или эскиз (можно 2–3 ракурса) или нажмите, чтобы выбрать')}</span></div>
+      <input type="file" accept="${plan ? 'image/*,application/pdf,.pdf' : 'image/*'}" multiple hidden data-ag-file>
+      <p class="fl-dim">${plan ? 'Необязательно: какое помещение строить и высота потолка (на плане её обычно нет).' : 'Известные размеры (необязательно — иначе ИИ оценит сам):'}</p>
       <div class="dims ai-dims">${dims}</div>
-      <label class="ai-cm">Пояснение (необязательно)<textarea data-ag-f="comment" rows="2" placeholder="${room ? 'Например: угловая кухня, холодильник слева, нужен остров' : 'Например: ящики внизу, справа штанга, ДСП белое'}">${esc(st.comment)}</textarea></label>
+      <label class="ai-cm">Пояснение (необязательно)<textarea data-ag-f="comment" rows="2" placeholder="${plan ? 'Например: размеры на плане в сантиметрах' : room ? 'Например: угловая кухня, холодильник слева, нужен остров' : 'Например: ящики внизу, справа штанга, ДСП белое'}">${esc(st.comment)}</textarea></label>
       <details class="ai-send" open><summary>Что будет отправлено в Anthropic</summary><ul>
-        <li>Картинки: ${st.imgs.length ? `${st.imgs.length} шт., JPEG до 1568 точек по длинной стороне, всего ${kb(bytes)}` : 'пока нет'}. Сначала убедитесь, что на них нет людей и чужих личных данных.</li>
-        <li>Текст запроса: «<span data-ag-req>${esc(reqText())}</span>» и описание каталога программы (виды изделий и модулей).</li>
+        <li>Картинки: ${st.imgs.length ? `${st.imgs.length} шт., JPEG до 1568 точек по длинной стороне, всего ${kb(bytes)}` : 'пока нет'}. ${plan ? 'На плане не должно быть адреса и фамилий — закройте их, если есть.' : 'Сначала убедитесь, что на них нет людей и чужих личных данных.'}</li>
+        <li>Текст запроса: «<span data-ag-req>${esc(reqText())}</span>» ${plan ? 'и список видов помещений программы' : 'и описание каталога программы (виды изделий и модулей)'}.</li>
         <li>Модель: ${esc(s.model)}; ключ: ваш. Больше ничего — ни проекты, ни имя компьютера.</li></ul></details>
       ${st.err ? `<p class="fl-err">${esc(st.err)}</p>` : ''}
       <div class="ai-acts"><button class="pri" data-ag="go" ${st.imgs.length && !st.busy ? '' : 'disabled'}>${st.busy ? 'ИИ смотрит… (до минуты)' : 'Отправить и построить'}</button><button data-ag="close">Отмена</button></div>`;
@@ -123,7 +150,7 @@ export function createAiGen({ onPiece, onRoom, onSettings }) {
   function draw() {
     if (!ov) return;
     const room = st.mode === 'room';
-    ov.innerHTML = `<div class="ai-dlg" role="dialog" aria-modal="true" aria-label="ИИ-помощник"><div class="ai-top"><h2>${room ? 'Помещение по фото' : 'Изделие по фото или эскизу'} <span class="ai-tag">ИИ · онлайн</span></h2><button class="x" data-ag="close" aria-label="Закрыть">×</button></div>${bodyHtml()}</div>`;
+    ov.innerHTML = `<div class="ai-dlg" role="dialog" aria-modal="true" aria-label="ИИ-помощник"><div class="ai-top"><h2>${st.mode === 'plan' ? 'Помещение по плану квартиры' : room ? 'Помещение по фото' : 'Изделие по фото или эскизу'} <span class="ai-tag">ИИ · онлайн</span></h2><button class="x" data-ag="close" aria-label="Закрыть">×</button></div>${bodyHtml()}</div>`;
   }
   async function go() {
     const s = aiSettings(), key = await aiKey();
@@ -131,6 +158,14 @@ export function createAiGen({ onPiece, onRoom, onSettings }) {
     const caps = s.models.find((m) => m.id === s.model) || null;
     st.busy = true; st.err = ''; draw();
     try {
+      if (st.mode === 'plan') {
+        const r = await ask({ key, model: s.model, caps, system: PLAN_SYSTEM, text: reqText(), images: st.imgs.map(({ type, data }) => ({ type, data })), schema: PLAN_SCHEMA });
+        const rooms = planRooms(r.data), want = st.want.trim().toLowerCase();
+        let pick = want ? rooms.findIndex((x) => x.name.toLowerCase().includes(want) || (ROOM_TYPES[x.roomType]?.name || '').toLowerCase().includes(want)) : -1;
+        if (pick < 0) pick = Math.max(0, rooms.findIndex((x) => x.roomType === 'kitchen'));
+        st.res = { rooms, pick, seen: String(r.data?.seen || ''), notes: String(r.data?.notes || ''), usage: r.usage, model: r.model };
+        st.busy = false; draw(); return;
+      }
       const room = st.mode === 'room';
       const r = await ask({ key, model: s.model, caps, system: room ? ROOM_SYSTEM : DESCRIBE_SYSTEM, text: reqText(), images: st.imgs.map(({ type, data }) => ({ type, data })), schema: room ? ROOM_SCHEMA : DESCRIBE_SCHEMA });
       if (room) { const R = aiToRoom(r.data); st.res = { R, note: R.aiNote, usage: r.usage, model: r.model }; }
@@ -157,11 +192,15 @@ export function createAiGen({ onPiece, onRoom, onSettings }) {
       if (a === 'pick' && st.imgs.length < MAXIMG) ov.querySelector('[data-ag-file]').click();
       if (a === 'go') go();
       if (a === 'again') { st.res = null; draw(); }
-      if (a === 'open') { const r = st.res; close(); if (r.R) onRoom(r.R); else onPiece(r.m); }
+      if (a === 'open') {
+        const r = st.res;
+        if (r.rooms) { const R = planToRoom(r.rooms[r.pick], { H: +st.H || 0 }); R.aiNote.seen = r.seen; close(); onRoom(R); return; }
+        close(); if (r.R) onRoom(r.R); else onPiece(r.m);
+      }
     });
     // поля не перерисовывают окно (иначе теряется щелчок по кнопке сразу после ввода) — меняется только текст запроса
     const field = (e) => { const f = e.target.dataset.agF; if (!f) return; st[f] = e.target.value; const q = ov.querySelector('[data-ag-req]'); if (q) q.textContent = reqText(); };
-    ov.addEventListener('change', (e) => { if (e.target.dataset.agFile !== undefined) { addFiles([...e.target.files]); e.target.value = ''; } else field(e); });
+    ov.addEventListener('change', (e) => { if (e.target.dataset.agPick !== undefined) { st.res.pick = +e.target.dataset.agPick; draw(); return; } if (e.target.dataset.agFile !== undefined) { addFiles([...e.target.files]); e.target.value = ''; } else field(e); });
     ov.addEventListener('input', field);
     ov.addEventListener('dragover', (e) => { e.preventDefault(); ov.querySelector('.ai-drop')?.classList.add('over'); });
     ov.addEventListener('dragleave', () => ov.querySelector('.ai-drop')?.classList.remove('over'));

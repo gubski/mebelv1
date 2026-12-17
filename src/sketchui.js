@@ -19,6 +19,17 @@ async function loadPdfjs() {
   return pdfjs;
 }
 
+// Страница PDF → холст (для ИИ-помощника: план квартиры в PDF)
+export async function pdfPageCanvas(file, n = 1, max = MAX_SRC) {
+  const lib = await loadPdfjs();
+  const pdf = await lib.getDocument({ data: new Uint8Array(await file.arrayBuffer()), isEvalSupported: false }).promise;
+  const page = await pdf.getPage(Math.min(n, pdf.numPages));
+  const vp1 = page.getViewport({ scale: 1 }), vp = page.getViewport({ scale: max / Math.max(vp1.width, vp1.height) });
+  const c = document.createElement('canvas'); c.width = vp.width; c.height = vp.height;
+  await page.render({ canvasContext: c.getContext('2d'), viewport: vp, background: '#ffffff' }).promise;
+  return { canvas: c, pages: pdf.numPages };
+}
+
 export function createSketchUI({ current, onBuild, onAi }) {
   const root = document.createElement('div');
   root.className = 'sk';

@@ -59,6 +59,7 @@ export function createRoomUI({ host, get, commit, onEdit, onSelect, notify, onAi
   const chooserHtml = () => `<div class="rchoose"><h2>Какое помещение планируем?</h2>
     <p class="hint">Комната со стенами, окнами и дверями. Модули ставятся вдоль стен, каждый потом настраивается как обычное изделие.</p>
     <div class="rtypes">${Object.entries(ROOM_TYPES).map(([k, t]) => `<button class="card" data-rnew="${k}"><b>${esc(t.name)}</b><span>${R(t.W)} × ${R(t.D)} мм · ${Object.values(t.catalog).flat().length} видов модулей и техники</span></button>`).join('')}
+      ${onAi ? '<button class="card ai-card" data-rai="plan"><b>По плану квартиры <span class="ai-tag">ИИ</span></b><span>План от застройщика, скан или PDF → комната с размерами, окнами и дверями. Онлайн, по вашему ключу Claude.</span></button>' : ''}
       ${onAi ? '<button class="card ai-card" data-rai="1"><b>По фото комнаты <span class="ai-tag">ИИ</span></b><span>ИИ-помощник сам определит вид помещения, окна и модули. Онлайн, по вашему ключу Claude.</span></button>' : ''}</div></div>`;
 
   // ---------- План сверху ----------
@@ -290,7 +291,7 @@ export function createRoomUI({ host, get, commit, onEdit, onSelect, notify, onAi
     const t = e.target.closest('[data-rai],[data-rv],[data-rw],[data-ra],[data-rnew],[data-radd],[data-radd-k],[data-radd-a],[data-rto],[data-rsel],[data-rdec],[data-rit]');
     if (!t) return;
     const { R: RM, sel, issues } = get();
-    if (t.dataset.rai) { onAi?.(); return; }
+    if (t.dataset.rai) { onAi?.(t.dataset.rai); return; }
     if (t.dataset.rv) { st.view = t.dataset.rv; render(); return; }
     if (t.dataset.rw) { st.wall = t.dataset.rw; render(); return; }
     if (t.dataset.rnew) { commit(() => ({ replace: newRoom(t.dataset.rnew) })); return; }

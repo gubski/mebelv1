@@ -6,7 +6,7 @@ import Anthropic from '@anthropic-ai/sdk';
 import { newProduct, PRODUCTS, compartment, section } from './model.js';
 import { ROOM_TYPES, APPLIANCES, OPENINGS, newRoom, addItem, wallLen, dimsOf } from './room.js';
 import { KINDS, ROOM_REFS, rowRef } from './aiprompt.js';
-export { modelSummary, CHECK_SYSTEM, checkRequest, KINDS, DESCRIBE_SYSTEM, describeRequest, COMPARE_SYSTEM, compareRequest, ROOM_REFS, ROOM_SYSTEM, roomRequest } from './aiprompt.js';
+export { modelSummary, CHECK_SYSTEM, checkRequest, KINDS, DESCRIBE_SYSTEM, describeRequest, COMPARE_SYSTEM, compareRequest, ROOM_REFS, ROOM_SYSTEM, roomRequest, PLAN_SYSTEM, planRequest } from './aiprompt.js';
 
 const SKEY = 'mebel3d.ai', KKEY = 'mebel3d.aikey';
 const DT = () => (typeof window !== 'undefined' ? window.desktop : null);
@@ -232,6 +232,45 @@ export function aiToRoom(d) {
   R0.items.filter((it) => it.wall === 'free').forEach((it, i, a) => { const { W } = dimsOf(it); it.cx = Math.round(R0.room.W / 2 + (i - (a.length - 1) / 2) * (W + 300)); it.cz = Math.round(R0.room.D / 2); });
   R0.cur = null;
   R0.aiNote = { seen: String(d.seen || ''), notes: String(d.notes || ''), skipped };
+  return R0;
+}
+
+// ---------- 4. План квартиры → помещение ----------
+const SIDES = ['top', 'bottom', 'left', 'right'];
+export const PLAN_SCHEMA = {
+  type: 'object', additionalProperties: false, required: ['seen', 'rooms', 'notes'],
+  properties: {
+    seen: str,
+    rooms: { type: 'array', items: { type: 'object', additionalProperties: false, required: ['name', 'roomType', 'W', 'D', 'shape', 'openings', 'note'],
+      properties: { name: str, roomType: { type: 'string', enum: Object.keys(ROOM_TYPES) }, W: int, D: int, shape: { type: 'string', enum: ['rect', 'other'] }, note: str,
+        openings: { type: 'array', items: { type: 'object', additionalProperties: false, required: ['kind', 'side', 'from', 'w'],
+          properties: { kind: { type: 'string', enum: Object.keys(OPENINGS) }, side: { type: 'string', enum: SIDES }, from: int, w: int } } } } } },
+    notes: str,
+  },
+};
+// годные помещения из ответа (с разумными размерами)
+export function planRooms(d) {
+  return (d?.rooms || []).filter((r) => +r?.W >= 600 && +r?.D >= 600).slice(0, 30);
+}
+// Помещение с плана → помещение программы. Верх плана — задняя стена (b), низ — передняя (f).
+// u у стены считается от её левого края, если стоять к ней лицом: так устроены placeOf/wallSeg в room.js.
+export function planToRoom(r, { H } = {}) {
+  const type = ROOM_TYPES[r?.roomType] ? r.roomType : 'living', T = ROOM_TYPES[type];
+  const R0 = newRoom(type, { W: clamp(r.W, 1000, 15000, T.W), D: clamp(r.D, 800, 15000, T.D), H: clamp(H, 2000, 4500, T.H) });
+  R0.name = String(r.name || T.name).slice(0, 60);
+  const RW = R0.room.W, RD = R0.room.D;
+  const wallOf = { top: 'b', bottom: 'f', left: 'l', right: 'r' };
+  for (const o of (r.openings || []).slice(0, 12)) {
+    const wall = wallOf[o?.side]; if (!wall || !OPENINGS[o.kind]) continue;
+    const L = wall === 'b' || wall === 'f' ? RW : RD;
+    const w = clamp(o.w, 300, L, o.kind === 'window' ? 1200 : 800), from = clamp(o.from, 0, Math.max(0, L - w), 0);
+    // from — по плану (слева направо / сверху вниз); у f и l стена «смотрит» в обратную сторону
+    const u = wall === 'b' || wall === 'r' ? from : L - from - w;
+    const h = o.kind === 'window' ? Math.min(1400, R0.room.H - 900) : Math.min(2100, R0.room.H - 100);
+    R0.openings.push({ id: `o${R0.openings.length + 1}`, kind: o.kind, wall, u, w, y: o.kind === 'window' ? 850 : 0, h });
+  }
+  R0.cur = null;
+  R0.aiNote = { seen: '', notes: String(r.note || ''), skipped: [] };
   return R0;
 }
 

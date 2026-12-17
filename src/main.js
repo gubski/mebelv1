@@ -196,7 +196,7 @@ const roomUI = createRoomUI({
   commit: (fn) => commitRoom(fn),
   onSelect: (id) => { roomSel = id; pickModule(id); renderRoomSide(); roomUI.render(); },
   onEdit: (id) => enterModule(id),
-  onAi: () => aiGen.open('room', { type: RM?.roomType || '' }),
+  onAi: (mode) => aiGen.open(mode === 'plan' ? 'plan' : 'room', { type: RM?.roomType || '' }),
   notify: (what) => { if (what === 'panel') renderPanel(); else if (what === 'ws-room') { wsScope = 'room'; setTab('ws'); } else if (what) showNote(what); },
 });
 // Тёмная тема: класс на body, фон 3D в обоих видах, выбор запоминается.
@@ -556,6 +556,7 @@ const ST_ICON = {
   'ai-piece': '<rect x="3" y="6" width="18" height="13" rx="2"/><circle cx="12" cy="12.5" r="3.5"/><path d="M8 6l1.5-2.5h5L16 6"/>',
   free: '<rect x="3" y="13" width="8" height="8" rx="1"/><rect x="13" y="13" width="8" height="8" rx="1"/><rect x="8" y="3" width="8" height="8" rx="1"/>',
   room: '<path d="M3 21V8l9-5 9 5v13"/><path d="M3 21h18M8 21v-6h8v6"/>',
+  'ai-plan': '<path d="M3 4h18v16H3z"/><path d="M11 4v7H3M11 15v5M15 11h6M15 11v3"/>',
   'ai-room': '<rect x="3" y="6" width="18" height="13" rx="2"/><path d="M6 16l4-4 3 3 2-2 3 3"/><path d="M8 6l1.5-2.5h5L16 6"/>',
 };
 const stCard = (k, title, text, ai = false) => `<button class="card${ai ? ' ai-card' : ''}" data-st="${k}"><svg class="st-ic" viewBox="0 0 24 24" aria-hidden="true">${ST_ICON[k]}</svg><b>${esc(title)}${ai ? ' <span class="ai-tag">ИИ</span>' : ''}</b><span>${esc(text)}</span></button>`;
@@ -573,8 +574,9 @@ function openStart() {
       ${stCard('free', 'Собрать с нуля', 'Из отдельных панелей, как конструктор: для мебели, которой нет в списке.')}
     </div>
     <h2 class="st-grp">Помещение</h2>
-    <div class="cards">
+    <div class="cards three">
       ${stCard('room', 'Спланировать помещение', 'Кухня, гостиная, спальня, прихожая, детская, кабинет, гардеробная, ванная и другие: стены, окна, модули и техника.')}
+      ${stCard('ai-plan', 'По плану квартиры', 'План от застройщика, скан или PDF → комната с размерами, окнами и дверями. Онлайн, по вашему ключу Claude.', true)}
       ${stCard('ai-room', 'Помещение по фото', 'Фото кухни или комнаты → план со стенами, окнами и модулями. Онлайн, по вашему ключу Claude.', true)}
     </div>
     <div class="st-kinds" hidden>
@@ -640,7 +642,7 @@ function openStart() {
     if (a === 'free') { closeStart(); setSpace('furn', 'free'); }
     if (a === 'room-continue') { closeStart(); setSpace('room', 'room'); }
     if (a === 'room') { closeStart(); newRoomSpace(); }
-    if (a === 'ai-piece' || a === 'ai-room') { closeStart(); aiGen.open(a === 'ai-room' ? 'room' : 'piece'); }
+    if (a === 'ai-piece' || a === 'ai-room' || a === 'ai-plan') { closeStart(); aiGen.open(a.slice(3)); }
     if (a === 'example') { closeStart(); setSpace('furn', null); commit(() => { m = exampleWardrobe(); }); setTab('asm'); view.reframe(m); }
     if (a === 'open') { closeStart(); $('#file').click(); }
   };
@@ -1415,7 +1417,7 @@ $('#menu').addEventListener('click', (e) => {
   if (w === 'open') $('#file').click();
   if (w === 'sketch') { setSpace('furn'); sketch.open(); }
   if (w === 'photo') photo.open();
-  if (w === 'ai-piece' || w === 'ai-room') aiGen.open(w === 'ai-room' ? 'room' : 'piece');
+  if (w === 'ai-piece' || w === 'ai-room' || w === 'ai-plan') aiGen.open(w.slice(3));
   if (w === 'start') openStart();
   if (w === 'files') setTab('files');
   if (w === 'cut') openCutList();

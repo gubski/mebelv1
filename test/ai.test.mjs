@@ -75,3 +75,25 @@ test('замечания ИИ → пункты проверки', () => {
   const iss = remarksToIssues({ overall: '', remarks: [{ level: 'warn', text: 'Мелко', why: '', keys: [b.parts[0].key, 'nope'], fix: { field: 'D', value: 600, label: '' } }] }, m, b);
   assert.equal(iss[0].keys.length, 1); iss[0].fixes[0].apply(m); assert.equal(m.D, 600);
 });
+
+test('план квартиры → помещение: стороны плана → стены, отсчёт проёмов', async () => {
+  const { planRooms, planToRoom, PLAN_SCHEMA } = await import('../src/ai.js');
+  const { wallLen } = await import('../src/room.js');
+  assert.equal(PLAN_SCHEMA.additionalProperties, false);
+  const d = { seen: 'план', notes: '', rooms: [
+    { name: 'Кухня-гостиная', roomType: 'kitchen', W: 4200, D: 3000, shape: 'rect', note: '',
+      openings: [{ kind: 'window', side: 'top', from: 1000, w: 1500 }, { kind: 'door', side: 'bottom', from: 300, w: 800 },
+        { kind: 'door', side: 'left', from: 200, w: 900 }, { kind: 'arch', side: 'right', from: 2500, w: 1000 }] },
+    { name: 'Кладовка', roomType: 'hall', W: 400, D: 900, shape: 'rect', note: '', openings: [] }] };
+  const rooms = planRooms(d);
+  assert.equal(rooms.length, 1, 'слишком маленькое отброшено');
+  const R = planToRoom(rooms[0], { H: 2800 });
+  assert.deepEqual([R.room.W, R.room.D, R.room.H], [4200, 3000, 2800]);
+  assert.equal(R.name, 'Кухня-гостиная');
+  const o = Object.fromEntries(R.openings.map((x) => [x.wall, x]));
+  assert.equal(o.b.u, 1000); assert.equal(o.b.y, 850);
+  assert.equal(o.f.u, 4200 - 300 - 800, 'низ плана: стена f смотрит в обратную сторону');
+  assert.equal(o.l.u, 3000 - 200 - 900, 'левая: отсчёт снизу');
+  assert.equal(o.r.u, 2000, 'правая: проём не вылезает за стену (2500+1000 > 3000)');
+  for (const x of R.openings) assert.ok(x.u >= 0 && x.u + x.w <= wallLen(R, x.wall));
+});
