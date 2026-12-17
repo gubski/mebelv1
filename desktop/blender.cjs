@@ -8,8 +8,8 @@ const path = require('path'), fs = require('fs'), os = require('os'), cp = requi
 function candidates(platform, env = {}, list = (d) => { try { return fs.readdirSync(d); } catch { return []; } }) {
   const out = [];
   if (platform === 'darwin') {
-    for (const base of ['/Applications', path.join(env.HOME || '', 'Applications')]) {
-      for (const n of list(base).filter((x) => /^Blender.*\.app$/i.test(x)).sort().reverse()) out.push(path.join(base, n, 'Contents/MacOS/Blender'));
+    for (const base of ['/Applications', path.posix.join(env.HOME || '', 'Applications')]) {
+      for (const n of list(base).filter((x) => /^Blender.*\.app$/i.test(x)).sort().reverse()) out.push(path.posix.join(base, n, 'Contents/MacOS/Blender'));
     }
   } else if (platform === 'win32') {
     const pf = [env.ProgramFiles || 'C:\\Program Files', env['ProgramFiles(x86)'], env.LOCALAPPDATA && path.win32.join(env.LOCALAPPDATA, 'Programs')].filter(Boolean);
@@ -29,7 +29,7 @@ const verNum = (s) => { const m = /(\d+)\.(\d+)/.exec(s || ''); return m ? +m[1]
 // «Blender 4.2.1 LTS» → '4.2.1'
 const parseVersion = (text) => (/Blender\s+(\d+\.\d+(?:\.\d+)?)/.exec(text || '') || [])[1] || null;
 // выбрали Blender.app на Mac — исполняемый файл внутри
-const exeOf = (p, platform) => (platform === 'darwin' && /\.app\/?$/i.test(p) ? path.join(p, 'Contents/MacOS/Blender') : p);
+const exeOf = (p, platform) => (platform === 'darwin' && /\.app\/?$/i.test(p) ? path.posix.join(p, 'Contents/MacOS/Blender') : p);
 // строки сценария render.py: «MEBEL FRAME 3 120», «MEBEL DONE /путь», «MEBEL ERR …», «MEBEL DEVICE OPTIX …»
 function parseLine(line) {
   const m = /^MEBEL (\w+)\s*(.*)$/.exec(String(line).trim());
