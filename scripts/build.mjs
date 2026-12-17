@@ -51,7 +51,7 @@ const licenses = {
 
 const res = await build({
   entryPoints: ['src/main.js'], bundle: true, minify: true, format: 'iife',
-  write: false, outdir: 'dist', loader: { '.css': 'css', '.md': 'text' }, legalComments: 'none', plugins: [workerAsText, workerBundle, licenses],
+  write: false, outdir: 'dist', loader: { '.css': 'css', '.md': 'text', '.py': 'text' }, legalComments: 'none', plugins: [workerAsText, workerBundle, licenses],
 });
 const js = res.outputFiles.find((f) => f.path.endsWith('.js')).text;
 const css = res.outputFiles.find((f) => f.path.endsWith('.css')).text;

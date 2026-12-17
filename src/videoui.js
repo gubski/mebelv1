@@ -3,6 +3,9 @@
 // встроенным кодировщиком браузера (WebCodecs) и упаковываются mp4-muxer.
 import { Muxer, ArrayBufferTarget } from 'mp4-muxer';
 import { SHOTS, RECIPES, FORMATS, timeline, stateAt, frameCount } from './anim.js';
+import { BLENDER_Q, blenderJob, blenderZip, jobName } from './blenderjob.js';
+import RENDER_PY from './blender/render.py';
+import README from './blender/readme.md';
 
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const FPS = 30;
@@ -21,9 +24,9 @@ export async function pickCodec(w, h, fps = FPS) {
 
 // download(name, blob), current() → { view, name, room }
 export function createVideo({ download, current }) {
-  const st = { fmt: 'vert', recipe: 'reel', shots: null, running: false, stop: false, res: null, i: 0, n: 0, t0: 0, err: '' };
+  const st = { fmt: 'vert', recipe: 'reel', shots: null, engine: 'app', bq: 'good', bl: undefined, running: false, stop: false, res: null, i: 0, n: 0, t0: 0, err: '' };
   try { Object.assign(st, JSON.parse(localStorage.getItem('mebel3d.video') || '{}'), { running: false, res: null }); } catch { /* нет хранилища */ }
-  const save = () => { try { localStorage.setItem('mebel3d.video', JSON.stringify({ fmt: st.fmt, recipe: st.recipe, shots: st.shots })); } catch { /* нет хранилища */ } };
+  const save = () => { try { localStorage.setItem('mebel3d.video', JSON.stringify({ fmt: st.fmt, recipe: st.recipe, shots: st.shots, engine: st.engine, bq: st.bq })); } catch { /* нет хранилища */ } };
   let ov = null;
   const shots = () => st.shots || RECIPES[st.recipe]?.shots.map((k) => ({ k, dur: SHOTS[k].dur })) || [];
   const tl = () => { const { view, room } = current(); return timeline(shots(), view.animKeys(), { room }); };
@@ -44,20 +47,28 @@ export function createVideo({ download, current }) {
     if (!ov) return;
     const el = (s) => ov.querySelector(s);
     el('.vd-opts').hidden = st.running;
-    el('[data-vd="go"]').hidden = st.running;
+    const bl = st.engine === 'blender', desk = !!window.desktop?.blender;
+    el('[data-vd="go"]').hidden = st.running || bl;
+    el('[data-vd="bgo"]').hidden = st.running || !bl || !desk || !st.bl?.ok;
+    el('[data-vd="bkadr"]').hidden = st.running || !bl || !desk || !st.bl?.ok;
+    el('[data-vd="bzip"]').hidden = st.running || !bl || (desk && st.bl?.ok);
+    el('.vd-bl').hidden = !bl;
+    el('.vd-bst').innerHTML = blStatus();
+    el('[data-vd="show"]').hidden = !st.res?.file;
     el('[data-vd="stop"]').hidden = !st.running;
-    el('[data-vd="save"]').hidden = !st.res;
+    el('[data-vd="save"]').hidden = !st.res?.blob;
     el('.ph-bar').hidden = !st.running && !st.res;
     const pc = st.n ? Math.round((st.i / st.n) * 100) : 0;
     el('.ph-bar i').style.width = `${st.res ? 100 : pc}%`;
     const left = st.i > 3 ? ((Date.now() - st.t0) / st.i) * (st.n - st.i) / 1000 : 0;
     const T = tl();
     el('.vd-len').textContent = `Длина ролика: ${mmss(T.total)}`;
-    el('.ph-st').textContent = st.err || (st.res ? `Готово: ${st.res.w} × ${st.res.h}, ${mmss(st.res.sec)}, ${(st.res.blob.size / 1048576).toFixed(1)} МБ.`
+    el('.ph-st').textContent = st.err || (st.res?.file ? `Готово: ${st.res.file}` : st.res ? `Готово: ${st.res.w} × ${st.res.h}, ${mmss(st.res.sec)}, ${(st.res.blob.size / 1048576).toFixed(1)} МБ.`
+      : st.running === 'export' ? 'Готовлю сцену для Blender…' : st.running === 'blender' ? (st.i ? `Blender: кадр ${st.i} из ${st.n}${left ? ` · осталось ≈ ${mmss(left)}` : ''}${st.dev ? ` · ${st.dev}` : ''}` : `Blender запускается и загружает сцену…${st.dev ? ` (${st.dev})` : ''}`)
       : st.running ? `Кадр ${st.i} из ${st.n}${left ? ` · осталось ≈ ${mmss(left)}` : ''}` : '');
   }
   function redrawList() { if (!ov) return; ov.querySelector('.vd-shots').innerHTML = listHtml(); draw(); }
-  function close() { if (st.running) { st.stop = true; return; } if (st.res?.url) URL.revokeObjectURL(st.res.url); ov?.remove(); ov = null; document.removeEventListener('keydown', onKey); }
+  function close() { if (st.running) { st.stop = true; if (st.running === 'blender') window.desktop?.blender?.cancel(); return; } if (st.res?.blob) URL.revokeObjectURL(st.res.url); ov?.remove(); ov = null; document.removeEventListener('keydown', onKey); }
   const onKey = (e) => { if (e.key === 'Escape') close(); };
 
   async function go() {
@@ -68,7 +79,7 @@ export function createVideo({ download, current }) {
     if (!T.shots.length) { st.err = 'Нет сцен — добавьте хотя бы одну.'; draw(); return; }
     const codec = await pickCodec(w, h);
     if (!codec) { st.err = 'Эта программа не умеет записывать видео (нет WebCodecs). Откройте в настольном приложении или в Chrome.'; draw(); return; }
-    if (st.res?.url) URL.revokeObjectURL(st.res.url);
+    if (st.res?.blob) URL.revokeObjectURL(st.res.url);
     Object.assign(st, { running: true, stop: false, res: null, i: 0, n: frameCount(T, FPS), t0: Date.now(), err: '' });
     draw();
     const pic = ov.querySelector('.ph-pic'), prev = document.createElement('canvas');
@@ -102,6 +113,57 @@ export function createVideo({ download, current }) {
     st.running = false; draw();
   }
 
+  // ---------- Blender: кино-качество (Cycles) ----------
+  function blStatus() {
+    const desk = !!window.desktop?.blender;
+    if (!desk) return 'В браузере Blender не запустить: скачайте архив и запустите его в Blender (инструкция внутри). В настольной программе всё делается одной кнопкой.';
+    if (st.bl === undefined) return 'Ищу Blender на компьютере…';
+    if (!st.bl) return 'Blender не найден. Он бесплатный: <a href="https://www.blender.org/download/" target="_blank" rel="noopener">скачать с blender.org</a> (версия 4.2 или новее), установить и <button class="lnk" data-vd="brefind">проверить снова</button>. Или <button class="lnk" data-vd="bchoose">указать, где он стоит</button>.';
+    if (!st.bl.ok) return `Найден Blender ${esc(st.bl.version)} — слишком старый, нужен 3.6 или новее. <button class="lnk" data-vd="bchoose">Указать другой</button>`;
+    return `Blender ${esc(st.bl.version)}: найден. Видео сохранится в папку <b>Мебель 3D/Видео</b>. <button class="lnk" data-vd="bchoose">Другой Blender…</button>`;
+  }
+  async function findBlender(force) {
+    if (!window.desktop?.blender || (st.bl !== undefined && !force)) return;
+    st.bl = undefined; draw();
+    try { st.bl = await window.desktop.blender.find(); } catch { st.bl = null; }
+    draw();
+  }
+  async function exportScene(preview) {
+    const { view, name } = current(), f = FORMATS[st.fmt] || FORMATS.vert, cm = /^(\d+)x(\d+)$/.exec(st.fmt);
+    const w = cm ? +cm[1] : f.w, h = cm ? +cm[2] : f.h, T = tl();
+    if (!T.shots.length) throw new Error('Нет сцен — добавьте хотя бы одну.');
+    const frames = frameCount(T, FPS);
+    const { glb, info } = await view.exportAnim({ w, h, fps: FPS, frames, stateAt: (t) => stateAt(T, t) });
+    return { glb, job: blenderJob({ w, h, fps: FPS, q: st.bq, info, name: jobName(name), preview }), frames };
+  }
+  async function goBlender(preview) {
+    if (st.res?.url && st.res.blob) URL.revokeObjectURL(st.res.url);
+    Object.assign(st, { running: 'export', stop: false, res: null, i: 0, n: 0, t0: Date.now(), err: '', dev: '' });
+    draw();
+    const pic = ov.querySelector('.ph-pic');
+    let off = null;
+    try {
+      const { glb, job, frames } = await exportScene(preview);
+      st.running = 'blender'; st.n = preview == null ? frames : 1; draw();
+      off = window.desktop.blender.onProgress((p) => {
+        if (p.frame) { if (st.i === 0) st.t0 = Date.now(); st.i = p.frame; st.n = p.total; }
+        if (p.device) st.dev = p.device === 'CPU' ? 'процессор' : `видеокарта ${p.device}`;
+        draw();
+      });
+      const r = await window.desktop.blender.render(job, { 'scene.glb': glb, 'render.py': RENDER_PY });
+      if (r.error) throw new Error(r.error + (r.log ? `\n${r.log.split('\n').slice(-3).join(' ')}` : ''));
+      st.res = { file: r.file, url: r.url };
+      pic.innerHTML = /\.png$/i.test(r.file) ? `<img src="${esc(r.url)}" alt="">` : `<video src="${esc(r.url)}" controls autoplay loop muted playsinline></video>`;
+    } catch (e) {
+      st.err = st.stop ? 'Остановлено.' : `Не получилось: ${e.message || e}`;
+    } finally { off?.(); }
+    st.running = false; draw();
+  }
+  async function zipBlender() {
+    const { glb, job } = await exportScene(null);
+    download(`${job.name}_blender.zip`, new Blob([blenderZip(glb, job, { py: RENDER_PY, readme: README })], { type: 'application/zip' }));
+  }
+
   function open() {
     if (ov) return;
     const { room } = current();
@@ -111,6 +173,14 @@ export function createVideo({ download, current }) {
       <div class="vd-body">
         <div class="ph-pic"><p class="ph-hint">Камера начнёт с того ракурса, что сейчас в 3D, и будет вращаться вокруг той же точки. Цвета, свет («Вид → Свет») и «Реалистично» — как на экране.</p></div>
         <div class="vd-opts">
+          <div class="vd-eng" role="radiogroup" aria-label="Как снимать">
+            <label class="${st.engine === 'app' ? 'on' : ''}"><input type="radio" name="vd-eng" value="app" data-vd-k="engine" ${st.engine === 'app' ? 'checked' : ''}><b>Быстро — в программе</b><span>минута-две, как в 3D на экране</span></label>
+            <label class="${st.engine === 'blender' ? 'on' : ''}"><input type="radio" name="vd-eng" value="blender" data-vd-k="engine" ${st.engine === 'blender' ? 'checked' : ''}><b>Кино — Blender</b><span>честный свет и тени, дольше</span></label>
+          </div>
+          <div class="vd-bl" hidden>
+            <label>Качество Blender<select data-vd-k="bq">${Object.entries(BLENDER_Q).map(([k, [v]]) => `<option value="${k}" ${k === st.bq ? 'selected' : ''}>${esc(v)}</option>`).join('')}</select></label>
+            <p class="vd-bst hint"></p>
+          </div>
           <label>Готовый набор<select data-vd-k="recipe">${Object.entries(RECIPES).map(([k, v]) => `<option value="${k}" ${k === st.recipe && !st.shots ? 'selected' : ''}>${esc(v.name)}</option>`).join('')}${st.shots ? '<option value="" selected>Свой порядок</option>' : ''}</select></label>
           <div class="vd-shots">${listHtml()}</div>
           <label>Формат<select data-vd-k="fmt">${Object.entries(FORMATS).map(([k, v]) => `<option value="${k}" ${k === st.fmt ? 'selected' : ''}>${esc(v.name)}</option>`).join('')}</select></label>
@@ -118,15 +188,23 @@ export function createVideo({ download, current }) {
         </div>
       </div>
       <div class="ph-bar" hidden><i></i></div><p class="ph-st" role="status"></p>
-      <div class="ph-acts"><button class="pri" data-vd="go">Снять видео</button><button data-vd="stop" hidden>Остановить</button>
-        <button class="pri" data-vd="save" hidden>Сохранить MP4</button><button data-vd="close">Закрыть</button></div></div>`;
+      <div class="ph-acts"><button class="pri" data-vd="go">Снять видео</button><button class="pri" data-vd="bgo" hidden>Снять в Blender</button>
+        <button data-vd="bkadr" hidden title="Один кадр из середины ролика — проверить свет и цвета, прежде чем считать всё видео">Пробный кадр</button>
+        <button class="pri" data-vd="bzip" hidden>Скачать для Blender (ZIP)</button><button data-vd="stop" hidden>Остановить</button>
+        <button class="pri" data-vd="save" hidden>Сохранить MP4</button><button data-vd="show" hidden>Показать в папке</button><button data-vd="close">Закрыть</button></div></div>`;
     document.body.appendChild(ov);
     document.addEventListener('keydown', onKey);
     ov.addEventListener('click', (e) => {
       const b = e.target.closest('[data-vd]'), a = b?.dataset.vd, i = +b?.dataset.i;
       if (a === 'close') close();
       if (a === 'go') go();
-      if (a === 'stop') st.stop = true;
+      if (a === 'stop') { st.stop = true; if (st.running === 'blender') window.desktop?.blender?.cancel(); }
+      if (a === 'bgo') goBlender(null);
+      if (a === 'bkadr') goBlender(0.5);
+      if (a === 'bzip') zipBlender().catch((x) => { st.err = `Не получилось: ${x.message || x}`; draw(); });
+      if (a === 'bchoose') window.desktop.blender.choose().then((r) => { if (r?.error) st.err = r.error; else if (r) { st.bl = r; st.err = ''; } draw(); });
+      if (a === 'brefind') findBlender(true);
+      if (a === 'show' && st.res?.file) window.desktop.blender.show(st.res.file);
       if (a === 'save' && st.res) download(`${st.res.name}_видео_${st.res.w}x${st.res.h}.mp4`, st.res.blob);
       if (a === 'up' || a === 'del') {
         const l = shots().map((s) => ({ ...s }));
@@ -139,9 +217,12 @@ export function createVideo({ download, current }) {
       const t = e.target;
       if (t.dataset.vdK === 'recipe' && t.value) { st.recipe = t.value; st.shots = null; save(); redrawList(); }
       if (t.dataset.vdK === 'fmt') { st.fmt = t.value; save(); draw(); }
+      if (t.dataset.vdK === 'bq') { st.bq = t.value; save(); }
+      if (t.dataset.vdK === 'engine') { st.engine = t.value; save(); ov.querySelectorAll('.vd-eng label').forEach((l) => l.classList.toggle('on', l.querySelector('input').checked)); if (st.engine === 'blender') findBlender(); draw(); }
       if (t.dataset.vdK === 'add' && t.value) { st.shots = [...shots().map((s) => ({ ...s })), { k: t.value, dur: SHOTS[t.value].dur }]; save(); markCustom(); redrawList(); }
       if (t.dataset.vdDur !== undefined) { const l = shots().map((s) => ({ ...s })); l[+t.dataset.vdDur].dur = Math.max(1, Math.min(30, +t.value || 1)); st.shots = l; save(); markCustom(); draw(); }
     });
+    if (st.engine === 'blender') findBlender();
     draw();
   }
   // свой порядок: в списке наборов появляется «Свой порядок»

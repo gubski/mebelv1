@@ -31,6 +31,7 @@
       "syncfs.cjs",
       "syncipc.cjs",
       "aikey.cjs",
+      "blender.cjs",
       "app/**"
     ],
     "win": {

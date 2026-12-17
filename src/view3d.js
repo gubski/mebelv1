@@ -11,6 +11,7 @@ import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
 import { FullScreenQuad } from 'three/examples/jsm/postprocessing/Pass.js';
 import { WebGLPathTracer, DenoiseMaterial } from 'three-gpu-pathtracer';
+import { GLTFExporter } from 'three/examples/jsm/exporters/GLTFExporter.js';
 import { texSet, boxUV, SURFACE } from './textures.js';
 import { handlePlace } from './drill.js';
 import { roomProps } from './props.js';
@@ -1230,6 +1231,71 @@ export function createView(host, { onPick, onHolo = () => {}, onMove = () => {},
     };
     return { doors: pick((u) => u.kind === 'door' && !(u.rot === 'slide' && u.track === 0)), drawers: pick((u) => u.kind === 'drawer') };
   }
+  // один кадр расписания: камера cam вокруг точки tgt, двери/ящики, разлёт
+  function poseAt(st, sph0, tgt, cam) {
+    const sp = sph0.clone();
+    sp.theta += st.az; sp.radius *= st.dist;
+    cam.position.copy(tgt).add(new THREE.Vector3().setFromSpherical(sp)); cam.lookAt(tgt);
+    openState.clear();
+    for (const [k, v] of Object.entries(st.open)) openState.set(k, v);
+    for (const u of units) if (u.kind === 'door' || u.kind === 'drawer') u.t = targetOf(u);
+    applyMotion(true);
+    look.explode = roomMode ? 0 : st.explode; applyLook();
+  }
+  // Для Blender: вся сцена + анимация (камера, двери, ящики, разлёт) одним файлом GLB и описание света.
+  // Анимация записывается по кадрам (каждый кадр — ключ), поэтому в Blender движение точно такое же, как в программе.
+  async function exportAnim(o) {
+    if (holo.on) throw new Error('выйдите из голограммы');
+    const n = o.frames, fps = o.fps || 30, tgt = controls.target.clone();
+    const cam0 = camera.position.clone(), open0 = new Map(openState), look0 = { ...look };
+    const sph0 = new THREE.Spherical().setFromVector3(cam0.clone().sub(tgt));
+    const cam = new THREE.PerspectiveCamera(camera.fov, o.w / o.h, 0.05, 200); cam.name = 'Camera';
+    const objs = [...new Set([...units.flatMap((u) => [u.kind === 'door' || u.kind === 'drawer' ? u.mover : null, u.joint, roomMode ? null : u.outer]).filter(Boolean), cam])];
+    const P = objs.map(() => []), Q = objs.map(() => []), times = [];
+    try {
+      for (let i = 0; i < n; i++) {
+        poseAt(o.stateAt(i / fps), sph0, tgt, cam);
+        times.push(i / fps);
+        objs.forEach((ob, j) => { P[j].push(ob.position.x, ob.position.y, ob.position.z); Q[j].push(ob.quaternion.x, ob.quaternion.y, ob.quaternion.z, ob.quaternion.w); });
+      }
+    } finally {
+      openState.clear(); for (const [k, v] of open0) openState.set(k, v);
+      for (const u of units) if (u.kind === 'door' || u.kind === 'drawer') u.t = targetOf(u);
+      applyMotion(true); Object.assign(look, look0); applyLook();
+      camera.position.copy(cam0); controls.update();
+    }
+    // только то, что движется (камера — всегда)
+    const moves = (a, k) => a.some((v, i) => Math.abs(v - a[i % k]) > 1e-6);
+    const tracks = [];
+    objs.forEach((ob, j) => {
+      if (ob === cam || moves(P[j], 3)) tracks.push(new THREE.VectorKeyframeTrack(`${ob.uuid}.position`, times, P[j]));
+      if (ob === cam || moves(Q[j], 4)) tracks.push(new THREE.QuaternionKeyframeTrack(`${ob.uuid}.quaternion`, times, Q[j]));
+    });
+    const clip = new THREE.AnimationClip('Mebel', -1, tracks);
+    // свет для Blender: направление солнца, лампы «Вечера», цвета фона и пола
+    const lamps = [];
+    rig.traverse((c) => { if (c.isPointLight) { const v = c.getWorldPosition(new THREE.Vector3()); lamps.push({ p: [v.x, v.y, v.z], c: `#${c.color.getHexString()}` }); } });
+    const info = { light, room: roomMode, real, sun: sun.visible ? sun.position.toArray() : null, lamps,
+      bg: `#${scene.background.getHexString()}`, floor: `#${studioFloor.color.getHexString()}`, size: curM ? [curM.W * S, curM.H * S, curM.D * S] : null };
+    // экспорт: изделие/помещение + камера; служебное (рёбра, размеры, выделение, точечные лампы) прячем
+    const undo = [];
+    const swap = (obj, k, v) => { undo.push([obj, k, obj[k]]); obj[k] = v; };
+    const ex = new THREE.Group(), parts = [group, ...(shell.visible ? [shell] : []), rig];
+    for (const g of parts) g.traverse((c) => {
+      if (!c.visible) return;
+      if (c.isLine || c.isLineSegments || c.isSprite || c.isPoints || c.isLight) swap(c, 'visible', false);
+      else if (c.isMesh && c.material === selMat && c.userData.base) swap(c, 'material', c.userData.base);
+    });
+    try {
+      for (const g of parts) ex.add(g);
+      ex.add(cam);
+      const glb = await new GLTFExporter().parseAsync(ex, { binary: true, animations: [clip], maxTextureSize: 2048, onlyVisible: true });
+      return { glb, info };
+    } finally {
+      for (const g of parts) scene.add(g);
+      for (let i = undo.length - 1; i >= 0; i--) { const [obj, k, v] = undo[i]; obj[k] = v; }
+    }
+  }
   // o: { w, h, fps, frames, stateAt(t) → {az, dist, open, explode}, onFrame(canvas, i, n) (может ждать), stop() }
   // Камера — от текущего ракурса: поворот вокруг точки, на которую смотрим. Экран после записи — как был.
   async function record(o) {
@@ -1248,14 +1314,7 @@ export function createView(host, { onPick, onHolo = () => {}, onMove = () => {},
       composer.setPixelRatio(1); composer.setSize(w, h);
       look.dims = false;
       for (let i = 0; i < n && !o.stop?.(); i++) {
-        const st = o.stateAt(i / fps), sp = sph0.clone();
-        sp.theta += st.az; sp.radius *= st.dist;
-        camera.position.copy(tgt).add(new THREE.Vector3().setFromSpherical(sp)); camera.lookAt(tgt);
-        openState.clear();
-        for (const [k, v] of Object.entries(st.open)) openState.set(k, v);
-        for (const u of units) if (u.kind === 'door' || u.kind === 'drawer') u.t = targetOf(u);
-        applyMotion(true);
-        look.explode = roomMode ? 0 : st.explode; applyLook();
+        poseAt(o.stateAt(i / fps), sph0, tgt, camera);
         if (real && !holo.on) composer.render(); else renderer.render(scene, camera);
         await o.onFrame(renderer.domElement, i, n);
         done = i + 1;
@@ -1367,7 +1426,7 @@ export function createView(host, { onPick, onHolo = () => {}, onMove = () => {},
       }
     },
     photo,
-    animKeys, record,
+    animKeys, record, exportAnim,
     setOpen: setOpenAll,
     toggleDoors: toggle,
     setMove(v) { moveOn = v; if (!v) renderer.domElement.style.cursor = ''; },

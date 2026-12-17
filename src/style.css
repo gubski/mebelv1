@@ -1168,3 +1168,12 @@ body.dark .ai-ok{color:#7fd093}
 @media (max-width:820px){.vd-body{grid-template-columns:1fr}}
 /* простой режим: «3/4» уже вписывает изделие — отдельная кнопка «Вписать» не нужна, место отдано «Видео» */
 body.simple .tools:has(.views) .zoom{display:none}
+.vd-eng{display:grid;grid-template-columns:1fr 1fr;gap:6px}
+.vd-eng label{display:flex;flex-direction:column;gap:2px;border:1px solid var(--line);border-radius:8px;padding:8px 10px;cursor:pointer;font-size:13px}
+.vd-eng label.on{border-color:var(--acc);box-shadow:0 0 0 1px var(--acc) inset}
+.vd-eng input{position:absolute;opacity:0;pointer-events:none}
+.vd-eng span{color:var(--mut);font-size:12px}
+.vd-bl{display:flex;flex-direction:column;gap:6px}
+.vd-bl>label{display:flex;flex-direction:column;gap:3px;font-size:13px}
+.vd-bst{font-size:12.5px;line-height:1.45;margin:0}
+.vd-body .ph-pic img{display:block;max-width:100%;max-height:68vh}
