@@ -1,8 +1,9 @@
 // Вкладка «Помещение»: план сверху, развёртки стен, 3D всей комнаты; слева — комната и каталог, справа — модули и проверка.
 // Помещение хранится отдельно от «текущего изделия»: модуль открывается в обычном редакторе кнопкой «Изменить».
 
-import { ROOM_TYPES, APPLIANCES, WALLS, OPENINGS, newRoom, itemFrom, nextSpot, addItem, freeSpot, dimsOf, itemName, wallLen, spanOf, placeOf, xfBox, KITCHEN, snapU, moveItem, roomFloor, eggerFloors } from './room.js';
-import { DECORS, newId, PRODUCTS, splitFinish } from './model.js';
+import { ROOM_TYPES, APPLIANCES, WALLS, OPENINGS, newRoom, itemFrom, nextSpot, addItem, freeSpot, dimsOf, itemName, wallLen, spanOf, placeOf, xfBox, KITCHEN, snapU, moveItem, roomFloor, eggerFloors, applyRoomStyle, ROOM_STYLE0 } from './room.js';
+import { DECORS, newId, PRODUCTS, splitFinish, FRONT_STYLES, HANDLES } from './model.js';
+import { styleHtml } from './styleui.js';
 import { decorInfo } from './rules.js';
 import { decorPal } from './decorpal.js';
 import { productThumb } from './thumb.js';
@@ -231,7 +232,11 @@ export function createRoomUI({ host, get, commit, onEdit, onSelect, notify, onAi
       ${['body', 'front', 'top'].filter((k) => k !== 'top' || RM.worktop.on).map((k) => `<h3 class="cl">${{ body: 'Корпус', front: 'Фасады', top: 'Столешница' }[k]} <span class="hint">${esc(DECORS[RM.decor[k]]?.name || decorInfo(RM.decor[k])?.name || RM.decor[k])}</span></h3>
         ${decorPal(RM.decor[k], (dk) => `data-rdec="${k}" data-c="${dk}"`)}
         ${packMatsHtml(splitFinish(RM.decor[k]).t, (e) => `data-rdec="${k}" data-c="#ffffff|${texKey(e)}"`, k === 'top' ? ['Камень', 'Дерево', 'Металл', 'Плитка'] : ['Дерево', 'Камень', 'Металл', 'Кожа', 'Ткани'])}`).join('')}
-      <p class="hint">Меняет цвет у всех модулей сразу. Свой цвет у отдельного модуля — «Изменить» и вкладка «Сборка».</p></section>`;
+      <p class="hint">Меняет цвет у всех модулей сразу. Свой цвет у отдельного модуля — «Изменить» и вкладка «Сборка».</p></section>
+      <section class="blk"><h2>Фасады и ручки всех модулей</h2>
+        <details class="more" ${RM.style ? 'open' : ''}><summary>${esc(FRONT_STYLES[(RM.style || ROOM_STYLE0).front]?.name || '')}, ${esc((HANDLES[(RM.style || ROOM_STYLE0).handle]?.name || '').toLowerCase())}</summary><div class="more-in">
+        ${styleHtml(RM.style || ROOM_STYLE0, (k, v) => `data-rstyle="${k}" data-v="${v}"`, { compact: true })}
+        <p class="hint">Витрины и шкафы со стеклом из каталога оставляют свой вид фасада, ручки меняются у всех.</p></div></details></section>`;
     return room + cat + kit + colors + ops;
   }
   // модели из пакета (стулья, столы, свет, декор): картинки-плитки по категориям
@@ -301,7 +306,7 @@ export function createRoomUI({ host, get, commit, onEdit, onSelect, notify, onAi
     if (!fits) notify('У стен нет свободного места — элемент поставлен с наложением. Сдвиньте его или уберите лишнее.');
   }
   function onClick(e) {
-    const t = e.target.closest('[data-rai],[data-rv],[data-rw],[data-ra],[data-rnew],[data-radd],[data-radd-k],[data-radd-a],[data-radd-m],[data-rto],[data-rsel],[data-rdec],[data-rit]');
+    const t = e.target.closest('[data-rai],[data-rv],[data-rw],[data-ra],[data-rnew],[data-radd],[data-radd-k],[data-radd-a],[data-radd-m],[data-rto],[data-rsel],[data-rdec],[data-rstyle],[data-rit]');
     if (!t) return;
     const { R: RM, sel, issues } = get();
     if (t.dataset.rai) { onAi?.(t.dataset.rai); return; }
@@ -314,6 +319,7 @@ export function createRoomUI({ host, get, commit, onEdit, onSelect, notify, onAi
     if (t.dataset.raddK) { const P = PRODUCTS[t.dataset.raddK]; addFrom({ k: t.dataset.raddK, level: P.rules?.base === 'none' ? 'wall' : 'floor' }); return; }
     if (t.dataset.raddA) { addFrom({ a: t.dataset.raddA }); return; }
     if (t.dataset.rsel) { if (e.target.closest('button')) return; onSelect(t.dataset.rsel === sel ? null : t.dataset.rsel); return; }
+    if (t.dataset.rstyle) { const k = t.dataset.rstyle, v = t.dataset.v; commit((RM) => { RM.style = { ...(RM.style || ROOM_STYLE0), [k]: v }; RM.items.forEach((x) => { if (x.m) applyRoomStyle(x.m, { [k]: v }); }); }); return; }
     if (t.dataset.rdec) { const k = t.dataset.rdec, c = t.dataset.c; commit((RM) => { RM.decor[k] = c; if (k !== 'top') RM.items.forEach((x) => { if (x.m) x.m.decor[k] = c; }); }); return; }
     if (t.tagName === 'g' || t.closest('g[data-rit]')) { const g = t.closest('[data-rit]'); if (g?.tagName === 'g') { onSelect(g.dataset.rit); } return; }
     const a = t.dataset.ra;

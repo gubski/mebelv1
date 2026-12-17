@@ -170,6 +170,7 @@ export function itemFrom(R0, c) {
     const over = { body: R0.decor.body, front: R0.decor.front, ...(c.W ? { W: c.W } : {}), ...(c.H ? { H: c.H } : {}), ...(c.D ? { D: c.D } : {}), ...(c.preset ? { preset: c.preset } : {}), ...(c.leaves ? { leaves: c.leaves } : {}), ...(c.doors === false ? { doors: false } : {}) };
     const m = newProduct(c.k, over);
     if (c.name) m.name = c.name;
+    if (R0.style) applyRoomStyle(m, R0.style);
     it.level = c.level === 'wall' ? 'wall' : 'floor';
     // кухонные нижние модули в комнате: одна общая столешница на все, у модуля — крыша ЛДСП
     if (kit && it.level === 'floor' && it.wall !== 'free' && P.rules?.top === 'countertop') {
@@ -311,6 +312,16 @@ function freeFloorSpot(R0, it) {
   }
   return false;
 }
+
+// Стиль всех модулей помещения (R.style {front, handle, handleColor}): ручки — всем; вид фасада — кроме модулей,
+// у которых он задан в каталоге (витрина, навесной со стеклом).
+export function applyRoomStyle(m, st) {
+  if (!m?.style || m.type !== 'cabinet') return m;
+  const own = PRODUCTS[m.kind]?.style?.front;
+  m.style = { ...m.style, ...(st.handle ? { handle: st.handle } : {}), ...(st.handleColor ? { handleColor: st.handleColor } : {}), ...(st.front && !own ? { front: st.front } : {}) };
+  return m;
+}
+export const ROOM_STYLE0 = { front: 'flat', handle: 'any', handleColor: '#2a2b2e' };
 
 // ---------- Сборка помещения ----------
 export function buildRoom(R0) {

@@ -1,7 +1,7 @@
 // «Стоимость»: что и сколько купить (листы, кромка, столешница, фурнитура) и почём.
 // Цены — прайс мастерской (prices.js), расчёт чистый, без DOM.
 import { nestGroups } from './nesting.js';
-import { MAT_NAMES } from './export.js';
+import { MAT_NAMES, matName } from './export.js';
 import { WORK, estimate, money, loadPrices, savePrices, normPrices, supplierText, quoteHtml } from './prices.js';
 
 const r1 = (x) => Math.round(x * 10) / 10;
@@ -20,13 +20,21 @@ export function billOfMaterials(parts, hardware, rules, opts = {}) {
     const area = g.items.reduce((s, it) => s + (it.L * it.W) / 1e6, 0);
     const util = g.sheets.length ? g.sheets.reduce((s, sh) => s + sh.util, 0) / g.sheets.length : 0;
     return {
-      name: `${MAT_NAMES[g.mat] || g.mat} ${g.T} мм${g.decorName && g.decorName !== MAT_NAMES[g.mat] ? ' · ' + g.decorName : ''}`,
+      name: `${matName(g)} ${g.T} мм${g.decorName && g.decorName !== MAT_NAMES[g.mat] ? ' · ' + g.decorName : ''}`,
       qty: g.sheets.length + g.unplaced.length, unit: 'лист',
       note: `${rules.sheetL} × ${rules.sheetW} мм; деталей ${ru(r2(area))} м², заполнение ${Math.round(util * 100)}%${g.unplaced.length ? `; ${g.unplaced.length} дет. больше листа` : ''}`,
-      key: `sheet|${g.mat}|${g.T}|${g.decor || ''}`, area,
+      key: `sheet|${g.sheet ? 'mdf' : g.mat}|${g.T}|${g.decor || ''}`, area,
     };
   });
   if (sheets.length) out.push({ group: 'Плитные материалы', rows: sheets });
+
+  // покупные фасады (алюминиевая рамка): штуками по размерам
+  const bought = parts.filter((p) => p.buy);
+  if (bought.length) {
+    const by = new Map();
+    for (const p of bought) { const w = Math.round(p.box[3]), h = Math.round(p.box[4]), k = `${p.name}|${w}|${h}`; const x = by.get(k) || { name: p.name, w, h, n: 0 }; x.n++; by.set(k, x); }
+    out.push({ group: 'Фасады покупные', rows: [...by.values()].map((x) => ({ name: `${x.name} в алюминиевой рамке ${x.w} × ${x.h} мм`, qty: x.n, unit: 'шт', note: 'заказ у поставщика профиля', key: `buy|${x.w}|${x.h}` })) });
+  }
 
   // столешница: готовая длина, не из листа
   const tops = parts.filter((p) => p.mat === 'top');
@@ -52,6 +60,7 @@ export function billOfMaterials(parts, hardware, rules, opts = {}) {
   // «…, мм» в названии — это погонаж (штанга, профиль): считаем в метрах
   const hw = Object.entries(hardware || {}).filter(([, n]) => n > 0).sort((a, b) => a[0].localeCompare(b[0], 'ru')).map(([k, n]) => {
     const mm = /,\s*мм$/.test(k);
+    if (/,\s*м²$/.test(k)) return { name: k.replace(/,\s*м²$/, ''), qty: r2(n), unit: 'м²', note: '', key: `hw|${k}` };
     return mm ? { name: k.replace(/,\s*мм$/, ''), qty: r2(n / 1000), unit: 'м', note: `всего ${n} мм`, key: `hw|${k}` } : { name: k, qty: n, unit: 'шт', note: '', key: `hw|${k}` };
   });
   if (hw.length) out.push({ group: 'Фурнитура', rows: hw });

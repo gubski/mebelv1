@@ -1,13 +1,13 @@
 // Вкладка «Мастерская»: карта раскроя, чертежи с размерами, присадка, этикетки, комната, фасады и ручки.
 // Ничего не меняет в изделии, кроме раздела «Фасады и ручки» (m.style) и размеров комнаты (m.room).
 
-import { FRONT_STYLES, HANDLES } from './model.js';
+import { styleHtml } from './styleui.js';
 import { cutList } from './rules.js';
 import { nestGroups } from './nesting.js';
 import { code128Svg } from './barcode.js';
 import { assemblySvg, assemblySteps } from './assembly.js';
 import { drillMap } from './drill.js';
-import { MAT_NAMES } from './export.js';
+import { MAT_NAMES, matName } from './export.js';
 
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const R = Math.round;
@@ -53,7 +53,7 @@ export function createWorkshop(host, { get, commit, goto3d, setScope = () => {},
       </div>
       <p class="hint">Всего листов: <b>${total}</b>. Деловых остатков: <b>${offs}</b> (заштрихованы на листах, размеры — под листом).</p></div>
       ${groups.map((g) => `<section class="ws-group">
-        <h3>${esc(MAT_NAMES[g.mat])} ${g.T} мм · ${esc(g.decorName)} — ${g.sheets.length} ${g.sheets.length === 1 ? 'лист' : g.sheets.length < 5 ? 'листа' : 'листов'}</h3>
+        <h3>${esc(matName(g))} ${g.T} мм · ${esc(g.decorName)} — ${g.sheets.length} ${g.sheets.length === 1 ? 'лист' : g.sheets.length < 5 ? 'листа' : 'листов'}</h3>
         ${g.unplaced.length ? `<p class="ws-bad">Больше листа ${m.rules.sheetL} × ${m.rules.sheetW} (с обрезкой краёв): ${g.unplaced.map((u) => `${esc(u.part.name)} ${R(u.L)}×${R(u.W)}`).join(', ')}. Закажите такую деталь из плиты большего формата, сделайте её составной или уменьшите размер.</p>` : ''}
         <div class="sheets">${g.sheets.map((sh, i) => sheetSvg(sh, g, i, m)).join('')}</div></section>`).join('')}`;
   }
@@ -136,7 +136,7 @@ export function createWorkshop(host, { get, commit, goto3d, setScope = () => {},
       return `<div class="label"><div class="lt"><b>${k}</b><span>/${total}</span><span class="lp">${esc(m.name)}</span></div>
         <div class="ln">${esc(r.name)}</div>
         <div class="ls">${R(r.L)} × ${R(r.Wd)} × ${r.T}</div>
-        <div class="lm">${esc(MAT_NAMES[r.mat])} · ${esc(r.decorName)}</div>
+        <div class="lm">${esc(matName(r))} · ${esc(r.decorName)}</div>
         <div class="le">${edgeIcon(r)}<span>поз. ${ri + 1}</span><span class="lbw">${code128Svg(`P${ri + 1}-${k}`, { h: 24 })}<i>P${ri + 1}-${k}</i></span></div></div>`;
     }));
     return `<div class="ws-head"><h2>Этикетки на детали</h2><p class="hint">${total} этикеток, по одной на каждую деталь. Печать: A4, 3 × 8 на листе (самоклейка 70 × 37 мм). Внизу — штрихкод «позиция-номер» (Code 128, читается любым сканером). Справа — схема кромки: красная — ${m.rules.edgeVisible} мм, синяя — ${m.rules.edgeHidden} мм.</p></div>
@@ -206,22 +206,11 @@ export function createWorkshop(host, { get, commit, goto3d, setScope = () => {},
   // ---------- 6. Фасады и ручки ----------
   function renderStyle(m) {
     const s = m.style;
-    const HCOL = { '#2a2b2e': 'Чёрный', '#c9ccd1': 'Хром', '#b8955a': 'Золото', '#f2f1ed': 'Белый', '#7a5537': 'Бронза' };
     return `<div class="ws-head"><h2>Фасады и ручки</h2><p class="hint">Выбор применяется ко всем дверям и фасадам ящиков. Видно сразу во вкладке «Сборка». <button class="link" data-wsa="to3d">Открыть 3D</button></p></div>
-      <h3>Вид фасада</h3><div class="cardsel">${Object.entries(FRONT_STYLES).map(([k, f]) => `<button class="opt ${s.front === k ? 'on' : ''}" data-style="front" data-v="${k}" aria-pressed="${s.front === k}">${frontIcon(k)}<b>${esc(f.name)}</b><span>${esc(f.note)}</span></button>`).join('')}</div>
-      <h3>Ручки</h3><div class="cardsel">${Object.entries(HANDLES).map(([k, h]) => `<button class="opt ${s.handle === k ? 'on' : ''}" data-style="handle" data-v="${k}" aria-pressed="${s.handle === k}">${handleIcon(k)}<b>${esc(h.name)}</b><span>${h.holes.length ? `${h.holes.length} отв. Ø5` : k === 'push' ? 'толкатель' : k === 'edge' ? 'без сверления фасада' : '—'}</span></button>`).join('')}</div>
-      <h3>Цвет ручек</h3><div class="pal">${Object.entries(HCOL).map(([c, n]) => `<button class="swb ${s.handleColor === c ? 'on' : ''}" data-style="handleColor" data-v="${c}" title="${n}" aria-label="${n}" style="background:${c}"></button>`).join('')}
-        <label class="swc" title="Любой цвет"><input type="color" data-stylec="handleColor" value="${esc(s.handleColor)}" aria-label="Любой цвет ручек"></label></div>
-      <p class="hint">Рамочные фасады, шейкер и фрезеровка обычно делаются из МДФ — в раскрое они остаются целой деталью нужного размера.</p>`;
+      ${styleHtml(s, (k, v) => `data-style="${k}" data-v="${v}"`)}
+      <label class="swc" title="Любой цвет"><input type="color" data-stylec="handleColor" value="${esc(s.handleColor)}" aria-label="Любой цвет ручек"></label>
+      <p class="hint">Шейкер, рамки, рифлёные и фрезерованные фасады делаются из МДФ без кромки — в раскрое они на отдельных листах «МДФ фасад». Стекло считается в м², алюминиевые рамки — покупные. Gola: верх фасада ниже на 30 мм, профиль — в фурнитуре.</p>`;
   }
-  const frontIcon = (k) => {
-    const inner = { flat: '', frame: '<rect x="9" y="9" width="22" height="36" class="fi2"/>', shaker: '<rect x="7" y="7" width="26" height="40" class="fi2"/>', glass: '<rect x="9" y="9" width="22" height="36" class="fg"/>', groove: '<rect x="8" y="8" width="24" height="38" class="fgr"/>' }[k];
-    return `<svg width="40" height="54" viewBox="0 0 40 54" aria-hidden="true"><rect x="2" y="2" width="36" height="50" class="fi"/>${inner}</svg>`;
-  };
-  const handleIcon = (k) => {
-    const g = { any: '<text x="20" y="31" text-anchor="middle" font-size="16" fill="#9aa0a8">?</text>', bar96: '<rect x="8" y="24" width="24" height="5" rx="2.5"/>', bar128: '<rect x="5" y="24" width="30" height="5" rx="2.5"/>', bar192: '<rect x="2" y="24" width="36" height="5" rx="2.5"/>', rail: '<rect x="1" y="25" width="38" height="3" rx="1.5"/><rect x="6" y="22" width="3" height="6"/><rect x="31" y="22" width="3" height="6"/>', knob: '<circle cx="20" cy="27" r="5"/>', edge: '<rect x="2" y="6" width="36" height="4"/>', push: '<circle cx="20" cy="27" r="7" fill="none" stroke="#9aa0a8" stroke-width="2"/><path d="M17 27h6" stroke="#9aa0a8" stroke-width="2"/>' }[k];
-    return `<svg width="40" height="54" viewBox="0 0 40 54" aria-hidden="true"><rect x="2" y="2" width="36" height="50" class="fi"/><g fill="#2a2b2e">${g}</g></svg>`;
-  };
 
   // ---------- события ----------
   host.addEventListener('click', (e) => {

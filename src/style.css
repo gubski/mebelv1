@@ -1189,3 +1189,8 @@ body.simple .tools:has(.views) .zoom{display:none}
 .fp-pks>summary{font-weight:600;color:var(--ink,#222)}
 .fp-cat{margin-left:6px}
 .fp-pk span{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;max-width:64px}
+.fln{stroke:#9aa0a8;stroke-width:.8}.fkn{stroke:#f3f1ec;stroke-width:.6}.fal{fill:#b9bcc0;stroke:#8a8f97;stroke-width:1.5}.fdk{fill:#4a4f55}
+.cardsel.sm{grid-template-columns:repeat(auto-fill,minmax(62px,1fr));gap:6px}
+.cardsel.sm .opt{padding:4px 2px;font-size:11px;line-height:1.15;display:grid;justify-items:center;gap:2px;min-height:0}
+.cardsel.sm .opt b{font-weight:500;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;text-align:center}
+.cardsel.sm svg{width:28px;height:38px}

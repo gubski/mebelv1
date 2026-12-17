@@ -3,6 +3,8 @@ import { zipSync } from 'fflate';
 import { tr, trText } from './i18n.js';
 
 export const MAT_NAMES = { body: 'ЛДСП корпус', front: 'ЛДСП фасад', box: 'ЛДСП ящики', back: 'ХДФ', top: 'Столешница' };
+// материал детали / строки раскроя / группы листов: фасады из МДФ и покупные — отдельно
+export const matName = (p) => (p.sheet ? `${p.sheet} фасад` : p.buy ? 'Фасад покупной' : MAT_NAMES[p.mat] || p.mat);
 const fmt = (v) => String(Math.round(v * 10) / 10).replace('.', ',');
 const edgeText = (e) => e.map((v) => (v ? String(v).replace('.', ',') : '-')).join(' / ');
 
@@ -41,7 +43,7 @@ export async function download(name, data, type = 'text/plain') {
 // Карта раскроя для Excel: разделитель «;», BOM для кириллицы.
 export function toCSV(m, built) {
   const rows = [['№', 'Деталь', 'Группа', 'Материал', 'Декор', 'Толщина', 'Длина', 'Ширина', 'Кол-во', 'Кромка Д1/Д2/Ш1/Ш2', 'Примечание']];
-  cutList(built.parts).forEach((r, i) => rows.push([i + 1, r.name, r.group, MAT_NAMES[r.mat], r.decorName, r.T, fmt(r.L), fmt(r.Wd), r.qty, edgeText(r.edges), r.note || '']));
+  cutList(built.parts).forEach((r, i) => rows.push([i + 1, r.name, r.group, matName(r), r.decorName, r.T, fmt(r.L), fmt(r.Wd), r.qty, edgeText(r.edges), r.note || '']));
   rows.push([]);
   rows.push(['Фурнитура']);
   for (const [k, v] of Object.entries(built.hardware)) rows.push(['', k, '', '', '', '', '', '', v]);

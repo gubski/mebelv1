@@ -83,9 +83,9 @@ function tryPlace(sh, it, w, h, canRot) {
 export function nestGroups(parts, rules, { grain = false } = {}) {
   const groups = new Map();
   parts.forEach((p, idx) => {
-    if (p.mat === 'top') return; // столешница покупается готовой длиной, не из листа
-    const k = `${p.mat}|${p.T}|${p.decor || ''}`;
-    if (!groups.has(k)) groups.set(k, { mat: p.mat, T: p.T, decor: p.decor, decorName: p.decorName, items: [] });
+    if (p.mat === 'top' || p.buy) return; // столешница покупается готовой длиной, покупные фасады — готовыми
+    const k = `${p.mat}|${p.T}|${p.decor || ''}|${p.sheet || ''}`;
+    if (!groups.has(k)) groups.set(k, { mat: p.mat, T: p.T, decor: p.decor, decorName: p.decorName, ...(p.sheet ? { sheet: p.sheet } : {}), items: [] });
     // длина детали всегда вдоль листа, если учитываем направление текстуры
     groups.get(k).items.push({ L: p.L, W: p.Wd, grain: grain && !!p.decor && p.mat !== 'back', part: p, n: idx + 1 });
   });

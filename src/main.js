@@ -1,5 +1,5 @@
 import { lang, setLang, tr } from './i18n.js';
-import { ISLAND_ENDS, ISLAND_DEFAULT, exampleWardrobe, newProduct, migrate, compartment, newId, presetSection, TEXTURES, splitFinish, joinFinish, effTex, LIB_TEX_NAMES, DOOR_SYSTEMS, DOOR_MECH, HANDLE_DIRS, DECORS, BRAND_DECORS, linkDecorPhotos, FILLS, FRONTS, BASES, TOPS, PRODUCTS, SECTION_PRESETS, DEFAULT_RULES, DEFAULT_TABLE, DEFAULT_FREE, productOptions, normalizeFree, fromBasis } from './model.js';
+import { ISLAND_ENDS, ISLAND_DEFAULT, FRONT_STYLES, HANDLES, exampleWardrobe, newProduct, migrate, compartment, newId, presetSection, TEXTURES, splitFinish, joinFinish, effTex, LIB_TEX_NAMES, DOOR_SYSTEMS, DOOR_MECH, HANDLE_DIRS, DECORS, BRAND_DECORS, linkDecorPhotos, FILLS, FRONTS, BASES, TOPS, PRODUCTS, SECTION_PRESETS, DEFAULT_RULES, DEFAULT_TABLE, DEFAULT_FREE, productOptions, normalizeFree, fromBasis } from './model.js';
 import { solve, setSectionWidth, setCompHeight } from './layout.js';
 import { build, cutList, sameParts, decorInfo, slideCount, thickAx, TILT_AX } from './rules.js';
 import { CORNER_NAMES, faceAxes, panelOutline } from './shape.js';
@@ -7,7 +7,7 @@ import { ensureConsent, openLegal } from './legal.js';
 import { decorPal } from './decorpal.js';
 import { createView } from './view3d.js';
 import { createPartView, EDGE_COLORS } from './partview.js';
-import { download, setDownloadError, toCSV, toOBJ, toDXF, MAT_NAMES } from './export.js';
+import { download, setDownloadError, toCSV, toOBJ, toDXF, MAT_NAMES, matName } from './export.js';
 import { createSketchUI } from './sketchui.js';
 import { check, NICHE_GAP } from './checks.js';
 import { swatchUrl, registerLibTexture, forgetLibTexture } from './textures.js';
@@ -31,6 +31,7 @@ import { drillMap } from './drill.js';
 import { hwInfo } from './hardware.js';
 import { texKey } from './packs.js';
 import { packMatsHtml } from './packui.js';
+import { styleHtml } from './styleui.js';
 import { loadPacks } from './assets.js';
 import './style.css';
 
@@ -459,6 +460,7 @@ function renderPanel() {
     ${more('fin-body', `${isCab || isFree ? 'Корпус' : 'Опоры'}: любой цвет RGB и текстура`, finishPicker('body'))}
     ${more('fin-front', `${isCab || isFree ? 'Фасады' : 'Столешница'}: любой цвет RGB и текстура`, finishPicker('front'))}
     ${islandColors((k, name) => more(`fin-${k}`, `${name}: цвет и текстура`, finishPicker(k)))}
+    ${isCab ? more('style', `Фасады и ручки: ${esc(FRONT_STYLES[m.style.front]?.name || '')}, ${esc((HANDLES[m.style.handle]?.name || '').toLowerCase())}`, styleHtml(m.style, styleAttr, { compact: true })) : ''}
     <p class="hint">${Object.keys(m.paint).length ? `Покрашено отдельно: ${Object.keys(m.paint).length} дет. ` : ''}Покраска деталей — кнопка «Покраска» над 3D.</p>
   </section>`;
   const secs = !isCab ? '' : `
@@ -485,6 +487,7 @@ function nicheHtml() {
     <h3 class="cl">Высота ниши</h3><div class="dims">${f('h', 0, 'Слева')}${f('h', 1, 'В середине')}${f('h', 2, 'Справа')}</div>
     ${set ? '<button class="wide" data-act="niche-clear">Убрать замеры</button>' : ''}`);
 }
+const styleAttr = (k, v) => `data-act="style" data-k="${k}" data-v="${v}"`;
 const more = (id, title, body) => `<details class="more" data-open="${id}" ${openSet.has(id) ? 'open' : ''}><summary>${title}</summary><div class="more-in">${body}</div></details>`;
 const decorName = (v) => decorInfo(v)?.name || '';
 const swatches = (k, cur) => `${decorPal(cur, (dk) => `data-act="decor-b" data-k="${k}" data-c="${dk}"`)}<span class="hint">${esc(DECORS[cur]?.name || '')}</span>`;
@@ -539,6 +542,7 @@ function renderPanelSimple() {
     <h3 class="cl">${isCab || isFree ? 'Корпус' : 'Опоры'} <span class="hint">${esc(decorName(m.decor.body))}</span></h3>${finishPicker('body')}
     <h3 class="cl">${isCab || isFree ? 'Фасады' : 'Столешница'} <span class="hint">${esc(decorName(m.decor.front))}</span></h3>${finishPicker('front')}
     ${islandColors((k, name) => `<h3 class="cl">${name} <span class="hint">${esc(decorName(finCurrent(k)))}</span></h3>${finishPicker(k)}`)}
+    ${isCab ? more('style', `Фасады и ручки: ${esc(FRONT_STYLES[m.style.front]?.name || '')}, ${esc((HANDLES[m.style.handle]?.name || '').toLowerCase())}`, styleHtml(m.style, styleAttr, { compact: true })) : ''}
     <p class="hint">Отдельные детали — кнопка «Покраска» над 3D.</p>`);
   const constr = isCab ? `<section class="blk">${more('constr', 'Конструкция: основание, верх, задняя стенка', `
     <div class="dims two">
@@ -833,7 +837,7 @@ function selHtml() {
   ps.forEach((p) => { counts[p.name] = (counts[p.name] || 0) + 1; });
   const area = ps.reduce((a, p) => a + (p.L * p.Wd) / 1e6, 0);
   const head = one
-    ? `<h3>Выбрано: ${esc(one.name)}</h3><p>${n1(one.L)} × ${n1(one.Wd)} × ${one.T} мм · ${MAT_NAMES[one.mat]} · ${esc(one.decorName)}<br>Кромка: ${one.edges.map((e) => (e ? mm(e) : '–')).join(' / ')}${one.note ? `<br><b>Примечание:</b> ${esc(one.note)}` : ''}</p>${simple() ? '' : `<button data-act="show-part" data-k="${esc(one.key)}">Открыть во вкладке «Детали»</button>`}`
+    ? `<h3>Выбрано: ${esc(one.name)}</h3><p>${n1(one.L)} × ${n1(one.Wd)} × ${one.T} мм · ${matName(one)} · ${esc(one.decorName)}<br>Кромка: ${one.edges.map((e) => (e ? mm(e) : '–')).join(' / ')}${one.note ? `<br><b>Примечание:</b> ${esc(one.note)}` : ''}</p>${simple() ? '' : `<button data-act="show-part" data-k="${esc(one.key)}">Открыть во вкладке «Детали»</button>`}`
     : `<h3>Выбрано деталей: ${ps.length}</h3><p>${Object.entries(counts).map(([k, v]) => `${esc(k)} × ${v}`).join(', ')}<br>Площадь: ${n1(area)} м²</p>`;
   const paintRow = `<div class="sel-paint"><span class="hint">Покрасить ${one ? 'деталь' : 'выбранные'}:</span>${decorPal(null, (k) => `data-act="sel-paint" data-c="${k}"`)}</div>`;
   return `<section class="blk pick">${head}${doorHtml(ps)}${one ? shapeHtml(one) : ''}${paintRow}
@@ -913,7 +917,7 @@ function renderParts() {
     <h2>${esc(row.name)}</h2>
     <dl class="kv">
       <dt>Длина</dt><dd>${n1(row.L)} мм</dd><dt>Ширина</dt><dd>${n1(row.Wd)} мм</dd><dt>Толщина</dt><dd>${row.T} мм</dd>
-      <dt>Количество</dt><dd>${row.qty} шт</dd><dt>Материал</dt><dd>${MAT_NAMES[row.mat]}</dd><dt>Декор</dt><dd>${esc(row.decorName)}</dd>
+      <dt>Количество</dt><dd>${row.qty} шт</dd><dt>Материал</dt><dd>${matName(row)}</dd><dt>Декор</dt><dd>${esc(row.decorName)}</dd>
       <dt>Кромка Д1 / Д2</dt><dd>${row.edges.slice(0, 2).map((e) => (e ? mm(e) : '–')).join(' / ')}</dd>
       <dt>Кромка Ш1 / Ш2</dt><dd>${row.edges.slice(2).map((e) => (e ? mm(e) : '–')).join(' / ')}</dd>
     </dl>
@@ -1236,6 +1240,7 @@ document.addEventListener('click', (e) => {
   if (a === 'del-comp') commit((m) => { m.sections[si].comps.splice(ci, 1); m.sections[si].preset = 'custom'; });
   if (a === 'add-comp') commit((m) => { m.sections[si].comps.push(compartment(300, 'none', false, { front: m.sections[si].comps.at(-1)?.front || 'door' })); m.sections[si].preset = 'custom'; });
   if (a === 'del-sec') commit((m) => { m.sections.splice(si, 1); });
+  if (a === 'style') commit((m) => { m.style = { ...m.style, [el.dataset.k]: el.dataset.v }; });
   if (a === 'open-stretch') openStretch();
   if (a === 'open-rules') openRules();
   if (a === 'close') closeModal();
@@ -1388,7 +1393,7 @@ function openWizard(kind = 'wardrobe') {
 function openCutList() {
   const cl = cutList(built.parts);
   openModal('Карта раскроя', `<div class="tw big"><table><thead><tr><th>№</th><th>Деталь</th><th>Материал</th><th>Декор</th><th>Длина</th><th>Ширина</th><th>Толщ.</th><th>Шт</th><th>Кромка Д1/Д2/Ш1/Ш2</th></tr></thead>
-    <tbody>${cl.map((r, i) => `<tr><td>${i + 1}</td><td>${esc(r.name)}</td><td>${MAT_NAMES[r.mat]}</td><td>${esc(r.decorName)}</td><td>${n1(r.L)}</td><td>${n1(r.Wd)}</td><td>${r.T}</td><td>${r.qty}</td><td>${r.edges.map((x) => (x ? mm(x) : '–')).join(' / ')}</td></tr>`).join('')}</tbody></table></div>
+    <tbody>${cl.map((r, i) => `<tr><td>${i + 1}</td><td>${esc(r.name)}</td><td>${matName(r)}</td><td>${esc(r.decorName)}</td><td>${n1(r.L)}</td><td>${n1(r.Wd)}</td><td>${r.T}</td><td>${r.qty}</td><td>${r.edges.map((x) => (x ? mm(x) : '–')).join(' / ')}</td></tr>`).join('')}</tbody></table></div>
     <div class="row2"><button data-act="csv">Скачать для Excel (CSV)</button><button data-act="close" class="pri">Закрыть</button></div>`);
   modal.onclick = (e) => { if (e.target.dataset.act === 'csv') exportAs('csv'); };
 }

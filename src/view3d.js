@@ -15,6 +15,8 @@ import { GLTFExporter } from 'three/examples/jsm/exporters/GLTFExporter.js';
 import { texSet, boxUV, SURFACE } from './textures.js';
 import { modelNow, loadModel, placeModel } from './assets.js';
 import { handlePlace } from './drill.js';
+import { FRONT_STYLES, HANDLES, GOLA } from './model.js';
+import { flatProfile } from './shape.js';
 import { roomProps } from './props.js';
 import { hardwarePlace } from './hardware.js';
 
@@ -639,61 +641,184 @@ export function createView(host, { onPick, onHolo = () => {}, onMove = () => {},
     if (holo.t === 0) { scene.background.copy(bgDay); units.forEach((u) => { u.outer.position.set(0, 0, 0); u.outer.rotation.set(0, 0, 0); }); }
   }
 
-  // Фасад с рамкой, стеклом или фрезеровкой: рамка из четырёх брусков и филёнка/стекло внутри.
+  // Фасады с рельефом (m.style.front, FRONT_STYLES): рамка — плоская фигура с вырезом, вытянутая на толщину с фаской;
+  // филёнка утоплена; рифлёный — профиль с рейками, вытянутый по высоте; пазы — настоящие канавки; стекло в рамке.
   const glassMat = new THREE.MeshPhysicalMaterial({ color: '#e4f0ec', roughness: 0.04, metalness: 0, transmission: 0.95, thickness: 4 * S, ior: 1.5, specularIntensity: 1 });
-  const grooveMat = new THREE.MeshStandardMaterial({ color: '#000000', transparent: true, opacity: 0.28 });
+  const tintGlassMat = new THREE.MeshPhysicalMaterial({ color: '#4a4f55', roughness: 0.06, metalness: 0, transmission: 0.55, thickness: 4 * S, ior: 1.5 });
+  // рифлёное стекло: вертикальные полоски в карте нормалей (шаг REED мм)
+  const REED = 12;
+  const reedNormal = (() => {
+    const c = typeof document !== 'undefined' ? document.createElement('canvas') : null;
+    if (!c) return null;
+    c.width = 64; c.height = 4;
+    const g = c.getContext('2d'), img = g.createImageData(64, 4);
+    for (let x = 0; x < 64; x++) {
+      const nx = Math.sin(((x + 0.5) / 64) * Math.PI * 2) * 0.8, v = [Math.round((nx * 0.5 + 0.5) * 255), 128, Math.round(Math.sqrt(1 - nx * nx * 0.64) * 255)];
+      for (let y = 0; y < 4; y++) img.data.set([...v, 255], (y * 64 + x) * 4);
+    }
+    g.putImageData(img, 0, 0);
+    const t = new THREE.CanvasTexture(c);
+    t.wrapS = t.wrapT = THREE.RepeatWrapping;
+    return t;
+  })();
+  const reedMats = new Map(); // ширина стекла (мм, округлённо) → материал со своим числом полосок
+  const reedMat = (w) => {
+    const k = Math.max(1, Math.round(w / REED));
+    if (!reedMats.has(k)) {
+      const n = reedNormal?.clone();
+      if (n) { n.repeat.set(k, 1); n.needsUpdate = true; }
+      reedMats.set(k, new THREE.MeshPhysicalMaterial({ color: '#eef3ef', roughness: 0.12, transmission: 0.9, thickness: 4 * S, ior: 1.5, normalMap: n, normalScale: new THREE.Vector2(1.6, 1.6) }));
+    }
+    return reedMats.get(k);
+  };
+  // плоская фигура [x, y, w, h] (с вырезом hole или без) толщиной dep от z0 к лицу, фаска bev по краям лица
+  function relief(p, [x, y, w, h], hole, z0, dep, bev, mat) {
+    const rect = (X, Y, W, H) => [[X, Y], [X + W, Y], [X + W, Y + H], [X, Y + H]].map(([a, b]) => new THREE.Vector2((a - x - w / 2) * S, (b - y - h / 2) * S));
+    const sh = new THREE.Shape(rect(x, y, w, h));
+    if (hole) sh.holes.push(new THREE.Path(rect(...hole).reverse()));
+    const bv = Math.max(0, Math.min(bev, dep / 2 - 0.5, w / 6, h / 6));
+    const geo = new THREE.ExtrudeGeometry(sh, { depth: Math.max(0.5, dep - bv) * S, steps: 1, curveSegments: 1, bevelEnabled: bv > 0, bevelThickness: bv * S, bevelSize: bv * S, bevelOffset: -bv * S, bevelSegments: 1 });
+    // вытяжка идёт от 0 до dep − bv, фаска добавляет bv спереди и сзади: сдвигаем, чтобы зад был на z0 (задняя фаска уходит внутрь детали)
+    geo.translate(0, 0, (-dep / 2 + bv / 2) * S);
+    if (mat.map && mat.userData.tk) { const ts = texSet(mat.userData.tk); boxUV(geo, { size: [w, h, dep], org: [x, y, z0], grain: 1, tile: ts.tile, S }); }
+    const mesh = new THREE.Mesh(geo, mat);
+    mesh.position.set((x + w / 2 - curM.W / 2) * S, (y + h / 2) * S, (z0 + dep / 2 - curM.D / 2) * S);
+    mesh.castShadow = mesh.receiveShadow = true;
+    mesh.userData.part = p;
+    if (!real) mesh.add(new THREE.LineSegments(new THREE.EdgesGeometry(geo, 30), edgeMat));
+    target.add(mesh);
+    meshes.push(mesh);
+    return mesh;
+  }
   function frontStyled(p, style, addBox) {
+    const st = FRONT_STYLES[style] || FRONT_STYLES.flat;
     const [x, y, z, w, h, d] = p.box;
-    const mat = matFor(p);
-    if (style === 'groove') {
-      addBox(p, p.box, mat);
-      const k = Math.min(70, w / 5, h / 5), g = 6;
-      for (const b of [[x + k, y + k, w - 2 * k, g], [x + k, y + h - k - g, w - 2 * k, g]]) addBox(p, [b[0], b[1], z + d, b[2], b[3], 0.6], grooveMat, false);
-      for (const b of [[x + k, y + k, g, h - 2 * k], [x + w - k - g, y + k, g, h - 2 * k]]) addBox(p, [b[0], b[1], z + d, b[2], b[3], 0.6], grooveMat, false);
+    const door = p.name === 'Дверь', mat = st.alu ? profMat : matFor(p);
+    if (style === 'fluted') {
+      const dep = 4, f = { rib: st.rib || 30, gap: 0, dep };
+      addPrism(p, { pts: flatProfile(x, x + w, z + d - dep, d - dep, 1, f), y0: y, h, bevel: 0 }, matFor(p));
       return;
     }
-    const f = Math.min(style === 'shaker' ? 45 : 60, w / 3, h / 3);
-    addBox(p, [x, y, z, f, h, d], mat);
-    addBox(p, [x + w - f, y, z, f, h, d], mat);
-    addBox(p, [x + f, y, z, w - 2 * f, f, d], mat);
-    addBox(p, [x + f, y + h - f, z, w - 2 * f, f, d], mat);
-    const inner = [x + f, y + f, z + (style === 'glass' ? d * 0.4 : 0), w - 2 * f, h - 2 * f, style === 'glass' ? 4 : d * 0.55];
-    addBox(p, inner, style === 'glass' && p.name === 'Дверь' ? glassMat : mat, style !== 'glass');
+    if (style === 'groove') {
+      // рамка, канавка 6 мм глубиной 4 мм и середина на всю толщину
+      const k = Math.min(70, w / 5, h / 5), g = 6;
+      relief(p, [x, y, w, h], [x + k, y + k, w - 2 * k, h - 2 * k], z, d, 1, mat);
+      addBox(p, [x + k, y + k, z, w - 2 * k, h - 2 * k, d - 4], mat);
+      relief(p, [x + k + g, y + k + g, w - 2 * k - 2 * g, h - 2 * k - 2 * g], null, z + d - 6, 6, 1, mat);
+      return;
+    }
+    const f = Math.min(st.frame || 60, w / 3, h / 3);
+    const inner = [x + f, y + f, w - 2 * f, h - 2 * f];
+    const bev = st.alu ? 1 : style === 'frame' ? 5 : style === 'slim' ? 1.5 : 2.5;
+    relief(p, [x, y, w, h], inner, z, d, bev, mat);
+    const glass = st.glass && door;
+    if (glass) {
+      const gm = st.alu ? tintGlassMat : st.glass === 'рифлёное' ? reedMat(inner[2]) : glassMat;
+      addBox(p, [inner[0] - 1, inner[1] - 1, z + d * 0.45, inner[2] + 2, inner[3] + 2, 4], gm, false);
+      return;
+    }
+    // филёнка: у классики — приподнятая с широкой фаской, у остальных — плоская, утоплена на 5 мм
+    const pm = st.alu ? matFor(p) : mat;
+    if (st.raised) relief(p, [inner[0] + 2, inner[1] + 2, inner[2] - 4, inner[3] - 4], null, z, d - 3, Math.min(12, inner[2] / 5, inner[3] / 5), pm);
+    else addBox(p, [inner[0], inner[1], z, inner[2], inner[3], d - (st.alu ? 2 : 5)], pm);
   }
-  const handleMat = new THREE.MeshStandardMaterial({ color: '#2a2b2e', metalness: 0.85, roughness: 0.3 });
+  const handleMat = new THREE.MeshStandardMaterial({ color: '#2a2b2e', metalness: 0.85, roughness: 0.3, side: THREE.DoubleSide });
+  const leatherMat = new THREE.MeshStandardMaterial({ color: '#6b4026', roughness: 0.65 });
+  // рифлёный стержень: продольные рёбра по окружности
+  const knurlGeo = (r, len) => {
+    const g = new THREE.CylinderGeometry(r, r, len, 48, 1);
+    const pos = g.attributes.position;
+    for (let i = 0; i < pos.count; i++) {
+      const vx = pos.getX(i), vz = pos.getZ(i), rr = Math.hypot(vx, vz);
+      if (rr < 1e-6) continue;
+      const a = Math.atan2(vz, vx), k = (Math.round((a / (Math.PI * 2)) * 48) % 2 === 0 ? 1 : 0.86);
+      pos.setX(i, (vx / rr) * r * k); pos.setZ(i, (vz / rr) * r * k);
+    }
+    g.computeVertexNormals();
+    return g;
+  };
   function addHandle(m, p, target = group) {
     const kind = m.style?.handle || 'any';
     if (kind === 'push') return;
     handleMat.color.set(m.style.handleColor || '#2a2b2e');
     const [bx, by, bz, bw, bh, bd] = p.box;
     if (kind === 'edge') { edgeProfile(m, p, target); return; }
+    if (kind === 'gola') { if (p.gola) golaProfile(m, p, target); return; }
     // ручка не выбрана: в реалистичном виде рисуем обычную скобу 128 мм, чтобы фасад не выглядел «голым»
     // (только картинка: в спецификации по-прежнему «Ручка»)
     const hp = handlePlace(kind === 'any' && real ? { ...m, style: { ...m.style, handle: 'bar128' } } : m, p);
     if (!hp) return;
+    const shape = (HANDLES[hp.kind] || HANDLES.bar128).shape || 'round';
     // система детали → мир: у двери длина вдоль y, у фасада ящика — вдоль x
-    const wx = p.name === 'Дверь' ? bx + hp.y : bx + hp.x, wy = p.name === 'Дверь' ? by + hp.x : by + hp.y, wz = bz + bd;
+    let wx = p.name === 'Дверь' ? bx + hp.y : bx + hp.x, wy = p.name === 'Дверь' ? by + hp.x : by + hp.y;
+    const wz = bz + bd;
     const at = (xx, yy, zz) => new THREE.Vector3((xx - m.W / 2) * S, yy * S, (zz - m.D / 2) * S);
     const g = new THREE.Group();
-    if (hp.kind === 'knob') {
-      const k = new THREE.Mesh(new THREE.SphereGeometry(14 * S, 20, 14), handleMat);
-      k.position.copy(at(wx, wy, wz + 22)); g.add(k);
+    const mesh = (geo, mat = handleMat) => { const o = new THREE.Mesh(geo, mat); g.add(o); return o; };
+    // вдоль ручки: по y (вертикально) или по x
+    const along = (o) => { if (!hp.vertical) o.rotation.z = Math.PI / 2; return o; };
+    const L = hp.len;
+    if (shape === 'knob') {
+      mesh(new THREE.SphereGeometry(14 * S, 24, 16)).position.copy(at(wx, wy, wz + 24));
+      const st = mesh(new THREE.CylinderGeometry(5 * S, 7 * S, 14 * S, 16)); st.rotation.x = Math.PI / 2; st.position.copy(at(wx, wy, wz + 7));
+    } else if (shape === 'tab') {
+      // накладка на торец: у ящика — по верхнему краю, у двери — по краю против петель
+      const door = p.name === 'Дверь', side = p.hinge === 'r' ? bx : bx + bw;
+      if (door) { wx = side; }
+      else wy = by + bh;
+      const lip = mesh(new THREE.BoxGeometry((door ? 2 : L) * S, (door ? L : 2) * S, 26 * S));
+      lip.position.copy(at(door ? wx : wx, wy, wz - 11));
+      const face = mesh(new THREE.BoxGeometry((door ? 14 : L) * S, (door ? L : 14) * S, 2 * S));
+      face.position.copy(door ? at(wx + (p.hinge === 'r' ? 7 : -7), wy, wz + 1) : at(wx, wy - 7, wz + 1));
+      const fl = mesh(new THREE.BoxGeometry((door ? 2 : L) * S, (door ? L : 2) * S, 12 * S));
+      fl.position.copy(door ? at(wx + (p.hinge === 'r' ? 14 : -14), wy, wz + 6) : at(wx, wy - 14, wz + 6));
+    } else if (shape === 'cup') {
+      // ракушка: полуцилиндр открытой стороной вниз на пластине
+      const plate = mesh(new THREE.BoxGeometry((hp.vertical ? 34 : L) * S, (hp.vertical ? L : 34) * S, 3 * S));
+      plate.position.copy(at(wx, wy, wz + 1.5));
+      // полуцилиндр выпуклой стороной наружу (+z), ось вдоль ручки, сплющен по глубине
+      const cup = mesh(new THREE.CylinderGeometry(16 * S, 16 * S, (L - 16) * S, 24, 1, true, -Math.PI / 2, Math.PI));
+      cup.scale.set(1, 1, 0.7);
+      if (!hp.vertical) cup.rotation.z = Math.PI / 2;
+      cup.position.copy(at(wx, wy, wz + 3));
+    } else if (shape === 'leather') {
+      // петля торчит наружу: дуга тора в плоскости x–z; у вертикальной — повёрнута вокруг оси z
+      const loop = new THREE.Mesh(new THREE.TorusGeometry(22 * S, 3.2 * S, 10, 24, Math.PI), leatherMat);
+      loop.rotation.x = Math.PI / 2;
+      const lg = new THREE.Group(); lg.add(loop); lg.rotation.z = hp.vertical ? Math.PI / 2 : 0;
+      lg.position.copy(at(wx, wy, wz)); g.add(lg);
+      for (const sgn of [-1, 1]) { const sc = mesh(new THREE.CylinderGeometry(4 * S, 4 * S, 3 * S, 16)); sc.rotation.x = Math.PI / 2; sc.position.copy(hp.vertical ? at(wx, wy + sgn * 22, wz + 4) : at(wx + sgn * 22, wy, wz + 4)); }
     } else {
-      const bar = new THREE.Mesh(new THREE.CylinderGeometry(6 * S, 6 * S, hp.len * S, 16), handleMat);
-      bar.position.copy(at(wx, wy, wz + 30));
-      if (!hp.vertical) bar.rotation.z = Math.PI / 2;
-      g.add(bar);
-      const span = (hp.len - 20) / 2;
-      for (const sgn of [-1, 1]) {
-        const post = new THREE.Mesh(new THREE.CylinderGeometry(4.5 * S, 4.5 * S, 30 * S, 12), handleMat);
-        post.rotation.x = Math.PI / 2;
-        post.position.copy(hp.vertical ? at(wx, wy + sgn * span, wz + 15) : at(wx + sgn * span, wy, wz + 15));
-        g.add(post);
+      const span = (HANDLES[hp.kind]?.holes || [-64, 64]).reduce((a, b) => Math.max(a, Math.abs(b)), 0) || (L - 20) / 2;
+      const postAt = (sgn, zz) => (hp.vertical ? at(wx, wy + sgn * span, zz) : at(wx + sgn * span, wy, zz));
+      if (shape === 'square') {
+        along(mesh(new THREE.BoxGeometry(10 * S, L * S, 14 * S))).position.copy(at(wx, wy, wz + 32));
+        for (const sgn of [-1, 1]) mesh(new THREE.BoxGeometry(10 * S, 10 * S, 26 * S)).position.copy(postAt(sgn, wz + 13));
+      } else if (shape === 'tbar') {
+        along(mesh(new THREE.BoxGeometry(14 * S, L * S, 4 * S))).position.copy(at(wx, wy, wz + 30));
+        for (const sgn of [-1, 1]) { const ps = mesh(new THREE.CylinderGeometry(5 * S, 5 * S, 28 * S, 16)); ps.rotation.x = Math.PI / 2; ps.position.copy(postAt(sgn, wz + 14)); }
+      } else {
+        along(mesh(shape === 'knurl' ? knurlGeo(7 * S, L * S) : new THREE.CylinderGeometry(6 * S, 6 * S, L * S, 20))).position.copy(at(wx, wy, wz + 30));
+        for (const sgn of [-1, 1]) { const ps = mesh(new THREE.CylinderGeometry(4.5 * S, 4.5 * S, 30 * S, 14)); ps.rotation.x = Math.PI / 2; ps.position.copy(postAt(sgn, wz + 15)); }
       }
     }
     g.traverse((o) => { o.castShadow = true; });
     target.add(g);
   }
+  // Gola: алюминиевый профиль над фасадом (фасад стал ниже на GOLA): задняя стенка канала и нижняя полка
+  function golaProfile(m, p, target) {
+    const [bx, by, bz, bw, bh] = p.box, y0 = by + bh, gap = m.rules.gap || 2, x0 = bx - gap / 2, w = bw + gap;
+    const at = (xx, yy, zz) => new THREE.Vector3((xx - m.W / 2) * S, yy * S, (zz - m.D / 2) * S);
+    const add = (b) => { const o = new THREE.Mesh(new THREE.BoxGeometry(b[3] * S, b[4] * S, b[5] * S), profMat); o.position.copy(at(b[0] + b[3] / 2, b[1] + b[4] / 2, b[2] + b[5] / 2)); o.castShadow = o.receiveShadow = true; target.add(o); };
+    const back = bz - 26;
+    add([x0, y0 + 2, back, w, GOLA - 2, 1.5]); // задняя стенка канала
+    add([x0, y0 + 2, back, w, 1.5, 26]); // полка над фасадом
+    add([x0, y0 + GOLA - 1.5, back, w, 1.5, 10]); // верхний загиб
+    const dark = new THREE.Mesh(new THREE.BoxGeometry(w * S, (GOLA - 4) * S, 24 * S), golaShadow);
+    dark.position.copy(at(x0 + w / 2, y0 + 2 + (GOLA - 4) / 2 + 1.5, back + 13));
+    target.add(dark);
+  }
+  const golaShadow = new THREE.MeshBasicMaterial({ color: '#000000', transparent: true, opacity: 0.35, depthWrite: false });
   // «Профиль по торцу»: алюминиевая планка по верхнему краю ящика / по краю двери против петель
   const profMat = new THREE.MeshStandardMaterial({ color: '#b9bcc0', metalness: 0.9, roughness: 0.28 });
   function edgeProfile(m, p, target) {

@@ -2,7 +2,7 @@
 // Оси: x — слева направо, y — снизу вверх, z — от задней стенки (0) к фасаду (D).
 // У каждой детали есть постоянный ключ (key): по нему хранится покраска, он не меняется при правках размеров.
 
-import { DECORS, TEXTURES, HANDLES, ACCESSORIES, INNER_SLOT, DOOR_MECH, PRODUCTS, splitFinish, effTex, texName } from './model.js';
+import { DECORS, TEXTURES, HANDLES, FRONT_STYLES, GOLA, ACCESSORIES, INNER_SLOT, DOOR_MECH, PRODUCTS, splitFinish, effTex, texName } from './model.js';
 import { baseH, topH } from './layout.js';
 import { bentProfile, flatProfile, slabOutline, halfDisc, rectPts, bbox, arcLen, panelOutline, faceAxes, toCutCoords } from './shape.js';
 
@@ -11,7 +11,54 @@ const MAT_COLORS = { back: '#c9b89f', box: '#ecebe6', top: '#ecebe7', trim: '#b8
 
 function handleHw(m, hw) {
   const h = HANDLES[m.style?.handle] || HANDLES.any;
-  hw(h.hw, 1);
+  if (h.hw) hw(h.hw, 1);
+}
+
+// Вид фасадов в производстве (m.style.front): МДФ с фрезеровкой — без кромки и на своих листах, стекло в рамке —
+// площадь стекла и уплотнитель, алюминиевая рамка — покупной фасад. Gola — верх фасада ниже на GOLA, профиль по рядам.
+const isFront = (p) => p.name === 'Дверь' || p.name === 'Фасад ящика';
+const heightKey = (p) => (Math.abs(p.L - p.box[4]) < 0.5 ? 'L' : 'Wd');
+function applyFronts(m, c) {
+  const st = FRONT_STYLES[m.style?.front] || FRONT_STYLES.flat, h = HANDLES[m.style?.handle] || HANDLES.any;
+  const fronts = c.parts.filter(isFront);
+  if (h.gola && m.rules.base !== 'none' && fronts.length) {
+    const rows = new Map(); // верх фасада (до укорачивания) → длина профиля
+    for (const p of fronts) {
+      const top = Math.round(p.box[1] + p.box[4]);
+      rows.set(top, (rows.get(top) || 0) + p.box[3] + (m.rules.gap || 0));
+      const k = heightKey(p);
+      p[k] = Math.round((p[k] - GOLA) * 10) / 10;
+      p.box = [p.box[0], p.box[1], p.box[2], p.box[3], p.box[4] - GOLA, p.box[5]];
+      p.gola = true;
+      p.note = [p.note, `под профиль Gola: верх на ${GOLA} мм ниже`].filter(Boolean).join('; ');
+    }
+    const top = Math.max(...rows.keys());
+    let L = 0, mid = 0;
+    for (const [y, len] of rows) { L += len; if (y < top) mid += len; }
+    c.hw('Профиль Gola L (под столешницу), мм', Math.round(rows.get(top)));
+    if (mid) c.hw('Профиль Gola C (между ящиками), мм', Math.round(mid));
+    c.hw('Заглушка профиля Gola', 2 * rows.size);
+  }
+  if (!st.mdf && !st.alu) return;
+  let glassA = 0, seal = 0;
+  for (const p of fronts) {
+    const door = p.name === 'Дверь', glass = !!st.glass && door;
+    p.edges = [0, 0, 0, 0];
+    p.style = m.style.front;
+    if (glass) {
+      const f = st.frame, w = p.box[3] - 2 * f + 16, hh = p.box[4] - 2 * f + 16; // стекло заходит в паз на 8 мм
+      if (w > 0 && hh > 0) { glassA += (w * hh) / 1e6; seal += 2 * (w + hh); }
+    }
+    if (st.alu) {
+      p.buy = true;
+      p.note = [p.note, `покупной фасад: алюминиевый профиль ${st.frame} мм, ${glass ? `стекло ${st.glass}` : `вставка ${p.decorName}`}`].join('; ').replace(/^; /, '');
+    } else {
+      p.sheet = 'МДФ';
+      p.note = [p.note, `МДФ, фрезеровка «${st.mdf}»${glass ? `, под стекло ${st.glass}` : ''}; покраска или плёнка: ${p.decorName}`].filter(Boolean).join('; ');
+    }
+  }
+  if (glassA) c.hw(`Стекло ${st.glass} 4 мм для фасадов, м²`, Math.round(glassA * 100) / 100);
+  if (seal) c.hw('Уплотнитель для стекла, мм', Math.round(seal));
 }
 
 export function hingesFor(h) {
@@ -94,6 +141,7 @@ function applyShape(m, p, c) {
 function finish(m, c) {
   const r = m.rules, trim = r.trim ?? 10;
   if (m.shape) for (const p of c.parts) applyShape(m, p, c);
+  if (m.style && m.type === 'cabinet') applyFronts(m, c);
   const maxL = r.sheetL - 2 * trim, maxW = r.sheetW - 2 * trim;
   const out = [];
   for (const p of c.parts) {
@@ -646,8 +694,8 @@ export function cutList(parts) {
   const map = new Map();
   for (const p of parts) {
     const L = Math.round(p.L * 10) / 10, Wd = Math.round(p.Wd * 10) / 10;
-    const key = [p.name, p.mat, p.decorName, L, Wd, p.T, p.edges.join('/'), p.shapeSig || ''].join('|');
-    const row = map.get(key) || { name: p.name, group: p.group, mat: p.mat, decorName: p.decorName, L, Wd, T: p.T, edges: p.edges, note: p.note || '', qty: 0, keys: [], ...(p.outline ? { outline: p.outline, outlineHoles: p.outlineHoles || [] } : {}) };
+    const key = [p.name, p.mat, p.sheet || '', p.buy ? 1 : 0, p.decorName, L, Wd, p.T, p.edges.join('/'), p.shapeSig || ''].join('|');
+    const row = map.get(key) || { name: p.name, group: p.group, mat: p.mat, ...(p.sheet ? { sheet: p.sheet } : {}), ...(p.buy ? { buy: true } : {}), decorName: p.decorName, L, Wd, T: p.T, edges: p.edges, note: p.note || '', qty: 0, keys: [], ...(p.outline ? { outline: p.outline, outlineHoles: p.outlineHoles || [] } : {}) };
     row.qty++;
     row.keys.push(p.key);
     map.set(key, row);
