@@ -103,6 +103,8 @@ export const HANDLES = {
   gola: { name: 'Gola (без ручек)', hw: null, holes: [], gola: true },
   push: { name: 'Без ручек (push-to-open)', hw: 'Толкатель push-to-open', holes: [] },
 };
+// ручка фасада: своя (doorCfg.hm — заменили одну) или общая из стиля изделия
+export const handleOf = (m, key) => { const k = m.doorCfg?.[key]?.hm; return HANDLES[k] && !HANDLES[k].gola && !HANDLES[m.style?.handle]?.gola ? k : HANDLES[m.style?.handle] ? m.style.handle : 'any'; };
 export const GOLA = 30; // на сколько ниже верх фасада под профилем Gola, мм
 
 // Система фурнитуры (типовые изделия производителей; модели в 3D нарисованы нами, не CAD производителя).
@@ -115,17 +117,25 @@ export const HW_SYSTEMS = {
     hinge: 'Hettich Sensys 8645i 110°', runner: 'Hettich Actro 5D', lift: 'Hettich Lift Advanced HK', under: true, gap: 5 },
 };
 export const BOT_RECESS = 13; // дно ящика под скрытые направляющие — выше низа боков, мм
-export const hwSysOf = (m) => (m?.type !== 'free' && HW_SYSTEMS[m?.rules?.hwSys]) || HW_SYSTEMS.std;
+// вид направляющих можно выбрать отдельно от системы (rules.slide): скрытые — дно ящика утоплено, роликовые и шариковые — на боках
+export const hwSysOf = (m) => {
+  const s = (m?.type !== 'free' && HW_SYSTEMS[m?.rules?.hwSys]) || HW_SYSTEMS.std, k = m?.type !== 'free' && m?.rules?.slide;
+  return !SLIDES[k] || (k === 'under') === !!s.under && k !== 'roller' ? s : { ...s, under: k === 'under', gap: 5, runner: k === 'under' ? s.runner || '' : null, slide: k };
+};
+export const slideOf = (m) => { const s = hwSysOf(m); return s.slide || (s.under ? 'under' : 'ball'); };
 // зазор между боком ящика и корпусом: у скрытых направляющих — свой
 export const runGap = (m) => { const s = hwSysOf(m); return s.under ? s.gap : m.rules.runnerGap; };
 // Название позиции фурнитуры с учётом системы: «Петля накладная, Blum CLIP top BLUMOTION 110°»
 export function hwName(m, base) {
   const s = hwSysOf(m);
+  if (/^Направляющие \d+ мм \(пара\)$/.test(base)) {
+    if (s.slide === 'roller') return base.replace('Направляющие', 'Направляющие роликовые');
+    return s.under ? base.replace('Направляющие', 'Направляющие скрытые') + (s.runner ? `, ${s.runner}` : '') : base;
+  }
   if (!s.hinge) return base;
-  if (base === 'Петля накладная' || base === 'Ответная планка петли') return `${base}, ${s.hinge}`;
-  if (/^Направляющие \d+ мм \(пара\)$/.test(base)) return base.replace('Направляющие', 'Направляющие скрытые') + `, ${s.runner}`;
+  if (/^Петля (накладная|полунакладная|вкладная)$/.test(base) || base === 'Ответная планка петли') return `${base}, ${s.hinge}`;
   if (base === 'Подъёмный механизм (пара)') return `${base}, ${s.lift}`;
-  if (base === 'Захваты скрытых направляющих (пара)') return `${base}, ${s.runner}`;
+  if (base === 'Захваты скрытых направляющих (пара)') return s.runner ? `${base}, ${s.runner}` : base;
   return base;
 }
 // Остров с круглым торцом: ends — какие торцы круглые (r | l | both | none), seat — свес столешницы для сидения
@@ -157,7 +167,11 @@ export const HANDLE_DIRS = { auto: 'Как обычно', v: 'Вертикаль
 
 export const FILLS = { none: 'Пусто', rail: 'Штанга', drawers: 'Ящики' };
 export const FRONTS = { door: 'Дверь', drawer: 'Фасады ящиков', open: 'Открыто' };
-export const BASES = { plinth: 'Цоколь', legs: 'Опоры', none: 'Без основания (навесной)' };
+export const BASES = { plinth: 'Цоколь', legs: 'Опоры', clip: 'Опоры с цоколем на клипсах', wheels: 'Колёса', none: 'Без основания (навесной)' };
+export const FRONT_FITS = { overlay: 'Накладные', inset: 'Вкладные' };
+export const SLIDES = { ball: 'Шариковые', roller: 'Роликовые', under: 'Скрытые' };
+export const HINGE_KINDS = { full: 'Накладная', half: 'Полунакладная', inset: 'Вкладная' };
+export const RUN_LENS = [250, 300, 350, 400, 450, 500, 550, 600];
 export const TOPS = { panel: 'Крыша ЛДСП', countertop: 'Столешница' };
 
 let uid = 0;
@@ -502,7 +516,7 @@ export function normalizeFree(m) {
 export function toFree(m, built) {
   const parts = built.parts;
   // крепёж стыков, петли, ручки и своя фурнитура пересчитаются сами — в список «вручную» не кладём
-  const auto = new Set(['Петля накладная', hwName(m, 'Петля накладная'), ...Object.values(JOINTS).flatMap((j) => j.hw.map(([n]) => n)), ...(m.fit || []).map((f) => fitName(f)), ...Object.values(HANDLES).map((h) => h.hw)]);
+  const auto = new Set([...Object.values(HINGE_KINDS).flatMap((k) => { const n = `Петля ${k.toLowerCase()}`; return [n, hwName(m, n)]; }), ...Object.values(JOINTS).flatMap((j) => j.hw.map(([n]) => n)), ...(m.fit || []).map((f) => fitName(f)), ...Object.values(HANDLES).map((h) => h.hw)]);
   const hwFree = Object.entries(built.hardware).filter(([k]) => !auto.has(k)).map(([name, n]) => ({ name, n }));
   const thin = (p) => { const [, , , w, h, d] = p.box; const ds = [w, h, d].map((v) => Math.abs(v - p.T)); return 'xyz'[ds.indexOf(Math.min(...ds))]; };
   const paint = {}, shape = {}, ops = {}, ids = new Map();

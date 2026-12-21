@@ -119,7 +119,7 @@ th{color:var(--mut);font-weight:600}
 .swc{display:inline-flex}.swc input{width:32px;height:30px;padding:2px;border-radius:8px}
 .view{position:relative;flex:1;min-height:0}
 .view canvas{position:absolute;inset:0}
-.parts{display:grid;grid-template-columns:minmax(200px,290px) minmax(0,1fr);min-height:0}
+.parts{min-height:0}
 .plist{overflow:auto;border-right:1px solid var(--line)}
 .plist table{font-size:13px}
 .plist td,.plist th{padding:7px 8px}.plist td:first-child{white-space:normal}
@@ -144,7 +144,7 @@ tr.lnk.cur td{background:var(--acc2);font-weight:600}
 .addsec select{width:auto}
 .pick button{margin-top:8px}
 @media(max-width:1100px){.app{grid-template-columns:var(--lw,340px) 6px minmax(0,1fr)}.app>.split[data-side=r]{display:none}.side.right{grid-column:1/-1;border-top:1px solid var(--line);max-height:40vh}}
-@media(max-width:720px){.app{grid-template-columns:1fr}.split{display:none}.stage{height:70vh}.parts{grid-template-columns:1fr}.plist{max-height:30vh}.pinfo{grid-template-columns:1fr}.pinfo h3,.pinfo > .pal,.pinfo > .fin,.legend{grid-column:1}.pinfo .kv{grid-row:auto}}
+@media(max-width:720px){.app{grid-template-columns:1fr}.split{display:none}.stage{height:70vh}.plist{max-height:30vh}.pinfo{grid-template-columns:1fr}.pinfo h3,.pinfo > .pal,.pinfo > .fin,.legend{grid-column:1}.pinfo .kv{grid-row:auto}}
 
 /* Окно «Из эскиза» */
 .sk{position:fixed;inset:0;z-index:40;display:grid;grid-template-columns:320px 1fr;background:var(--bg)}
@@ -1719,3 +1719,74 @@ body.pres .valbar{display:none}
 .pf-edges label,.valbar .tog,.vb-l{font-weight:400}
 .valbar{padding-right:46px!important}.valbar .vb-pad{position:absolute;right:7px;bottom:6px}
 .ins-row{gap:14px}.ins-row>span{flex:none}
+
+/* ---- Чертёж детали (partui.js) ---- */
+#parts{padding:0;overflow:hidden}
+.pu{position:relative;height:100%;min-height:0;display:grid;grid-template:"top top" auto "tools svg" minmax(0,1fr) / auto minmax(0,1fr);background:var(--bg)}
+.pu-top{grid-area:top;display:flex;align-items:center;gap:12px;padding:10px 16px;border-bottom:1px solid var(--line);min-height:52px}
+.pu-name{font-size:15px;font-weight:600}
+.pu-dim{font:500 12.5px 'IBM Plex Mono',monospace;color:var(--mut);white-space:nowrap}
+.pu-top .pu-side{margin-left:auto}.pu-side:empty{display:none}
+.pu-top .ic-btn{flex:none}
+.pu-tools{grid-area:tools;display:flex;flex-direction:column;gap:2px;padding:10px 8px;border-right:1px solid var(--line);background:var(--panel);overflow:auto}
+.pu-tools .tb-ic{display:grid;justify-items:center;gap:2px;width:78px;height:auto;padding:6px 2px;border:0;border-radius:10px;background:none;color:var(--ink2);font-size:11px;line-height:1.2}
+.pu-tools .tb-ic svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.5;stroke-linejoin:round;stroke-linecap:round}
+.pu-tools .tb-ic:hover{background:var(--soft)}
+.pu-tools .tb-ic[aria-pressed=true]{background:var(--acc2);color:var(--acc-t)}
+.pu-tools .tb-ic:disabled{opacity:.35}
+.pu-svg{grid-area:svg;width:100%;height:100%;min-height:0;display:block;outline:none;touch-action:none;user-select:none}
+.pu[data-tool=sel] .pu-svg{cursor:default}.pu:not([data-tool=sel]) .pu-svg{cursor:crosshair}
+.pu-body{stroke:var(--ink);stroke-width:1.4}
+.pu-eg{fill:none;stroke:var(--acc);stroke-width:2}.pu-eg.th{stroke-width:4}
+.pu-op{fill:var(--bg);stroke:#8c4a36;stroke-width:1.5}
+.pu-op.blind{fill:#8c4a3640}.pu-op.back{fill:none;stroke-dasharray:4 3}.pu-op.edge{fill:#8c4a3622;stroke-dasharray:5 3}
+.pu-op.on{stroke:var(--acc);stroke-width:2.4}.pu-op.ghost,.pu-fit.ghost{opacity:.6;pointer-events:none}
+.pu-au{fill:#2e2a2518;stroke:#2e2a2590;stroke-width:1}.pu-au.edge{fill:none;stroke-dasharray:3 3}.pu-au.back{fill:none;stroke-dasharray:3 2}
+.pu-fit{stroke:#55585d;stroke-width:.8}.pu-fit.back{opacity:.4}.pu-fit.on{stroke:var(--acc);stroke-width:1.8}
+.pu-dm path{fill:none;stroke:var(--mut);stroke-width:1}.pu-dm rect{fill:var(--bg)}.pu-dm text{font:500 12px 'IBM Plex Mono',monospace;fill:var(--ink);text-anchor:middle}
+.pu-dm:not(.big) path{stroke:var(--acc)}.pu-dm:not(.big) text{fill:var(--acc)}.pu-dm:not(.big),.pu-dm.ghost{pointer-events:none}
+.pu-sd text{font-size:12px;fill:var(--mut);text-anchor:middle}
+.pu-hit,.pu-op.pu-hit{fill:transparent;stroke:transparent;stroke-width:8;cursor:move}
+.pu:not([data-tool=sel]) .pu-hit{pointer-events:none}
+.pu-hd{fill:var(--panel);stroke:var(--acc);stroke-width:1.6;cursor:nwse-resize}.pu-hd[data-hd="1"],.pu-hd[data-hd="3"]{cursor:nesw-resize}
+.pu-gd{stroke:var(--acc);stroke-width:1;stroke-dasharray:2 4;fill:none}
+.pu-dr{fill:var(--acc2);fill-opacity:.4;stroke:var(--acc);stroke-width:1.6}.pu-dp{fill:var(--acc)}
+.pu-hint{position:absolute;left:112px;bottom:12px;max-width:calc(100% - 420px);padding:7px 12px;border-radius:10px;background:color-mix(in srgb,var(--panel) 94%,transparent);border:1px solid var(--line);font-size:12.5px;color:var(--ink2);pointer-events:none}
+.pu-3d{position:absolute;right:14px;bottom:14px;width:210px;height:150px;border:1px solid var(--line);border-radius:14px;overflow:hidden;background:color-mix(in srgb,var(--panel) 92%,transparent)}
+.pu-3d canvas{position:absolute;inset:0;width:100%!important;height:100%!important}
+.pu-pos{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-bottom:6px}.pu-pos.one{grid-template-columns:1fr}
+.pu-f{margin-bottom:8px}
+.pu-cur .row2+.row2{margin-top:6px}
+.pu-list{list-style:none;margin:0;padding:0;display:grid;gap:2px}
+.pu-list li{display:flex;align-items:center;border-radius:9px}.pu-list li.on{background:var(--acc2)}.pu-list li:hover{background:var(--soft)}
+.pu-list button{border:0;background:none;text-align:left;font-size:12.5px;padding:7px 9px;min-height:0;color:var(--ink)}.pu-list button:first-child{flex:1;min-width:0}
+.pu-list .x{color:var(--mut);font-size:16px;line-height:1}
+.chips{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 10px}
+.chips button{border:1px solid var(--line);background:var(--paper);border-radius:999px;padding:5px 11px;font-size:12.5px;min-height:0;color:var(--ink2)}
+.chips button.on{border-color:var(--acc);background:var(--acc2);color:var(--acc-t)}
+.chips small{color:var(--mut);margin-left:3px}
+/* ---- Каталог фурнитуры (hwui.js) ---- */
+.modal .box.wide,#modal .box.wide{width:min(980px,calc(100vw - 48px));max-width:none}
+.hwc-f{display:grid;grid-template-columns:minmax(200px,1fr) auto auto auto auto;gap:12px;align-items:center;margin-bottom:12px}
+.hwc-f label{display:flex;align-items:center;gap:6px;font-size:12.5px;color:var(--mut);margin:0;white-space:nowrap}.hwc-f label input{width:58px;margin:0}
+.hwc-f input[type=search],.hwc-f select{margin:0}
+.hwc-s{margin-bottom:10px}
+.hwc-l{height:min(52vh,520px);overflow:auto;border:1px solid var(--line);border-radius:12px;background:var(--paper)}
+.hwc-l>.hint{padding:16px}
+.hwc-i{display:grid;grid-template-columns:52px minmax(0,1fr) auto auto;gap:12px;align-items:center;padding:8px 12px;border-bottom:1px solid var(--line)}
+.hwc-i:last-child{border-bottom:0}.hwc-i.cur{background:var(--acc2)}
+.hwc-p{display:grid;place-items:center;color:var(--ink2)}
+.hwc-n b{display:block;font-weight:600;font-size:13.5px}.hwc-n small{color:var(--mut);font-size:12.5px}.hwc-n i{font-style:normal;color:var(--acc);font-weight:600}
+.hwc-c{display:flex;align-items:center;gap:5px;margin:0;font-size:12px;color:var(--mut)}.hwc-c input{width:76px;margin:0;text-align:right}
+.hu-j h4{margin:4px 0 8px;font-size:13px}
+@media (max-width:900px){.hwc-f{grid-template-columns:1fr 1fr}.hwc-f input[type=search]{grid-column:1/-1}}
+@media (max-width:720px){.pu{grid-template:"top" auto "svg" minmax(0,1fr) "tools" auto / minmax(0,1fr)}.pu-tools{flex-direction:row;border-right:0;border-top:1px solid var(--line)}.pu-tools .tb-ic{width:64px;flex:none}.pu-3d{display:none}.pu-hint{left:10px;max-width:calc(100% - 20px);bottom:80px}.hwc-i{grid-template-columns:44px minmax(0,1fr) auto}.hwc-c{display:none}}
+#pview,.pu-3d{--pv:transparent}
+.pu-tools .tb-ic span{display:block}
+.tr{flex:1 0 auto}
+.more-in .dims.two+.dims.two,#specs .dims.two+.dims.two{margin-top:10px}
+#specs .dims.two{align-items:end}
+#specs .tog{flex-wrap:wrap}#specs .tog .hint{flex-basis:100%;margin-left:24px}
+#specs .tog input{flex:none}
+#panel:has(.tr)>*{flex-shrink:0}
+.pu-hint{bottom:auto;top:66px}

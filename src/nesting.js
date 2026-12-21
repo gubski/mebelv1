@@ -365,7 +365,7 @@ export function offcuts(free, kerf = 4, min = 200) {
 export function nestGroups(parts, rules, { grain = false } = {}) {
   const groups = new Map();
   parts.forEach((p, idx) => {
-    if (p.mat === 'top' || p.buy) return; // столешница покупается готовой длиной, покупные фасады — готовыми
+    if (p.mat === 'top' || p.mat === 'glass' || p.buy) return; // стекло режут в стекольной мастерской, столешница покупается готовой длиной, покупные фасады — готовыми
     const k = `${p.mat}|${p.T}|${p.decor || ''}|${p.sheet || ''}`;
     if (!groups.has(k)) groups.set(k, { mat: p.mat, T: p.T, decor: p.decor, decorName: p.decorName, ...(p.sheet ? { sheet: p.sheet } : {}), items: [] });
     // длина детали всегда вдоль листа, если учитываем направление текстуры

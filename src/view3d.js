@@ -16,7 +16,7 @@ import { GLTFExporter } from 'three/examples/jsm/exporters/GLTFExporter.js';
 import { texSet, boxUV, SURFACE } from './textures.js';
 import { modelNow, loadModel, placeModel } from './assets.js';
 import { handlePlace } from './drill.js';
-import { FRONT_STYLES, HANDLES, GOLA } from './model.js';
+import { FRONT_STYLES, HANDLES, GOLA, handleOf } from './model.js';
 import { flatProfile } from './shape.js';
 import { roomProps } from './props.js';
 import { hardwarePlace, fitPlace } from './hardware.js';
@@ -181,6 +181,7 @@ export function createView(host, { onPick, onHolo = () => {}, onMove = () => {},
 
   // Материал детали: общий набор карт (цвет, рельеф, блеск) на материал; развёртку в мм делает addBox.
   const matFor = (p) => {
+    if (p.mat === 'glass') return new THREE.MeshPhysicalMaterial({ color: p.color, roughness: 0.04, transmission: real ? 0.92 : 0, transparent: !real, opacity: real ? 1 : 0.35, thickness: p.T * S, ior: 1.5 });
     const isFront = p.mat === 'front';
     const ghost = isFront && fronts === 'ghost';
     // без выбранной текстуры в реалистичном виде — едва заметная структура плиты (ЛДСП не бывает «заливкой»)
@@ -439,6 +440,7 @@ export function createView(host, { onPick, onHolo = () => {}, onMove = () => {},
   }
 
   // Наполнение: штанга, опоры и аксессуары дизайнера.
+  const rubberMat = new THREE.MeshStandardMaterial({ color: '#2c2d30', roughness: 0.75 });
   const metal = new THREE.MeshStandardMaterial({ color: '#b8bcc2', metalness: 0.8, roughness: 0.3 });
   const mirrorMat = new THREE.MeshStandardMaterial({ color: '#c9d6de', metalness: 0.35, roughness: 0.08, emissive: '#3a4a55', emissiveIntensity: 0.25 });
   const rod = (a, b, r = 4) => {
@@ -485,6 +487,14 @@ export function createView(host, { onPick, onHolo = () => {}, onMove = () => {},
       leg.position.set((e.x - m.W / 2) * S, (e.h / 2) * S, (e.z - m.D / 2) * S);
       leg.castShadow = true;
       g.add(leg);
+    }
+    if (e.type === 'wheel') {
+      // мебельное колесо: площадка, вилка и само колесо
+      const r = e.h * 0.375, P0 = [(e.x - m.W / 2) * S, (e.z - m.D / 2) * S];
+      const w = new THREE.Mesh(new THREE.CylinderGeometry(r * S, r * S, 22 * S, 28), rubberMat); w.rotation.z = Math.PI / 2; w.position.set(P0[0], r * S, P0[1]);
+      const pl = new THREE.Mesh(new THREE.BoxGeometry(42 * S, 3 * S, 42 * S), metal); pl.position.set(P0[0], (e.h - 1.5) * S, P0[1]);
+      g.add(w, pl);
+      for (const sx of [-14, 14]) { const f = new THREE.Mesh(new THREE.BoxGeometry(2.5 * S, (e.h - r) * S, 18 * S), metal); f.position.set(P0[0] + sx * S, (r + (e.h - r) / 2) * S, P0[1]); g.add(f); }
     }
     if (e.type === 'hob') {
       // варочная панель: чёрное стекло
@@ -751,7 +761,7 @@ export function createView(host, { onPick, onHolo = () => {}, onMove = () => {},
     return g;
   };
   function addHandle(m, p, target = group) {
-    const kind = m.style?.handle || 'any';
+    const kind = handleOf(m, p.key);
     if (kind === 'push') return;
     handleMat.color.set(m.style.handleColor || '#2a2b2e');
     const [bx, by, bz, bw, bh, bd] = p.box;
@@ -802,7 +812,7 @@ export function createView(host, { onPick, onHolo = () => {}, onMove = () => {},
       lg.position.copy(at(wx, wy, wz)); g.add(lg);
       for (const sgn of [-1, 1]) { const sc = mesh(new THREE.CylinderGeometry(4 * S, 4 * S, 3 * S, 16)); sc.rotation.x = Math.PI / 2; sc.position.copy(hp.vertical ? at(wx, wy + sgn * 22, wz + 4) : at(wx + sgn * 22, wy, wz + 4)); }
     } else {
-      const span = (HANDLES[hp.kind]?.holes || [-64, 64]).reduce((a, b) => Math.max(a, Math.abs(b)), 0) || (L - 20) / 2;
+      const span = hp.span || (HANDLES[hp.kind]?.holes || [-64, 64]).reduce((a, b) => Math.max(a, Math.abs(b)), 0) || (L - 20) / 2;
       const postAt = (sgn, zz) => (hp.vertical ? at(wx, wy + sgn * span, zz) : at(wx + sgn * span, wy, zz));
       if (shape === 'square') {
         along(mesh(new THREE.BoxGeometry(10 * S, L * S, 14 * S))).position.copy(at(wx, wy, wz + 32));
@@ -816,6 +826,11 @@ export function createView(host, { onPick, onHolo = () => {}, onMove = () => {},
       }
     }
     g.traverse((o) => { o.castShadow = true; });
+    if (hp.rot) { // повёрнута: крутим вокруг середины ручки
+      const c0 = at(wx, wy, 0); c0.z = 0;
+      const h = new THREE.Group(); h.position.copy(c0); h.rotation.z = ((p.name === 'Дверь' ? -1 : 1) * hp.rot * Math.PI) / 180;
+      g.position.sub(c0); h.add(g); target.add(h); return;
+    }
     target.add(g);
   }
   // Gola: алюминиевый профиль над фасадом (фасад стал ниже на GOLA): задняя стенка канала и нижняя полка

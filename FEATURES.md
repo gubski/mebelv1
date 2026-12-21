@@ -8,7 +8,7 @@ Status of every feature from the task list, judged by what the code does.
 
 | Stage | Features | Done | Partial | Missing |
 |---|---|---|---|---|
-| 1 | 76 | 29 | 39 | 8 |
+| 1 | 76 | 52 | 17 | 7 |
 | 2 | 65 | 17 | 28 | 20 |
 | 3 | 39 | 7 | 16 | 16 |
 
@@ -59,8 +59,8 @@ Status of every feature from the task list, judged by what the code does.
 
 | ID | Stage | Status | Files | What is lacking / notes |
 |---|---|---|---|---|
-| PNL-1 | 1 | partial | scratch.js | Side / shelf / back / door in free models only, not inside a rule-made cabinet. |
-| PNL-2 | 1 | partial | designer.js | Splitting a compartment adds a shelf; no tap-to-fit in 3D, no vertical panel inside a compartment. |
+| PNL-1 | 1 | done | editui.js, partops.js addPanel | Panel tool (P): vertical, horizontal, front, in any cabinet. |
+| PNL-2 | 1 | done | partops.js openingAt, edit3d.js | Tap an opening: the panel fills it; thickness and front setback are typed. |
 | PNL-3 | 1 | partial | rules.js | Rule-made cabinets rebuild. In free models neighbours do not adjust. |
 | PNL-4 | 1 | missing | rules.js | Sides always stand outside, top and bottom between them. |
 | PNL-5 | 1 | partial | rules.js | Shelf setback, plinth setback and gaps for a whole product, not per panel. |
@@ -81,18 +81,18 @@ Status of every feature from the task list, judged by what the code does.
 
 | ID | Stage | Status | Files | What is lacking / notes |
 |---|---|---|---|---|
-| DRL-1 | 1 | partial | machine.js, rules.js | Engine and data exist (unfinished work), no screen for it yet. |
-| DRL-2 | 1 | partial | machine.js | Same: engine only. |
-| DRL-3 | 1 | partial | machine.js | Same: engine only. |
-| DRL-4 | 1 | partial | machine.js | Same: engine only. |
-| DRL-5 | 1 | partial | drill.js, machine.js | Automatic 5 / 32 mm rows for adjustable shelves. Rows by hand: engine only. |
-| DRL-6 | 1 | partial | drill.js | Automatic fasteners drill both parts. Hardware added by hand drills only its own part. |
+| DRL-1 | 1 | done | partui.js, editui.js drillHere | On the part drawing (tab Parts) or right in 3D (D), on a face or an edge. |
+| DRL-2 | 1 | done | partui.js | Diameter, depth, distance from two chosen edges, typed or dragged. |
+| DRL-3 | 1 | done | partui.js, machine.js | Empty depth = through. |
+| DRL-4 | 1 | done | partui.js, partops.js | Drag, copy, mirror, repeat on identical or paired parts, delete. |
+| DRL-5 | 1 | done | partui.js, machine.js rowOf | A row is one operation: count and pitch, default 5 mm / 32 mm. |
+| DRL-6 | 1 | done | joints.js, fittings.js, drill.js | Joint fasteners drill both parts, hinges and slides drill the door / drawer and the side. |
 | DRL-7 | 2 | partial | machine.js mirrorOp | Engine only. |
 | DRL-8 | 2 | missing | - |  |
 | DRL-9 | 3 | missing | - |  |
-| DRL-10 | 1 | partial | rules.js backMode, machine.js | Automatic back groove changes sizes but is not drawn as a groove on the panels. By hand: engine only. |
+| DRL-10 | 1 | partial | partui.js, rules.js backMode | Own grooves are done. The automatic back groove still has to appear on the side drawings. |
 | DRL-11 | 2 | missing | - |  |
-| DRL-12 | 1 | partial | machine.js | Engine only. |
+| DRL-12 | 1 | done | partui.js, machine.js | Width, depth, offset from an edge, stop distance at each end. |
 | DRL-13 | 2 | partial | machine.js, rules.js | Hob in the island. Others: engine only. |
 | DRL-14 | 2 | partial | rules.js applyShape | Straight corner cut; no rectangular notch. |
 | DRL-15 | 3 | partial | machine.js | Own outline with depth: engine only. |
@@ -104,19 +104,19 @@ Status of every feature from the task list, judged by what the code does.
 
 | ID | Stage | Status | Files | What is lacking / notes |
 |---|---|---|---|---|
-| HRD-1 | 1 | partial | libui.js, model.js | A list of hardware with descriptions. No search by type, brand, size, price together. |
-| HRD-2 | 1 | partial | rules.js, drill.js, hardware.js | Confirmat or cam + dowel for the whole product. No plain dowels, no corner brackets, none by joint. |
-| HRD-3 | 1 | partial | rules.js | Fixed 4 per part. Count does not depend on joint length. |
-| HRD-4 | 1 | partial | rules.js joint | All at once only, not one. |
-| HRD-5 | 1 | partial | drill.js | Works for the whole-product switch. |
+| HRD-1 | 1 | done | hwcat.js, hwui.js | One catalogue: search by words, type, brand, size range, price limit. Prices only from the workshop price list, editable in the row. |
+| HRD-2 | 1 | done | joints.js, hwcat.js, fittings.js | Confirmat, cam + dowel, dowel, screw, corner bracket: per product, per joint, per point; brackets also by a tap. |
+| HRD-3 | 1 | done | joints.js jointPts, hwui.js | Count and spacing by joint length; edge offset and pitch are typed. |
+| HRD-4 | 1 | done | hwui.js, hwcat.js | This point, this joint, or all of them. |
+| HRD-5 | 1 | done | joints.js, drill.js | Holes are computed from the joints, tested on both parts of every joint. |
 | HRD-6 | 2 | missing | - |  |
-| HRD-7 | 1 | partial | rules.js hingeAt, drill.js | Overlay hinge only, count by height. Heights can be stored, no input yet. |
-| HRD-8 | 1 | partial | model.js HW_SYSTEMS | Ball-bearing and concealed, length by depth. No roller slides. |
-| HRD-9 | 1 | partial | model.js HANDLES, drill.js | Many handles, vertical / horizontal, colour. Position and hole spacing are fixed. |
+| HRD-7 | 1 | done | rules.js, drill.js, hwui.js | Full, half, inset; count and exact heights per door. |
+| HRD-8 | 1 | done | model.js SLIDES, rules.js, hardware.js | Roller, ball-bearing, concealed; length by depth or chosen. |
+| HRD-9 | 1 | done | drill.js handleGeom, hwui.js | Own model, position from two edges, rotation, centring, hole spacing per front. |
 | HRD-10 | 2 | partial | model.js | Push handle type and soft-close names; no choice per door. |
 | HRD-11 | 2 | done | model.js, hardware.js | Lift doors with Blum / Hettich lifts. |
-| HRD-12 | 1 | partial | rules.js | Legs. No castors on products, no plinth clips. |
-| HRD-13 | 1 | partial | drill.js | Shelf pins. No glass holders, no hidden brackets. |
+| HRD-12 | 1 | done | rules.js base, hardware.js | Legs, plinth on clips, castors. |
+| HRD-13 | 1 | done | fittings.js, rules.js | Shelf pins, glass holders, hidden brackets. |
 | HRD-14 | 2 | partial | fittings.js, rules.js | Anti-tip brackets; wall rail only by hand (engine). |
 | HRD-15 | 2 | done | model.js ACCESSORIES | Rail, trouser rack, baskets, pantograph. |
 | HRD-16 | 3 | partial | model.js, fittings.js | LED strip in hardware list; no drivers. |
@@ -129,18 +129,18 @@ Status of every feature from the task list, judged by what the code does.
 |---|---|---|---|---|
 | FIL-1 | 1 | done | designer.js, rules.js | 1 to 3 leaves per section. |
 | FIL-2 | 1 | done | model.js DOOR_MECH, main.js doorHtml | Left, right, up, down. |
-| FIL-3 | 1 | missing | rules.js | Overlay only. |
+| FIL-3 | 1 | done | rules.js fronts, main.js | Overlay or inset for the product; hinges follow. |
 | FIL-4 | 1 | done | rules.js gap | One value for all fronts. |
 | FIL-5 | 2 | done | rules.js slidingDoors | Count, overlap, tracks. |
 | FIL-6 | 3 | partial | rules.js | Folding yes; corner doors no. |
 | FIL-7 | 2 | done | model.js FRONT_STYLES | Glass, reeded glass, aluminium, panel; mirror on door. |
 | FIL-8 | 3 | done | model.js FRONT_STYLES | Shaker, frame, fluted, grooves. |
 | FIL-9 | 1 | done | rules.js | Box, bottom, front, slides. |
-| FIL-10 | 1 | partial | rules.js, designer.js | Equal drawers by count. No own heights. |
+| FIL-10 | 1 | done | rules.js drawerHeights, main.js | Equal, or own front heights with the rest shared. |
 | FIL-11 | 3 | done | rules.js inner |  |
-| FIL-12 | 1 | partial | rules.js | Fixed and adjustable. No glass shelves. |
+| FIL-12 | 1 | done | rules.js, main.js secHtml | Fixed, adjustable, glass (glass is ordered separately, not nested on boards). |
 | FIL-13 | 1 | partial | layout.js, designer.js | By size or stretching. No typed share. |
-| FIL-14 | 1 | partial | rules.js backMode | Nailed and groove. No rebate. |
+| FIL-14 | 1 | done | rules.js backMode | Nailed, groove, rebate. |
 | FIL-15 | 2 | partial | rules.js | Plinth only. |
 | FIL-16 | 2 | partial | rules.js, room.js | Worktop with overhang and hob cutout; no joints. |
 

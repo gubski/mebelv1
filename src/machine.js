@@ -90,11 +90,14 @@ export function perfCenters(o) {
 }
 export const PERF_LIMIT = 2500;
 
+// Ряд отверстий: n штук с шагом s от первого (минус — в обратную сторону), dir 'h' | 'v'
+export const rowOf = (o) => Array.from({ length: Math.max(1, Math.min(200, o.n | 0 || 1)) }, (_, i) => i * (+o.s || 32));
+
 // Контуры операции в (h, v): [{ pts, c?: [h, v, d] }] (c — это ровный круг)
 export function opRings(o, H, V) {
   const [cx, cy] = opCenter(o, H, V), a = ((+o.rot || 0) * Math.PI) / 180, cs = Math.cos(a), sn = Math.sin(a);
   const put = (pts) => pts.map(([x, y]) => [cx + x * cs - y * sn, cy + x * sn + y * cs]);
-  if (o.t === 'hole') return o.d > 0 ? [{ pts: circle(cx, cy, o.d / 2), c: [cx, cy, +o.d] }] : [];
+  if (o.t === 'hole') return o.d > 0 ? rowOf(o).map((k) => { const h = cx + (o.dir === 'v' ? 0 : k), v = cy + (o.dir === 'v' ? k : 0); return { pts: circle(h, v, o.d / 2), c: [h, v, +o.d] }; }) : [];
   if (o.t === 'groove') {
     // паз во всю деталь или от/до (a0/a1 — отступы от краёв)
     const hz = o.dir !== 'v', len = hz ? H : V, s0 = +o.a0 || 0, s1 = len - (+o.a1 || 0), w = +o.h || 0;
@@ -129,8 +132,9 @@ const fmt = (v) => String(R1(v)).replace('.', ',');
 // Короткая подпись: «отв. Ø60», «вырез 200×100», «паз 4×8»
 export function opNote(o) {
   const dep = +o.depth > 0 ? `, глубина ${fmt(o.depth)}` : '';
-  if (o.t === 'edge') return `отв. в торце Ø${fmt(o.d)}${dep}`;
-  if (o.t === 'hole') return `отв. Ø${fmt(o.d)}${dep}`;
+  const row = o.n > 1 ? `, ряд ${o.n | 0} шт через ${fmt(Math.abs(o.s || 32))}` : '';
+  if (o.t === 'edge') return `отв. в торце Ø${fmt(o.d)}${dep}${o.n > 1 ? `, ряд ${o.n | 0} шт через ${fmt(Math.abs(o.s2 || 32))}` : ''}`;
+  if (o.t === 'hole') return `отв. Ø${fmt(o.d)}${dep}${row}`;
   if (o.t === 'groove' && o.rebate) return `четверть ${fmt(o.h)}×${fmt(o.depth)}`;
   if (o.t === 'groove') return `паз ${fmt(o.h)}${+o.depth > 0 ? `×${fmt(o.depth)}` : ' насквозь'}`;
   if (o.t === 'perf') return `перфорация ${o.shape === 'slot' ? `${fmt(Math.max(o.len || 40, o.d))}×${fmt(o.d)}` : o.shape === 'square' ? `${fmt(o.d)}×${fmt(o.d)}` : `Ø${fmt(o.d)}`} — ${Math.min(PERF_LIMIT, perfCenters(o).length)} шт${dep}`;
@@ -212,21 +216,34 @@ export function toPart(p, U, V) {
   return sw ? ([u, v]) => [v - ov, u - ou] : ([u, v]) => [u - ou, v - ov];
 }
 
+// Обратно: (x, y) детали → (h, v) чертежа. Нужно, чтобы показать присадку под фурнитуру там же, где ручную.
+export function fromPart(p, ax, box) {
+  const [U, V] = ax === 0 ? [box[4], box[5]] : ax === 1 ? [box[3], box[5]] : [box[3], box[4]], sw = byV(p, U, V);
+  const [ou, ov] = sw ? [(U - p.Wd) / 2, (V - p.L) / 2] : [(U - p.L) / 2, (V - p.Wd) / 2];
+  return ([x, y]) => { const u = sw ? y + ou : x + ou, v = sw ? x + ov : y + ov; return ax === 0 ? [v, u] : [u, v]; };
+}
+
 // ---------- Отверстие в торце ----------
 // { t: 'edge', s: 'h0' | 'h1' | 'v0' | 'v1' — какой торец (по горизонтали или вертикали детали, начало или конец),
-//   u — вдоль торца от начала (au 0), середины (1) или конца (2), z — от середины толщины, d, depth }
-export function edgePos(o, ax, box) {
+//   u — вдоль торца от начала (au 0), середины (1) или конца (2), z — от середины толщины, d, depth, n и s2 — ряд с шагом }
+export function edgePos(o, ax, box, i = 0) {
   const hv = [ax === 0 ? 2 : 0, ax === 1 ? 2 : 1], k = o.s?.[0] === 'v' ? 1 : 0, far = o.s?.[1] === '1', e = hv[k], r = hv[1 - k], len = box[3 + r];
-  const u = o.au === 2 ? len - o.u : o.au === 1 ? len / 2 + o.u : +o.u || 0, at = [0, 0, 0];
+  const u = (o.au === 2 ? len - o.u : o.au === 1 ? len / 2 + o.u : +o.u || 0) + i * (+o.s2 || 32), at = [0, 0, 0];
   at[e] = box[e] + (far ? box[3 + e] : 0); at[r] = box[r] + u; at[ax] = box[ax] + box[3 + ax] / 2 + (+o.z || 0);
   return { at, f: e + (far ? 3 : 0), run: r, len, u, ok: u >= 0 && u <= len };
 }
-// Копия операции для зеркального места: относительно вертикали детали
-export function mirrorOp(o) {
-  const c = JSON.parse(JSON.stringify(o));
-  if (c.ax === 1) c.x = -c.x; else c.ax = c.ax === 2 ? 0 : 2;
+// Копия операции для зеркального места: axis 'h' — слева направо, 'v' — снизу вверх (относительно середины детали)
+export function mirrorOp(o, axis = 'h') {
+  const c = JSON.parse(JSON.stringify(o)), hz = axis !== 'v', k = hz ? 'x' : 'y', a = hz ? 'ax' : 'ay';
+  if (c.t === 'edge') {
+    if ((c.s[0] === 'v') !== hz) c.s = c.s[0] + (c.s[1] === '1' ? 0 : 1); // противоположный торец
+    else { if (c.au === 1) c.u = -c.u; else c.au = c.au === 2 ? 0 : 2; if (c.n > 1) c.s2 = -(+c.s2 || 32); }
+    return c;
+  }
+  if (c[a] === 1) c[k] = -c[k]; else c[a] = c[a] === 2 ? 0 : 2;
   if (c.rot) c.rot = -c.rot;
-  if (c.pts) c.pts = c.pts.map(([x, y]) => [-x, y]);
-  if (c.t === 'groove' && c.dir !== 'v') { const a = c.a0; c.a0 = c.a1; c.a1 = a; }
+  if (c.pts) c.pts = c.pts.map(([x, y]) => (hz ? [-x, y] : [x, -y]));
+  if (c.t === 'hole' && c.n > 1 && (c.dir === 'v') !== hz) c.s = -(+c.s || 32);
+  if (c.t === 'groove' && (c.dir === 'v') !== hz) { const q = c.a0; c.a0 = c.a1; c.a1 = q; }
   return c;
 }

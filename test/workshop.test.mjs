@@ -39,7 +39,7 @@ test('присадка: конфирматы, петли и направляющ
   const side = h.get('side-l');
   assert.ok(side.filter((x) => x.d === 7).length >= 8); // крыша, дно, полки
   const cups = [...h.values()].flat().filter((x) => x.d === 35).length;
-  assert.equal(cups, b.hardware['Петля накладная']);
+  assert.equal(cups, Object.entries(b.hardware).filter(([k]) => k.startsWith('Петля ')).reduce((a, [, v]) => a + v, 0));
   const plates = [...h.values()].flat().filter((x) => x.note === 'планка петли').length;
   assert.equal(plates, cups * 2);
   assert.ok([...h.values()].flat().filter((x) => x.note === 'направляющая').length >= 6 * 2 * 2);

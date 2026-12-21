@@ -10,11 +10,11 @@ export const EDGE_COLORS = { thick: '#e0453a', thin: '#1f5fbf' };
 
 // Отдельная деталь в 3D: длина по X, ширина по Y, толщина по Z; кромки подсвечены цветом.
 export function createPartView(host) {
-  const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
+  const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, preserveDrawingBuffer: true });
   renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
   host.appendChild(renderer.domElement);
   const scene = new THREE.Scene();
-  scene.background = new THREE.Color('#f4f5f7');
+  scene.background = null; // фон — у рамки, чтобы совпадал с темой
   const camera = new THREE.PerspectiveCamera(30, 1, 0.01, 100);
   const controls = new OrbitControls(camera, renderer.domElement);
   controls.enableDamping = true;

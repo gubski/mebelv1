@@ -90,7 +90,7 @@ function checkCabinet(m, add, keysOf, partList) {
   if (P + T + 2 * t + 60 > m.H) {
     add({ id: 'base-h', level: 'error', text: `Высота ${R(m.H)} мм меньше, чем основание ${R(P)} мм + столешница + крыша и дно.`, why: 'Внутри не остаётся места.', fixes: [{ label: `Высота ${R(P + T + 2 * t + 300)} мм`, apply: (m) => { m.H = R(P + T + 2 * t + 300); } }] });
   } else if (P > m.H * 0.3) {
-    add({ id: 'base-tall', text: `${r.base === 'legs' ? 'Опоры' : 'Цоколь'} ${R(P)} мм — почти треть высоты изделия.`, fixes: [{ label: `${r.base === 'legs' ? 'Опоры' : 'Цоколь'} 100 мм`, apply: (m) => { m.rules[m.rules.base === 'legs' ? 'legH' : 'plinth'] = 100; } }] });
+    add({ id: 'base-tall', text: `${r.base === 'plinth' ? 'Цоколь' : 'Опоры'} ${R(P)} мм — почти треть высоты изделия.`, fixes: [{ label: `${r.base === 'plinth' ? 'Цоколь' : 'Опоры'} 100 мм`, apply: (m) => { m.rules[m.rules.base !== 'plinth' ? 'legH' : 'plinth'] = 100; } }] });
   }
 
   // Секции должны помещаться в ширину.

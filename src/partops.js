@@ -129,7 +129,7 @@ export function mapOp(o, axA, boxA, axB, boxB, dir) {
   if (o.t === 'edge') { // торец: куда смотрел, вдоль чего идёт отсчёт, в какую сторону толщина
     const k = o.s[0] === 'v' ? 1 : 0, out = dir(e(k ? vA : hA, o.s[1] === '1' ? 1 : -1)), run = dir(e(k ? hA : vA)), i = axisOf(out), r = axisOf(run), nn = dir(e(axA));
     c.s = `${i === vB ? 'v' : 'h'}${out[i] > 0 ? 1 : 0}`;
-    if (run[r] < 0) { if (o.au === 1) c.u = -o.u; else c.au = o.au === 2 ? 0 : 2; }
+    if (run[r] < 0) { if (o.n > 1) c.s2 = -(+o.s2 || 32); if (o.au === 1) c.u = -o.u; else c.au = o.au === 2 ? 0 : 2; }
     if (nn[axB] < 0 && o.z) c.z = -o.z;
     return c;
   }
@@ -140,6 +140,7 @@ export function mapOp(o, axA, boxA, axB, boxB, dir) {
   c.ax = swap ? anc(aV, v2[0]) : anc(aH, h2[0]); c.ay = swap ? anc(aH, h2[1]) : anc(aV, v2[1]);
   setCenter(c, nx, ny, HB, VB);
   if ((o.side || '+') === '-' !== N[axB] < 0) c.side = '-'; else if (o.side || N[axB] < 0) c.side = '+';
+  if (o.t === 'hole' && o.n > 1) { const now = flat(o.dir === 'v' ? V : H), k = Math.abs(now[0]) > 0.5 ? 0 : 1; c.dir = k ? 'v' : 'h'; if (now[k] < 0) c.s = -(+o.s || 32); }
   if (o.t === 'groove') {
     const old = o.dir === 'v' ? V : H, now = flat(old), k = Math.abs(now[0]) > 0.5 ? 0 : 1;
     c.dir = k ? 'v' : 'h';
@@ -389,20 +390,14 @@ export function setGap(m, built, key, face, v) {
 
 // Отверстие (или ряд) по щелчку в 3D: at — точка в мм изделия, f — грань коробки 0–5. q = { d, depth, n, step, dir: 'v' | 'h' }
 export function drillOps(p, { at, f }, q) {
-  const ax = thickAx(p), b = p.box, hv = [ax === 0 ? 2 : 0, ax === 1 ? 2 : 1], [H, V] = sizeHV(ax, b), n = Math.max(1, q.n | 0), out = [], T = b[3 + ax];
+  const ax = thickAx(p), b = p.box, hv = [ax === 0 ? 2 : 0, ax === 1 ? 2 : 1], [H, V] = sizeHV(ax, b), T = b[3 + ax], step = q.step || 32;
+  const row = (from, len) => { const n = Math.min(Math.max(1, q.n | 0), Math.floor((step > 0 ? len - from : from) / Math.abs(step) + 1e-6) + 1); return Math.max(1, n); };
   if (f % 3 === ax) {
-    const x0 = at[hv[0]] - b[hv[0]], y0 = at[hv[1]] - b[hv[1]];
-    for (let i = 0; i < n; i++) {
-      const x = x0 + (q.dir === 'h' ? i * q.step : 0), y = y0 + (q.dir === 'h' ? 0 : i * q.step);
-      if (x < 0 || y < 0 || x > H || y > V) break;
-      const o = { id: newId('o'), t: 'hole', d: q.d, depth: q.depth > 0 && q.depth < T ? q.depth : 0, x: 0, y: 0, ax: x0 > H / 2 ? 2 : 0, ay: y0 > V / 2 ? 2 : 0, side: f < 3 ? '-' : '+' };
-      setCenter(o, x, y, H, V); out.push(o);
-    }
-    return out;
+    const x = at[hv[0]] - b[hv[0]], y = at[hv[1]] - b[hv[1]], n = q.dir === 'h' ? row(x, H) : row(y, V);
+    return [setCenter({ id: newId('o'), t: 'hole', d: q.d, depth: q.depth > 0 && q.depth < T ? q.depth : 0, x: 0, y: 0, ax: x > H / 2 ? 2 : 0, ay: y > V / 2 ? 2 : 0, side: f < 3 ? '-' : '+', ...(n > 1 ? { n, s: step, dir: q.dir === 'h' ? 'h' : 'v' } : {}) }, x, y, H, V)];
   }
-  const k = f % 3 === hv[0] ? 0 : 1, r = hv[1 - k], len = b[3 + r], u0 = at[r] - b[r], z = Math.round(at[ax] - b[ax] - T / 2);
-  for (let i = 0; i < n; i++) { const u = u0 + i * q.step; if (u > len) break; out.push({ id: newId('o'), t: 'edge', s: `${k ? 'v' : 'h'}${f < 3 ? 0 : 1}`, au: u0 > len / 2 ? 2 : 0, u: R1(u0 > len / 2 ? len - u : u), z: Math.abs(z) < 4 ? 0 : z, d: Math.min(q.d, T - 4), depth: q.depth > 0 ? q.depth : 30 }); }
-  return out;
+  const k = f % 3 === hv[0] ? 0 : 1, r = hv[1 - k], len = b[3 + r], u = at[r] - b[r], z = Math.round(at[ax] - b[ax] - T / 2), n = row(u, len), far = u > len / 2;
+  return [{ id: newId('o'), t: 'edge', s: `${k ? 'v' : 'h'}${f < 3 ? 0 : 1}`, au: far ? 2 : 0, u: R1(far ? len - u : u), z: Math.abs(z) < 4 ? 0 : z, d: Math.min(q.d, T - 4), depth: q.depth > 0 ? q.depth : 30, ...(n > 1 ? { n, s2: step } : {}) }];
 }
 
 // Какая деталь перекрывает другую в углу. Хранится как m.flip['end|face'] и применяется при построении (rules.js).

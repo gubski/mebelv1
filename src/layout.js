@@ -35,7 +35,7 @@ export function distribute(total, items, key, pinnedId = null) {
 export const cabW = (m) => m.W - (m.island ? ({ r: 1, l: 1, both: 2, none: 0 }[m.island.ends] ?? 1) * (m.D / 2) : 0);
 export const innerWidth = (m) => cabW(m) - (m.sections.length + 1) * m.rules.t;
 // Высота основания (цоколь или опоры) и столешницы над корпусом.
-export const baseH = (m) => (m.rules.base === 'plinth' ? m.rules.plinth : m.rules.base === 'legs' ? m.rules.legH : 0);
+export const baseH = (m) => (m.rules.base === 'plinth' ? m.rules.plinth : ['legs', 'clip', 'wheels'].includes(m.rules.base) ? m.rules.legH : 0);
 export const topH = (m) => (m.rules.top === 'countertop' ? m.rules.topT : 0);
 export const innerHeight = (m, sec) => m.H - baseH(m) - topH(m) - (sec.comps.length + 1) * m.rules.t;
 

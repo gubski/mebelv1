@@ -2,7 +2,7 @@ import { cutList } from './rules.js';
 import { zipSync } from 'fflate';
 import { tr, trText } from './i18n.js';
 
-export const MAT_NAMES = { body: 'ЛДСП корпус', front: 'ЛДСП фасад', box: 'ЛДСП ящики', back: 'ХДФ', top: 'Столешница' };
+export const MAT_NAMES = { body: 'ЛДСП корпус', front: 'ЛДСП фасад', box: 'ЛДСП ящики', back: 'ХДФ', top: 'Столешница', glass: 'Стекло' };
 // материал детали / строки раскроя / группы листов: фасады из МДФ и покупные — отдельно
 export const matName = (p) => (p.sheet ? `${p.sheet} фасад` : p.buy ? 'Фасад покупной' : MAT_NAMES[p.mat] || p.mat);
 const fmt = (v) => String(Math.round(v * 10) / 10).replace('.', ',');

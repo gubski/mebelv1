@@ -3,7 +3,7 @@
 // face: 'A' — пласть (рисуется сплошным кругом), 'B' — внутренняя сторона фасада (пунктир), 'E1'…'E4' — торцы (x = 0, x = L, y = 0, y = Wd); side — понятное название стороны.
 // Правила упрощённые (система 32): конфирмат Ø7/Ø5, чашка петли Ø35, планка петли и направляющие Ø5.
 
-import { HANDLES, runGap, hwSysOf } from './model.js';
+import { handleOf, HANDLES, runGap, hwSysOf } from './model.js';
 import { hingeAt } from './rules.js';
 import { pointHoles, thickAx, uvOf } from './joints.js';
 import { SIDES, toPart } from './machine.js';
@@ -48,7 +48,7 @@ export function drillMap(m, built) {
       .sort((a, b) => Math.abs(a.box[0] + a.box[3] / 2 - edgeX) - Math.abs(b.box[0] + b.box[3] / 2 - edgeX))[0];
     if (vp && dp.fold !== 2) { // у второй половины гармошки петли к первой половине, не к корпусу
       const side = vp.box[0] + vp.box[3] / 2 < edgeX ? 'правая сторона' : 'левая сторона';
-      for (const yy of ys) for (const o of [-16, 16]) add(vp, { x: dy + yy + o - vp.box[1], y: vp.Wd - 37, d: 5, depth: 12, face: 'A', side, note: 'планка петли' });
+      for (const yy of ys) for (const o of [-16, 16]) add(vp, { x: dy + yy + o - vp.box[1], y: vp.Wd - 37 - (dp.hk === 'inset' ? dp.box[5] : 0), d: 5, depth: 12, face: 'A', side, note: 'планка петли' });
     }
     handleHoles(m, dp, add, 'door');
   }
@@ -94,8 +94,22 @@ function handleX(m, p) {
 // Где ручка и как повёрнута, в системе детали (x — вдоль L, y — вдоль Wd).
 // vertical — вертикально в мире. У двери L — высота, у фасада ящика L — ширина.
 // Распашная дверь: у края против петель; подъёмная — внизу по центру; откидная — вверху по центру.
-function handleGeom(m, p) {
-  const h = HANDLES[m.style?.handle] || HANDLES.any;
+export function handleGeom(m, p) {
+  const h0 = HANDLES[handleOf(m, p.key)], hp = m.doorCfg?.[p.key]?.hp;
+  if (m.doorCfg?.[p.key]?.handle === 'none') return null;
+  // своё межцентровое расстояние: скоба становится длиннее или короче на ту же величину
+  const cc0 = h0.holes.length > 1 ? h0.holes[1] - h0.holes[0] : 0, cc = cc0 && hp?.cc > 0 ? +hp.cc : cc0;
+  const h = cc === cc0 ? h0 : { ...h0, holes: [-cc / 2, cc / 2], len: h0.len + cc - cc0 };
+  const g = autoHandle(m, p, h);
+  if (!g || !hp) return g;
+  // своё место: hp.x — от низа (двери) или от левого края (ящика), hp.y — вторая координата; ax/ay — от какого края
+  const at = (a, v, len, d) => (v == null || v === '' ? d : a === 1 ? len / 2 + +v : a === 2 ? len - v : +v);
+  // отверстия не выходят за фасад: место ограничено, даже если дверь потом стала меньше
+  const a = ((+hp.rot || 0) * Math.PI) / 180, span = Math.max(0, ...h.holes.map(Math.abs)), alongX = (p.name === 'Дверь') === g.vertical;
+  const lim = (v, len, q) => { const e = span * Math.abs(q) + 8; return len < 2 * e ? len / 2 : Math.min(len - e, Math.max(e, v)); };
+  return { ...g, x: lim(at(hp.ax, hp.x, p.L, g.x), p.L, alongX ? Math.cos(a) : Math.sin(a)), y: lim(at(hp.ay, hp.y, p.Wd, g.y), p.Wd, alongX ? Math.sin(a) : Math.cos(a)), rot: +hp.rot || 0 };
+}
+function autoHandle(m, p, h) {
   if (p.name === 'Дверь') {
     if (p.fold === 1) return null; // у гармошки ручка на второй половине
     const mech = p.mech || 'hinge';
@@ -113,12 +127,13 @@ function handleHoles(m, p, add) {
   const g = handleGeom(m, p);
   if (!g || !g.h.holes.length) return;
   const alongX = (p.name === 'Дверь') === g.vertical;
-  for (const o of g.h.holes) add(p, { x: g.x + (alongX ? o : 0), y: g.y + (alongX ? 0 : o), d: 5, depth: 'сквозное', face: 'A', side: 'лицо, насквозь', note: g.h.name.toLowerCase() });
+  const a = ((g.rot || 0) * Math.PI) / 180, c = Math.cos(a), s = Math.sin(a), R = (v) => Math.round(v * 10) / 10;
+  for (const o of g.h.holes) add(p, { x: R(g.x + (alongX ? o * c : -o * s)), y: R(g.y + (alongX ? o * s : o * c)), d: 5, depth: 'сквозное', face: 'A', side: 'лицо, насквозь', note: g.h.name.toLowerCase() });
 }
 
 // Где на детали стоит ручка (для 3D): центр в системе детали и ориентация в мире.
 export function handlePlace(m, p) {
   const g = handleGeom(m, p);
   if (!g || !g.h.len) return null;
-  return { x: g.x, y: g.y, vertical: g.vertical, len: g.h.len, kind: m.style.handle };
+  return { x: g.x, y: g.y, vertical: g.vertical, len: g.h.len, kind: handleOf(m, p.key), rot: g.rot || 0, span: Math.max(0, ...g.h.holes.map(Math.abs)) };
 }

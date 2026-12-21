@@ -26,7 +26,7 @@ export const ED_TOOLS = [
   ['measure', 'Измерить (T): точка за точкой — расстояние, угол, площадь', 'Измерить', '<path d="M3 15.5L15.5 3 21 8.5 8.5 21z"/><path d="M7 11.5l2 2M10 8.5l3 3M13 5.5l2 2"/>'],
 ];
 
-export function createEditUI({ view, bar, get, setSel, commit, stepBack, note, onDrill, afterTool = () => {}, addPanelExtra = null }) {
+export function createEditUI({ view, bar, get, setSel, commit, stepBack, note, onDrill, afterTool = () => {}, addPanelExtra = null, labelOf = null }) {
   const S = {
     tool: 'sel', axis: 0, from: 0, sub: null, group: null, hidden: new Set(), last: null, unit: get0(UNIT) || 'mm', pad: get0(PAD) === '1' || matchMedia?.('(pointer:coarse)').matches,
     panel: { kind: 'v', t: '', setback: 0 }, arr: { mode: 'row', n: [2, 1, 1], step: [100, 100, 100], cn: 6, total: 360, axis: 1, turn: true }, drill: { d: 5, depth: 12, n: 1, step: 32, dir: 'v' }, meas: null, angle: 90,
@@ -122,7 +122,8 @@ export function createEditUI({ view, bar, get, setSel, commit, stepBack, note, o
 
   // ---------- инструмент ----------
   function setTool(t, keep = false) {
-    if (S.tool === t && t !== 'sel') { if (keep) return; t = 'sel'; }
+    if (S.tool === t && t !== 'sel') { if (keep) { renderBar(); return; } t = 'sel'; }
+    if (!keep || t !== 'drill') S.fit = null;
     S.tool = t; S.sub = null; S.meas = null;
     if (t === 'mirror') { const { m } = get(); ed.st.mirror = { ...ed.st.mirror, at: [m.W, m.H, m.D][ed.st.mirror.axis] / 2 }; }
     ed.st.drillD = S.drill.d; ed.setTool(t); afterTool(t); renderBar();
@@ -148,7 +149,8 @@ export function createEditUI({ view, bar, get, setSel, commit, stepBack, note, o
     if (S.tool === 'size') r.push(...(one ? [0, 1, 2].map((i) => lab(AXN[i], inp(`sz${i}`, show(one.box[3 + i]), '', 72, AXT[i]))) : ['<span class="vb-t">Выберите одну деталь</span>']), one ? `<select data-ed-s="from" title="Какая сторона остаётся на месте">${[['0', 'Держать начало'], ['1', 'Держать середину'], ['2', 'Держать конец']].map(([v, t]) => `<option value="${v}" ${+v === S.from ? 'selected' : ''}>${t}</option>`).join('')}</select>` : '', snapHtml());
     if (S.tool === 'mirror') r.push(axBtns(ed.st.mirror.axis, 'maxis'), lab('Плоскость', inp('mir', show(ed.st.mirror.at), '', 72, 'Где стоит плоскость, от начала изделия')), btn('mir-mid', 'Середина', 'Плоскость — посередине изделия'), `<label class="tog"><input type="checkbox" data-ed-c="mcopy" ${ed.st.mirror.copy ? 'checked' : ''}> Оставить оригинал</label>`, btn('mir-go', 'Отразить', '', 'primary'));
     if (S.tool === 'panel') r.push(`<div class="seg">${Object.entries(P.PANEL_KINDS).map(([k, v]) => `<button data-ed="pkind" data-v="${k}" aria-pressed="${S.panel.kind === k}">${v}</button>`).join('')}</div>`, lab('Толщина', inp('pt', S.panel.t || show(m.rules.t || 18), '', 56)), S.panel.kind === 'f' ? '' : lab('Отступ спереди', inp('pback', show(+S.panel.setback || 0), '0', 56)), '<span class="vb-t">Щёлкните по проёму</span>');
-    if (S.tool === 'drill') r.push(lab('Ø', inp('dd', show(S.drill.d), '', 50, 'Диаметр')), lab('Глубина', inp('ddep', S.drill.depth ? show(S.drill.depth) : '', 'насквозь', 70, 'Пусто — насквозь')), lab('Штук', inp('dn', String(S.drill.n), '', 44)), ...(S.drill.n > 1 ? [lab('Шаг', inp('dst', show(S.drill.step), '', 50)), `<div class="seg">${[['v', '↕'], ['h', '↔']].map(([k, t]) => `<button data-ed="ddir" data-v="${k}" aria-pressed="${S.drill.dir === k}" title="${k === 'v' ? 'Ряд вверх' : 'Ряд вбок'}">${t}</button>`).join('')}</div>`] : []), btn('dpins', 'Ряд под полки 5/32', 'Отверстия под полкодержатели: Ø5, шаг 32 мм'));
+    if (S.tool === 'drill' && S.fit) r.push(`<span class="vb-t">Щёлкните по детали, где поставить: <b>${esc(S.fit.name)}</b></span>`, btn('fit-done', 'Готово'));
+    else if (S.tool === 'drill') r.push(lab('Ø', inp('dd', show(S.drill.d), '', 50, 'Диаметр')), lab('Глубина', inp('ddep', S.drill.depth ? show(S.drill.depth) : '', 'насквозь', 70, 'Пусто — насквозь')), lab('Штук', inp('dn', String(S.drill.n), '', 44)), ...(S.drill.n > 1 ? [lab('Шаг', inp('dst', show(S.drill.step), '', 50)), `<div class="seg">${[['v', '↕'], ['h', '↔']].map(([k, t]) => `<button data-ed="ddir" data-v="${k}" aria-pressed="${S.drill.dir === k}" title="${k === 'v' ? 'Ряд вверх' : 'Ряд вбок'}">${t}</button>`).join('')}</div>`] : []), btn('dpins', 'Ряд под полки 5/32', 'Отверстия под полкодержатели: Ø5, шаг 32 мм'));
     if (S.tool === 'measure') { const q = S.meas; r.push(q ? `<span class="vb-m">${q.dist != null ? `<b>${show(q.dist)} ${uName()}</b> <small>${AXN.map((a, i) => `${a} ${show(q.dx[i])}`).join(' · ')}</small>` : 'Щёлкните вторую точку'}${q.angle != null ? ` · угол <b>${n1(q.angle)}°</b> · площадь <b>${(Math.round(q.area * 1000) / 1000).toString().replace('.', ',')} м²</b> · путь ${show(q.path)}` : ''}</span>` : '<span class="vb-t">Щёлкните точку: углы и середины подсвечиваются</span>', q ? btn('meas0', 'Сначала') : ''); }
     if (S.tool !== 'sel' && S.tool !== 'frame' && S.tool !== 'measure' && S.tool !== 'panel' && S.tool !== 'drill' && !n) { r.length = 0; r.push('<span class="vb-t">Выберите деталь щелчком. Несколько — с Ctrl или рамкой</span>'); }
     if (S.group) r.push(`<span class="vb-t">Внутри группы</span>${btn('gout', 'Выйти', 'Esc')}`);
@@ -185,6 +187,7 @@ export function createEditUI({ view, bar, get, setSel, commit, stepBack, note, o
     if (/^dist-/.test(a)) { let g = 0; act((q, b) => { g = P.distributeParts(q, b, k, +a.split('-')[1]); }); note(`Промежутки по ${n1(g)} мм.`); }
     if (a === 'group' && k.length > 1) { act((q) => { P.groupParts(q, k); }); note('Группа собрана. Двойной щелчок — править внутри.'); }
     if (a === 'ungroup') { const g = P.groupOf(m, k[0]); if (g) act((q) => { P.ungroup(q, g.id); }); }
+    if (a === 'fit-done') setTool('sel');
     if (a === 'gout') { S.group = null; setSel([]); }
     if (a === 'hide') hide(k); if (a === 'iso') isolate(k); if (a === 'showall') showAll(); if (a === 'zoomsel') view.zoomTo(k); if (a === 'del') del();
     if (a === 'axis') { S.axis = +v; if (S.last) S.last.fresh = false; renderBar(); }
@@ -301,7 +304,7 @@ export function createEditUI({ view, bar, get, setSel, commit, stepBack, note, o
     const f = (l, id, v, title = '') => (lock ? `<div class="ins-v"><span>${l}</span><b>${n1(v)}</b></div>` : `<label class="ins-v ed"><span>${l}</span><input type="text" inputmode="decimal" autocomplete="off" data-pf="${id}" value="${n1(v)}" title="${esc(title)}"></label>`);
     const g = lock ? null : P.gapsOf(m, built, p.key), GN = ['Слева', 'Снизу', 'Сзади', 'Справа', 'Сверху', 'Спереди'];
     const ed4 = lock || p.mat === 'back' || p.mat === 'glass' ? '' : `<div class="pf-edges"><span class="cap">Кромка</span>${['спереди / сверху', 'сзади / снизу', 'начало', 'конец'].map((_, i) => { const v = +p.edges[i] || 0, own = !EDGE.includes(v); return `<label title="${esc(edgeName(p, i))}"><span>${esc(edgeName(p, i))}</span><select data-pe="${i}">${EDGE.map((q) => `<option value="${q}" ${q === v ? 'selected' : ''}>${q ? `${n1(q)} мм` : 'нет'}</option>`).join('')}<option value="own" ${own ? 'selected' : ''}>${own ? `${n1(v)} мм` : 'своя…'}</option></select></label>`; }).join('')}<button data-ed2="edges-all" title="Одна и та же кромка на все стороны">На все стороны</button></div>`;
-    return `<label class="pf-name"><span class="cap">Название</span><input type="text" data-pf="name" value="${esc(p.label || p.name)}" maxlength="60"></label>
+    return `<label class="pf-name"><span class="cap">Название</span><input type="text" data-pf="name" value="${esc(p.label || ((get().m.free || []).some((x) => x.id === p.key) ? p.name : ''))}" placeholder="${esc(labelOf ? labelOf(p.key) : p.name)}" maxlength="60"></label>
       <div class="ins-grid3 pf">${f('Длина', `s${la}`, p.box[3 + la])}${f('Ширина', `s${wa}`, p.box[3 + wa])}${f('Толщина', `s${t}`, p.box[3 + t], 'Соседние детали подгонятся')}</div>
       <div class="ins-grid3 pf">${f('X — слева', 'x0', p.box[0])}${f('Y — от пола', 'x1', p.box[1])}${f('Z — сзади', 'x2', p.box[2])}</div>
       ${g ? `<details class="more pf-g" data-open="gaps"><summary>Отступы до соседей</summary><div class="more-in"><div class="ins-grid2">${[0, 3, 1, 4, 2, 5].map((i) => f(GN[i], `g${i}`, g[i].d, 'Точный зазор: сдвинется только эта сторона')).join('')}</div></div></details>` : ''}

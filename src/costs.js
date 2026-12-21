@@ -28,6 +28,11 @@ export function billOfMaterials(parts, hardware, rules, opts = {}) {
   });
   if (sheets.length) out.push({ group: 'Плитные материалы', rows: sheets });
 
+  // стекло заказывают в размер: площадь по толщине
+  const gl = new Map();
+  for (const p of parts) if (p.mat === 'glass') { const q = gl.get(p.T) || { a: 0, n: 0 }; q.a += (p.L * p.Wd) / 1e6; q.n++; gl.set(p.T, q); }
+  if (gl.size) out.push({ group: 'Стекло', rows: [...gl].map(([T, q]) => ({ name: `Стекло закалённое ${T} мм`, qty: r2(q.a), unit: 'м²', note: `${q.n} шт в размер, края полированные`, key: `glass|${T}` })) });
+
   // покупные фасады (алюминиевая рамка): штуками по размерам
   const bought = parts.filter((p) => p.buy);
   if (bought.length) {
