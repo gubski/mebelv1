@@ -16,7 +16,7 @@ This policy explains what data the «Мебель 3D» (Furniture 3D) program (t
 On your device:
 
 - **projects** (furniture and rooms): sizes, parts, materials, names you type, thumbnails;
-- **library** ("Downloads"): colours and textures (pictures) you added and their descriptions;
+- **library** ("Library"): colours and textures (pictures) you added and their descriptions;
 - **settings**: language, theme, interface mode, window size, recent colours, the record that you accepted the terms;
 - **texture cache** — pictures the Program drew itself so it does not have to draw them again;
 - in the desktop version — an **export log** (which files you saved and where).
@@ -41,7 +41,7 @@ The key you enter for the AI assistant is stored only on this device: in the des
 
 ## 5. How long data is kept
 
-Until you delete it. You can delete projects and the library in the "My files" tab (in the desktop version — to the Trash), the cache in "My files → Program memory", and everything at once by removing the Program and its folders (or clearing the site data in the browser).
+Until you delete it. You can delete projects and the library on "Home" (projects) and in "Settings" (library) (in the desktop version — to the Trash), the cache in "Settings → Program memory", and everything at once by removing the Program and its folders (or clearing the site data in the browser).
 
 ## 6. Your rights
 

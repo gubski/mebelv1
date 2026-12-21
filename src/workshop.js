@@ -258,7 +258,8 @@ export function createWorkshop(host, { get, commit, goto3d, setScope = () => {},
     if (el.dataset.stylec) commit((m) => { m.style[el.dataset.stylec] = el.value; });
   });
   addEventListener('afterprint', () => document.body.classList.remove('print-ws'));
-  return { render };
+  // setSec — раздел из строки вкладок «Производства»; roomOk — есть ли раздел у всего помещения
+  return { render, st, setSec: (k) => { if (k in SECTIONS) st.sec = k; }, roomOk: (k) => ROOM_SECTIONS.includes(k) };
 }
 
 export const roomOf = (m) => ({ W: Math.max(3000, m.W + 600), D: 3000, H: 2700, x: 300, ...(m.room || {}) });

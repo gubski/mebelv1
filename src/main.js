@@ -208,7 +208,7 @@ const roomUI = createRoomUI({
 const THEMEKEY = 'mebel3d.theme';
 function setTheme(dark) {
   document.body.classList.toggle('dark', dark);
-  document.querySelector('[data-act="theme"]')?.setAttribute('aria-pressed', String(dark));
+  document.querySelectorAll('[data-act="theme"]').forEach((b) => b.setAttribute('aria-pressed', String(dark)));
   view.setDark(dark); rview?.setDark(dark);
   try { localStorage.setItem(THEMEKEY, dark ? 'dark' : 'light'); } catch (e) { /* нет хранилища */ }
 }
@@ -581,31 +581,41 @@ const ST_ICON = {
   'ai-room': '<rect x="3" y="6" width="18" height="13" rx="2"/><path d="M6 16l4-4 3 3 2-2 3 3"/><path d="M8 6l1.5-2.5h5L16 6"/>',
 };
 const stCard = (k, title, text, ai = false) => `<button class="card${ai ? ' ai-card' : ''}" data-st="${k}"><svg class="st-ic" viewBox="0 0 24 24" aria-hidden="true">${ST_ICON[k]}</svg><b>${esc(title)}${ai ? ' <span class="ai-tag">ИИ</span>' : ''}</b><span>${esc(text)}</span></button>`;
-function openStart() {
-  const st = $('#start');
-  const hasSaved = (() => { try { return !!localStorage.getItem(KEY); } catch (e) { return false; } })();
-  st.innerHTML = `<div class="start-box" role="dialog" aria-modal="true" aria-label="Начало работы">
-    <div class="st-head"><button class="back" data-st="back" hidden>← Назад</button><h1>Что будем делать?</h1></div>
-    <p class="st-sub">Мебель 3D — от эскиза до раскроя и присадки. Всё считается на этом компьютере.</p>
-    <h2 class="st-grp">Мебель</h2>
+// «Главная»: что открыто сейчас, создать новое (карточки, каталог с размерами), все проекты
+function openStart() { setTab('home'); }
+function contCard(kind) {
+  const isRoom = kind === 'room', o = isRoom ? RM : furn;
+  if (!o) return '';
+  const th = o.pid && thumbs.get(o.pid);
+  const what = isRoom ? `Помещение · ${RM.room.W}×${RM.room.D} мм · модулей и техники: ${RM.items.length}` : `Изделие · ${esc(PRODUCTS[furn.kind]?.name || 'Своё изделие')} · ${furn.W}×${furn.H}×${furn.D} мм`;
+  return `<button class="cont-card" data-st="${isRoom ? 'room-continue' : 'continue'}">${th ? `<img src="${esc(th)}" alt="">` : `<span class="nt">${isRoom ? 'План' : 'Изделие'}</span>`}
+    <span class="cc-t"><b>${esc(o.name)}</b><span>${what}</span><span class="cc-go">Продолжить →</span></span></button>`;
+}
+function drawHome() {
+  const st = $('#home .home-new');
+  st.innerHTML = `<div class="start-box home-box">
+    <section class="home-sec home-cont"><h2>Открыто сейчас</h2><div class="cont-cards">${contCard('furn')}${contCard('room')}</div></section>
+    <section class="home-sec">
+    <div class="st-head"><button class="back" data-st="back" hidden>← Назад</button><h2>Создать</h2></div>
+    <h3 class="st-grp">Мебель</h3>
     <div class="cards">
       ${stCard('pick', 'Выбрать изделие', `Шкафы, прихожие, кухня, ванная, столы — ${Object.keys(PRODUCTS).length - 1} видов с картинками. Потом поменяете всё что нужно.`)}
       ${stCard('sketch', 'По эскизу или чертежу', 'Фото, скан, PDF или снимок экрана. Программа сама найдёт перегородки, двери и ящики.')}
       ${stCard('ai-piece', 'По фото мебели', 'Фото готовой мебели или эскиз от руки → модель из каталога программы. Онлайн, по вашему ключу Claude.', true)}
       ${stCard('free', 'Собрать с нуля', 'Из отдельных панелей, как конструктор: для мебели, которой нет в списке.')}
     </div>
-    <h2 class="st-grp">Помещение</h2>
+    <h3 class="st-grp">Помещение</h3>
     <div class="cards three">
       ${stCard('room', 'Спланировать помещение', 'Кухня, гостиная, спальня, прихожая, детская, кабинет, гардеробная, ванная и другие: стены, окна, модули и техника.')}
       ${stCard('ai-plan', 'По плану квартиры', 'План от застройщика, скан или PDF → комната с размерами, окнами и дверями. Онлайн, по вашему ключу Claude.', true)}
       ${stCard('ai-room', 'Помещение по фото', 'Фото кухни или комнаты → план со стенами, окнами и модулями. Онлайн, по вашему ключу Claude.', true)}
     </div>
     <div class="st-kinds" hidden>
-      <h2>Какое изделие?</h2>
+      <h3>Какое изделие?</h3>
       <div class="st-cat"></div>
     </div>
     <form class="st-size" hidden>
-      <h2>Размеры, мм</h2>
+      <h3>Размеры, мм</h3>
       <div class="dims">
         <label>Ширина<input name="W" type="number" min="200" max="5000"></label>
         <label>Высота<input name="H" type="number" min="200" max="3000"></label>
@@ -613,41 +623,27 @@ function openStart() {
       </div>
       <button class="pri big">Создать</button>
     </form>
-    <div class="st-recent" hidden><h2>Недавние проекты</h2><div class="rl"></div></div>
     <div class="st-links">
-      ${hasSaved ? `<button data-st="continue">Продолжить изделие: ${esc(furn.name)}</button>` : ''}
-      ${RM && RM.items.length ? `<button data-st="room-continue">Продолжить помещение: ${esc(RM.name)} (${RM.items.length})</button>` : ''}
+      <button data-st="new">Новый проект (вопросы)…</button>
       <button data-st="example">Пример: шкаф 30605977</button>
       <button data-st="open">Открыть проект или файл Базиса…</button>
-      <button data-act="lang" class="st-lang">${lang === 'en' ? 'Русский' : 'English'}</button>
     </div>
+    </section>
   </div>`;
-  st.hidden = false;
-  // последние проекты из «Мои файлы» — открыть одним щелчком
-  projList().then((a) => {
-    const cur = [furn?.pid, RM?.pid], list = sortProjects(a).filter((p) => !cur.includes(p.pid)).slice(0, 4), box = st.querySelector('.st-recent');
-    if (!box || !list.length) return;
-    box.querySelector('.rl').innerHTML = list.map((p) => `<button data-st-pid="${esc(p.pid)}">${p.thumb ? `<img src="${esc(p.thumb)}" alt="">` : '<span class="nt"></span>'}<b>${esc(p.name)}</b><span>${p.project === 'room' ? 'Помещение · ' : ''}${esc(files.when(p.saved))}</span></button>`).join('')
-      + '<button data-st="files" class="all"><b>Все проекты →</b><span>вкладка «Мои файлы»</span></button>';
-    box.hidden = false;
-  }).catch(() => {});
   let kind = null;
   // каталог с картинками: поиск и группы
   const cst = { q: '', cat: '' }, catBox = st.querySelector('.st-cat');
   const drawCat = () => { catBox.innerHTML = catalogHtml(cst, (k) => `data-st-kind="${k}"${k === kind ? ' aria-pressed="true"' : ''}`, { size: 84 }); };
   drawCat(); bindCatalog(catBox, cst, drawCat);
   st.onclick = (e) => {
-    const b = e.target.closest('[data-st],[data-st-kind],[data-st-pid]');
-    if (e.target === st) return closeStart();
+    const b = e.target.closest('[data-st],[data-st-kind]');
     if (!b) return;
-    if (b.dataset.stPid) { projRead(b.dataset.stPid).then((d) => openProject(d)).catch((err) => alertBox(`Не удалось открыть: ${err.message}`)); return; }
-    if (b.dataset.st === 'files') { closeStart(); setTab('files'); return; }
     if (b.dataset.stKind) {
       kind = b.dataset.stKind;
       st.querySelectorAll('.kind, .cat-card').forEach((x) => x.classList.toggle('on', x === b));
       const P = PRODUCTS[kind], f = st.querySelector('.st-size');
       f.W.value = P.W; f.H.value = P.H; f.D.value = P.D;
-      f.querySelector('h2').textContent = `${P.name}: размеры, мм`;
+      f.querySelector('h3').textContent = `${P.name}: размеры, мм`;
       f.hidden = false; f.scrollIntoView({ block: 'nearest' }); f.W.focus();
       return;
     }
@@ -658,19 +654,19 @@ function openStart() {
       if (!f.hidden) { f.hidden = true; kind = null; st.querySelectorAll('.cat-card.on').forEach((x) => x.classList.remove('on')); }
       else { st.querySelector('.start-box').classList.remove('picking'); st.querySelector('.st-kinds').hidden = true; b.hidden = true; st.querySelectorAll('.card').forEach((x) => x.classList.remove('on')); }
     }
-    if (a === 'sketch') { closeStart(); setSpace('furn'); sketch.open({ onBack: () => { if (simple()) openStart(); } }); }
-    if (a === 'continue') { closeStart(); setSpace('furn'); }
-    if (a === 'free') { closeStart(); setSpace('furn', 'free'); }
-    if (a === 'room-continue') { closeStart(); setSpace('room', 'room'); }
-    if (a === 'room') { closeStart(); newRoomSpace(); }
-    if (a === 'ai-piece' || a === 'ai-room' || a === 'ai-plan') { closeStart(); aiGen.open(a.slice(3)); }
-    if (a === 'example') { closeStart(); setSpace('furn', null); commit(() => { m = exampleWardrobe(); }); setTab('asm'); view.reframe(m); }
-    if (a === 'open') { closeStart(); $('#file').click(); }
+    if (a === 'new') openWizard(furn.kind in PRODUCTS ? furn.kind : 'wardrobe');
+    if (a === 'sketch') { setSpace('furn'); sketch.open({ onBack: () => openStart() }); }
+    if (a === 'continue') setSpace('furn');
+    if (a === 'free') setSpace('furn', 'free');
+    if (a === 'room-continue') setSpace('room', 'room');
+    if (a === 'room') newRoomSpace();
+    if (a === 'ai-piece' || a === 'ai-room' || a === 'ai-plan') aiGen.open(a.slice(3));
+    if (a === 'example') { setSpace('furn', null); commit(() => { m = exampleWardrobe(); }); setTab('asm'); view.reframe(m); }
+    if (a === 'open') $('#file').click();
   };
   st.querySelector('.st-size').onsubmit = (e) => {
     e.preventDefault();
     const f = e.target, v = (k) => +f[k].value || PRODUCTS[kind][k];
-    closeStart();
     setSpace('furn', null);
     commit(() => { m = newProduct(kind, { W: v('W'), H: v('H'), D: v('D') }); });
     setTab('asm');
@@ -685,7 +681,7 @@ function setMode(mode) {
   ui.mode = mode; saveUi();
   document.body.classList.toggle('simple', mode !== 'full');
   document.querySelectorAll('[data-mode]').forEach((b) => b.setAttribute('aria-pressed', b.dataset.mode === mode));
-  if (mode !== 'full') { if (tab === 'parts') setTab('asm'); paint.on = false; }
+  if (mode !== 'full') paint.on = false;
   updateNext();
   render();
 }
@@ -1039,7 +1035,7 @@ function render() {
   if (tab === 'room') roomUI.render();
   renderCrumb();
   $('#name').value = space === 'room' ? (RM ? RM.name : 'Новое помещение') : m.name;
-  renderCrumb(); updateTabs(); updateNext();
+  renderCrumb(); updateTabs(); updateNext(); updateShell();
   $('#undo').disabled = !H().undo.length;
   $('#redo').disabled = !H().redo.length;
 }
@@ -1049,8 +1045,7 @@ function render() {
 const STEP_NAMES = { room: 'План', asm: 'Сборка', design: 'Дизайнер', parts: 'Детали', ws: 'Мастерская', cost: 'Стоимость' };
 const MODULE_TABS = ['asm', 'design', 'parts'];
 const hasModules = () => !!RM?.items.length;
-const stepTabs = () => (space === 'room' ? ['room', ...(hasModules() ? MODULE_TABS : []), 'ws', 'cost'] : MODULE_TABS.concat('ws', 'cost'))
-  .filter((k) => k !== 'parts' || !simple());
+const stepTabs = () => (space === 'room' ? ['room', ...(hasModules() ? MODULE_TABS : []), 'ws', 'cost'] : MODULE_TABS.concat('ws', 'cost'));
 function nextStep() { const a = stepTabs(), i = a.indexOf(tab); return i >= 0 && i < a.length - 1 ? a[i + 1] : null; }
 const stepName = (k) => (space === 'room' && k === 'asm' ? 'Модуль' : STEP_NAMES[k]);
 function updateNext() {
@@ -1089,6 +1084,62 @@ function setSpace(s, to = undefined) {
   setTab(to || lastTab[s]);
   render(); view.reframe(m);
 }
+// ---------- Оболочка: рельс рабочих мест слева, у каждого места своя строка вкладок ----------
+// Места: Главная · Изделие · Помещение · Производство (раскрой … стоимость) · Подача (3D без правки, фото, видео, КП) · Библиотека · Настройки
+const MAKE_TABS = ['ws', 'cost'];
+let pres = false, lastMake = 'ws';
+const wsp = () => (pres ? 'show' : tab === 'home' ? 'home' : tab === 'files' ? 'set' : tab === 'lib' ? 'lib' : MAKE_TABS.includes(tab) ? 'make' : space);
+const WSP_TITLE = { home: 'Главная', lib: 'Библиотека', set: 'Настройки' };
+function updateShell() {
+  const w = wsp(), b = document.body;
+  b.dataset.wsp = w;
+  b.classList.toggle('wide', !['furn', 'room'].includes(w));
+  document.querySelectorAll('.rail [data-go]').forEach((x) => { if (x.dataset.go === w) x.setAttribute('aria-current', 'page'); else x.removeAttribute('aria-current'); });
+  const roomScope = space === 'room' && (wsScope === 'room' || !editing);
+  document.querySelectorAll('.tabs [data-tab]').forEach((x) => {
+    const sec = x.dataset.sec;
+    x.hidden = !x.classList.contains(`w-${w}`) || (!!sec && tab === 'ws' && roomScope && !ws.roomOk(sec));
+    x.setAttribute('aria-selected', String(sec ? tab === 'ws' && ws.st.sec === sec : x.dataset.tab === tab));
+  });
+  const h = $('.wsh-h'), title = WSP_TITLE[w];
+  h.hidden = !title; if (title) h.textContent = title;
+  $('#name').hidden = !!title;
+  $('.scope-sw').hidden = !['make', 'show'].includes(w);
+  document.querySelectorAll('.scope-sw [data-space]').forEach((x) => { x.disabled = x.dataset.space === 'room' && !RM; });
+}
+// «Подача»: изделие или помещение в 3D без панелей и инструментов правки; сверху — фото, видео, снимок, предложение
+function setPres(on) {
+  if (on) {
+    paint.on = false;
+    if (space === 'room' && RM) { setTab('room'); if (roomUI.st.view !== '3d') { roomUI.st.view = '3d'; roomUI.render(); } }
+    else setTab(space === 'room' ? 'room' : 'asm');
+    renderPaintBar();
+  }
+  pres = !!on;
+  document.body.classList.toggle('pres', pres);
+  updateShell();
+  requestAnimationFrame(() => window.dispatchEvent(new Event('resize')));
+}
+function goWsp(g) {
+  if (g === 'home') return setTab('home');
+  if (g === 'lib') return setTab('lib');
+  if (g === 'set') return setTab('files');
+  if (g === 'show') return setPres(true);
+  if (g === 'make') return setTab(lastMake);
+  // «Изделие» / «Помещение»: последняя вкладка этого места
+  if (g === space && pres) { setPres(false); return setTab(lastTab[space]); }
+  if (g === space) return setTab(lastTab[space]);
+  setSpace(g);
+}
+// в «Производстве» и «Подаче» переключатель «Изделие / Помещение» меняет, чьё это, но не уводит со страницы
+function setScope(s) {
+  const w = wsp();
+  if (w !== 'make' && w !== 'show') return setSpace(s);
+  if (s === 'room' && !RM) return;
+  setSpace(s, null);
+  if (w === 'make') { wsScope = s === 'room' ? 'room' : 'item'; cost.st.scope = wsScope; setTab(tab); render(); }
+  else { setPres(true); render(); view.reframe(m); }
+}
 function setTab(t) {
   // вкладки чужого рабочего места переключают и место
   if (t === 'room' && space !== 'room') return setSpace('room', 'room');
@@ -1103,13 +1154,14 @@ function setTab(t) {
   }
   const was = tab;
   tab = t;
-  if (!['files', 'lib'].includes(t)) lastTab[space] = t;
+  if (pres) { pres = false; document.body.classList.remove('pres'); }
+  if (MAKE_TABS.includes(t)) lastMake = t;
+  else if (!['files', 'lib', 'home'].includes(t)) lastTab[space] = t;
   // «Мастерская» и «Стоимость»: в «Изделии» — само изделие; в «Помещении» — всё помещение (с плана) или модуль (с его вкладок)
   if (t === 'ws' || t === 'cost') {
     const sc = space === 'room' && (!editing || was === 'room') ? 'room' : 'item';
     if (was !== 'ws' && was !== 'cost') { wsScope = sc; cost.st.scope = sc; }
   }
-  document.querySelectorAll('[data-tab]').forEach((b) => b.setAttribute('aria-selected', b.dataset.tab === t));
   $('#room').hidden = t !== 'room';
   document.body.classList.toggle('in-room', t === 'room');
   if (t === 'room' || was === 'room') { renderPanel(); renderSpecs(); renderIssueBadge(); }
@@ -1126,7 +1178,9 @@ function setTab(t) {
   if (t === 'lib') lib.render();
   $('#files').hidden = t !== 'files';
   if (t === 'files') files.render();
-  renderCrumb(); updateTabs(); updateNext();
+  $('#home').hidden = t !== 'home';
+  if (t === 'home') { drawHome(); homeFiles.render(); }
+  renderCrumb(); updateTabs(); updateNext(); updateShell();
   pview.setActive(t === 'parts');
   const oi = objIt();
   showObjPane(t, oi);
@@ -1316,7 +1370,8 @@ $('#movebtn').onclick = (e) => {
   view.setFronts(on && fv === 'solid' ? 'ghost' : fv);
   view.update(m, built);
 };
-document.querySelectorAll('[data-tab]').forEach((b) => { b.onclick = () => setTab(b.dataset.tab); });
+document.querySelectorAll('[data-tab]').forEach((b) => { b.onclick = () => { if (b.dataset.sec) ws.setSec(b.dataset.sec); setTab(b.dataset.tab); }; });
+document.querySelector('.rail').addEventListener('click', (e) => { const b = e.target.closest('[data-go]'); if (b) goWsp(b.dataset.go); });
 $('#zoomr').addEventListener('input', (e) => view.setZoom(2 ** +e.target.value));
 view.onZoom((z) => {
   $('#zoomr').value = Math.log2(Math.max(0.25, Math.min(4, z)));
@@ -1436,7 +1491,7 @@ const openPiece = (nm) => { setSpace('furn', null); commit(() => { m = nm; }); s
 const aiGen = createAiGen({
   onPiece: openPiece,
   onRoom: async (R) => { await autosave(); commitRoom(() => ({ replace: R })); setTab('room'); },
-  onSettings: () => { closeStart(); setTab('files'); files.openAi(); },
+  onSettings: () => { setTab('files'); files.openAi(); },
 });
 const sketch = createSketchUI({ current: () => furn, onBuild: openPiece, onAi: (c, d) => aiGen.open('piece', { image: c, name: 'эскиз', ...d }) });
 
@@ -1453,6 +1508,7 @@ $('#menu').addEventListener('click', (e) => {
   if (w === 'video') video.open();
   if (w === 'ai-piece' || w === 'ai-room' || w === 'ai-plan') aiGen.open(w.slice(3));
   if (w === 'start') openStart();
+  if (w === 'quote') { setTab('cost'); cost.openQuote(); }
   if (w === 'files') setTab('files');
   if (w === 'cut') openCutList();
   if (w === 'spec') { showSide('r', true); setTab('asm'); $('#specs').scrollTop = 0; document.querySelectorAll('#specs details').forEach((d) => { d.open = true; }); }
@@ -1656,6 +1712,7 @@ async function autosave() {
       } catch (e) { /* не получилось — попробуем при следующей правке */ }
     }
     if (tab === 'files') files.reload();
+    if (tab === 'home') homeFiles.reload();
   })();
   await saving; saving = null;
 }
@@ -1686,7 +1743,7 @@ async function saveCopy(data) {
   const copy = { ...d, pid: newPid(), name: `${d.name || 'Проект'} (копия)`, saved: Date.now() };
   if (copy.room && copy.project === 'room') copy.room = { ...copy.room, pid: copy.pid, name: copy.name };
   await projWrite(copy);
-  showNote(`Копия сохранена: «${copy.name}» — во вкладке «Мои файлы».`);
+  showNote(`Копия сохранена: «${copy.name}» — в списке проектов на «Главной».`);
 }
 // Новое помещение: прежнее уже сохранено в «Мои файлы», план начинается с выбора типа комнаты
 async function newRoomSpace() {
@@ -1767,17 +1824,18 @@ window.desktop?.sync?.onChanged?.((what) => {
   syncT = setTimeout(() => {
     if (what.lib) lib.reload?.();
     if (tab === 'files') files.reload();
+    if (tab === 'home') homeFiles.reload();
     if (what.proj) checkRemote();
   }, 300);
 });
 window.addEventListener('focus', () => { checkRemote(); });
 
-const files = createFiles($('#files'), {
+const filesOpt = {
   current: () => ({ pids: [furn?.pid, RM?.pid].filter(Boolean) }),
   // папка переехала: список проектов и библиотека — из новой папки, открытые проекты сохраняются туда
   onMoved: async () => { diskSaved.clear(); try { await projList(); } catch (e) { /* нет */ } await lib.reload?.(); lastSaved.clear(); scheduleSave(); presence(); },
   onOpen: (d, p) => openProject(d, { openBy: p?.openBy || null }),
-  onNew: () => openStart(),
+  onNew: () => { setTab('home'); $('#home .home-new .cards')?.scrollIntoView({ block: 'center' }); },
   onNewRoom: () => newRoomSpace(),
   onOpenFile: () => $('#file').click(),
   onSaveCopy: (d) => saveCopy(d),
@@ -1789,7 +1847,20 @@ const files = createFiles($('#files'), {
   onLibShow: (id) => { lib.st.side = 'rest'; lib.st.sel = id; setTab('lib'); },
   onLibDel: async (e) => { await libDel(e); await lib.reload(); },
   onToLib: () => { lib.st.side = 'rest'; setTab('lib'); },
+};
+// «Настройки»: интерфейс, где хранятся файлы, загрузки, память, ИИ-помощник, правовая информация
+const files = createFiles($('#files'), {
+  ...filesOpt, only: ['sync', 'lib', 'exp', 'mem', 'ai', 'legal'], title: '',
+  head: () => ({ title: 'Интерфейс', sub: `${lang === 'en' ? 'English' : 'Русский'} · ${document.body.classList.contains('dark') ? 'тёмная тема' : 'светлая тема'} · ${simple() ? 'простой режим' : 'полный режим'}`, html: `<div class="set-ui">
+    <div class="set-row"><b>Язык</b><span class="seg"><button data-act="lang" aria-pressed="${lang !== 'en'}"${lang !== 'en' ? ' disabled' : ''}>Русский</button><button data-act="lang" aria-pressed="${lang === 'en'}"${lang === 'en' ? ' disabled' : ''}>English</button></span></div>
+    <div class="set-row"><b>Тема</b><span class="seg"><button data-set-theme="light" aria-pressed="${!document.body.classList.contains('dark')}">Светлая</button><button data-set-theme="dark" aria-pressed="${document.body.classList.contains('dark')}">Тёмная</button></span></div>
+    <div class="set-row"><b>Режим</b><span class="seg"><button data-mode="simple" aria-pressed="${simple()}">Простой</button><button data-mode="full" aria-pressed="${!simple()}">Полный</button></span>
+      <span class="fl-dim">Простой — только главное. Полный — покраска отдельных деталей, правила, фиксация размеров.</span></div>
+  </div>` }),
 });
+// «Главная»: список всех проектов
+const homeFiles = createFiles($('#home .home-proj'), { ...filesOpt, only: ['proj'], flat: true, title: '' });
+document.addEventListener('click', (e) => { const b = e.target.closest('[data-set-theme]'); if (b) { setTheme(b.dataset.setTheme === 'dark'); files.render(); } });
 // перед закрытием окна — сохранить последнюю правку
 window.addEventListener('pagehide', () => { clearTimeout(saveT); autosave(); });
 document.addEventListener('visibilitychange', () => { if (document.hidden) { clearTimeout(saveT); autosave(); } });
@@ -1832,10 +1903,11 @@ loadPacks().then((P) => { if (P.list.length) { render(); roomUI.render(); } });
 if (ui.space === 'room' && RM) setSpace('room');
 
 // Режим и стартовый экран
-document.querySelectorAll('[data-mode]').forEach((b) => { b.onclick = () => setMode(b.dataset.mode); });
-document.querySelectorAll('[data-space]').forEach((b) => { b.onclick = () => setSpace(b.dataset.space); });
+document.addEventListener('click', (e) => { const b = e.target.closest('[data-mode]'); if (b) { setMode(b.dataset.mode); if (tab === 'files') files.render(); } });
+document.querySelectorAll('[data-space]').forEach((b) => { b.onclick = () => setScope(b.dataset.space); });
 setMode(simple() ? 'simple' : 'full');
-if (simple()) openStart();
+// программа открывается на «Главной»: продолжить открытое, создать новое, все проекты
+setTab('home');
 // правовые документы: окно согласия при первом запуске (поверх всего), документы — из меню и «Моих файлов»
 window.mebelLegal = openLegal;
 ensureConsent({ onLang: () => { setLang(lang === 'en' ? 'ru' : 'en'); langLabels(); } });

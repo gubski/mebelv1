@@ -237,5 +237,5 @@ export function createCost(host, { get, download, copy }) {
     if (e.target.dataset.pc) render(); // валюта — перерисовать все суммы
   });
   addEventListener('afterprint', () => document.body.classList.remove('print-cost'));
-  return { render, st, prices: () => prices };
+  return { render, st, prices: () => prices, openQuote };
 }

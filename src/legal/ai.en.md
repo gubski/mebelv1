@@ -2,7 +2,7 @@
 
 Version {{VERSION}}, {{DATE}}
 
-The AI assistant is an optional feature of «Мебель 3D». It is **off** until you turn it on in the settings ("My files → AI assistant") and enter your own key. The assistant builds a piece of furniture from a photo or sketch and a room from a photo of the room: the AI describes what it sees, and the Program assembles the model from its own catalogue by its own rules.
+The AI assistant is an optional feature of «Мебель 3D». It is **off** until you turn it on in the settings ("Settings → AI assistant") and enter your own key. The assistant builds a piece of furniture from a photo or sketch and a room from a photo of the room: the AI describes what it sees, and the Program assembles the model from its own catalogue by its own rules.
 
 ## 1. How it works
 
@@ -29,4 +29,4 @@ Anthropic handles the data sent under its privacy policy and API terms. We do no
 
 ## 5. How to turn it off
 
-At any time: "My files → AI assistant → Turn the assistant off" and "Delete key". After that the Program sends nothing.
+At any time: "Settings → AI assistant → Turn the assistant off" and "Delete key". After that the Program sends nothing.

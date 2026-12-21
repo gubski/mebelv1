@@ -1219,3 +1219,105 @@ body.simple .tools:has(.views) .zoom{display:none}
 .cut-tbl tr.st3 td:nth-child(5){padding-left:24px}
 .ws-set select{max-width:220px}
 @media (max-width:720px){.sheets.saw{grid-template-columns:1fr}}
+
+/* ===== Оболочка (этап 0): рельс рабочих мест слева, своя строка вкладок у каждого места ===== */
+body{display:grid;grid-template-columns:86px minmax(0,1fr);grid-template-rows:minmax(0,1fr)}
+.shell{display:flex;flex-direction:column;min-height:0;min-width:0;height:100%}
+.rail{grid-row:1;display:flex;flex-direction:column;align-items:stretch;gap:2px;padding:10px 6px;background:var(--panel);border-right:1px solid var(--line);overflow-y:auto;scrollbar-width:none}
+.rail::-webkit-scrollbar{display:none}
+.rail-brand{display:grid;place-items:center;height:34px;margin:0 auto 10px;width:34px;border-radius:9px;background:var(--ink);color:var(--panel);font-weight:700;font-size:13px;letter-spacing:.02em}
+.rail [data-go]{display:grid;justify-items:center;gap:3px;min-height:56px;padding:6px 0;border:0;border-radius:10px;background:transparent;color:var(--mut);font-size:10.5px;letter-spacing:-.01em;font-weight:500;line-height:1.15;text-align:center}
+.rail [data-go] svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
+.rail [data-go]:hover:not(:disabled){background:var(--soft);color:var(--ink)}
+.rail [data-go]:active:not(:disabled){transform:none}
+.rail [data-go][aria-current=page]{background:var(--acc2);color:var(--acc)}
+.rail [data-go][aria-current=page] span{font-weight:600}
+.rail-gap{flex:1;min-height:10px}
+.rail-mini{display:grid;gap:4px;justify-items:center;padding-top:8px;border-top:1px solid var(--line);margin-top:6px}
+.rail-mini button{width:40px;min-height:32px;padding:0;border:0;background:transparent;color:var(--mut);font-size:12px;font-weight:600}
+.rail-mini button:hover:not(:disabled){background:var(--soft);color:var(--ink)}
+/* шапка рабочего места: название · вкладки места · действия */
+.top{flex-wrap:nowrap;gap:12px;padding:0 12px 0 16px;min-height:52px;align-items:center}
+.wsh{display:flex;align-items:center;gap:10px;flex:0 1 auto;min-width:0}
+.wsh-h{margin:0;font-size:17px;font-weight:600;white-space:nowrap}
+.wsh-h[hidden],.pname[hidden]{display:none}
+.top .pname{flex:0 1 220px;width:220px}
+.scope-sw{flex:0 0 auto}
+.scope-sw[hidden]{display:none}
+.scope-sw button{min-height:30px;padding:0 12px;font-size:13px}
+.top .tabs{flex:1 1 auto;align-self:stretch;border-bottom:0;padding:0;background:transparent;min-width:0}
+.top .tabs button{min-height:52px;padding:0 12px}
+.tabs [hidden]{display:none!important}
+.top #menu{flex:0 0 auto;flex-wrap:nowrap;align-items:center}
+.top #menu .ddm{left:auto;right:0}
+.pres-tools{display:none;gap:6px;align-items:center}
+body[data-wsp=show] .pres-tools{display:flex}
+body[data-wsp=show] .file-dd,body[data-wsp=home] .file-dd,body[data-wsp=lib] .file-dd,body[data-wsp=set] .file-dd{display:none}
+body[data-wsp=home] .hist,body[data-wsp=lib] .hist,body[data-wsp=set] .hist,body[data-wsp=show] .hist{display:none}
+body[data-wsp=home] #issbtn,body[data-wsp=lib] #issbtn,body[data-wsp=set] #issbtn,body[data-wsp=show] #issbtn{display:none}
+body[data-wsp=home] #crumb,body[data-wsp=lib] #crumb,body[data-wsp=set] #crumb,body[data-wsp=make] #crumb{display:none}
+body[data-wsp=home] .top .tabs,body[data-wsp=lib] .top .tabs,body[data-wsp=set] .top .tabs,body[data-wsp=show] .top .tabs{visibility:hidden}
+/* страницы без боковых панелей: Главная, Производство, Подача, Библиотека, Настройки */
+body.wide .app{grid-template-columns:minmax(0,1fr)}
+body.wide .app>:not(.stage){display:none!important}
+body.wide .edge-tog,body.wide .tab-next{display:none!important}
+/* «Производство»: разделы мастерской — вкладки в шапке, внутри остаются только «чьё» и печать */
+.ws-nav>[data-ws]{display:none!important}
+.ws-nav:not(:has(.ws-scope:not([hidden]))){justify-content:flex-end}
+/* «Подача»: только 3D и показ, без инструментов правки */
+body.pres .no-pres,body.pres #paintbar,body.pres .rtools .rt-wall,body.pres [data-rv]{display:none!important}
+body.pres .tools{justify-content:flex-end}
+/* «Главная» */
+.home{overflow-y:auto;background:var(--bg)}
+.home-new{padding:22px 22px 0}
+.home .home-box{width:min(1100px,100%);margin:0 auto;gap:22px}
+.home-sec{display:grid;gap:12px}
+.home-sec>h2,.home-sec .st-head h2{margin:0;font-size:18px;font-weight:600}
+.home .st-grp{margin:6px 0 0;font-size:12px}
+.home .cards{grid-template-columns:repeat(4,minmax(0,1fr))}
+.home .cards.three{grid-template-columns:repeat(3,minmax(0,1fr))}
+.home .card{grid-template-columns:1fr;min-height:132px}
+.home .card>b,.home .card>span{grid-column:1}
+.home .st-ic{grid-row:auto;margin:0 0 4px}
+.cont-cards{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.cont-card{display:grid;grid-template-columns:160px minmax(0,1fr);gap:14px;align-items:center;padding:10px;min-height:0;height:auto;text-align:left;border-radius:14px;background:var(--panel);transition:transform .15s,box-shadow .15s}
+.cont-card:hover:not(:disabled){transform:translateY(-2px);box-shadow:0 8px 22px -14px rgba(20,30,50,.45);background:var(--panel)}
+.cont-card img,.cont-card .nt{width:160px;aspect-ratio:4/3;object-fit:cover;border-radius:9px;background:var(--soft);display:grid;place-items:center;color:var(--mut);font-size:12px}
+.cc-t{display:grid;gap:4px}
+.cc-t b{font-size:16px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.cc-t span{color:var(--mut);font-size:13px}
+.cc-t .cc-go{color:var(--acc);font-weight:500;margin-top:4px}
+.home-box.picking .home-cont,.home-box.picking .cards,.home-box.picking .st-grp,.home-box.picking .st-links{display:none}
+#home:has(.picking) .home-proj{display:none}
+.home-proj .fl{padding-top:10px;max-width:1144px}
+/* у «Библиотеки» в простом режиме тоже есть свои разделы */
+body.simple .lib-top>:not([hidden]){display:revert!important}
+.fl-flat>h2{margin:0 0 6px;font-size:18px;font-weight:600}
+.fl-flat>h2 .fl-sub{font-size:14px;color:var(--mut);font-weight:400;margin-left:4px}
+/* «Настройки» → «Интерфейс» */
+.set-ui{display:grid;gap:10px}
+.set-row{display:flex;align-items:center;gap:14px;flex-wrap:wrap}
+.set-row>b{width:70px;font-weight:600}
+.set-row .seg button{min-height:32px;padding:0 14px}
+.set-row .seg button:disabled{opacity:1}
+@media (max-width:1100px){ .home .cards{grid-template-columns:repeat(2,minmax(0,1fr))} .cont-cards{grid-template-columns:1fr} }
+/* телефон: рельс — полоса внизу над разделами, шапка прокручивается вбок */
+@media (max-width:720px){
+  body{grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,1fr) auto auto}
+  .shell{grid-row:1}
+  .mnav{grid-row:2}
+  .rail{grid-row:3;flex-direction:row;padding:4px;gap:0;border-right:0;border-top:1px solid var(--line);overflow-x:auto;overflow-y:hidden}
+  .rail-brand,.rail-gap{display:none}
+  .rail [data-go]{flex:0 0 auto;min-width:64px;min-height:48px;font-size:10.5px}
+  .rail-mini{display:flex;border-top:0;margin:0;padding:0 0 0 4px;border-left:1px solid var(--line)}
+  .top{padding:0 8px}
+  .top .pname{flex:0 0 132px;width:132px}
+  .wsh,.top .tabs{flex:0 0 auto}
+  .top .tabs button{min-height:46px}
+  body.wide .mnav{display:none}
+  body.wide .app>.stage{display:flex!important}
+  .home .cards,.home .cards.three{grid-template-columns:1fr}
+  .cont-card{grid-template-columns:96px minmax(0,1fr)}
+  .cont-card img,.cont-card .nt{width:96px}
+  .home-new{padding:14px 12px 0}
+}

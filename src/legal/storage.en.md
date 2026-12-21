@@ -26,6 +26,6 @@ Because this storage is needed for the Program to work, no separate consent is r
 
 ## How to delete
 
-- texture cache and Bazis data — "My files → Program memory";
-- projects and the library — in "My files" or in the folders themselves;
+- texture cache and Bazis data — "Settings → Program memory";
+- projects and the library — on "Home", in "Settings" or in the folders themselves;
 - everything — by removing the Program and its folders, and in a browser by clearing the site data.

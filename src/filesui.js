@@ -1,4 +1,4 @@
-// Вкладка «Мои файлы»: всё, что программа хранит на этом компьютере, — по порядку:
+// «Настройки» и список проектов на «Главной» (раньше вкладка «Мои файлы»): всё, что программа хранит на этом компьютере, — по порядку:
 // 1) проекты, 2) скачанные цвета и текстуры («Загрузки»), 3) выгрузки (что сохранено через «Сохранить как»,
 // только в настольной версии), 4) память программы (готовые текстуры, данные файлов Базиса, место на диске),
 // 5) ИИ-помощник (необязательный, свой ключ), 6) правовая информация.
@@ -15,8 +15,10 @@ const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '
 const DT = () => (typeof window !== 'undefined' && window.desktop) || null;
 const TEX_NAMES = { wood: 'Дерево', oak: 'Дуб', walnut: 'Орех', wenge: 'Венге', board: 'Структура плиты', concrete: 'Бетон', marble: 'Мрамор', stone: 'Камень', linen: 'Текстиль', metal: 'Металл', parquet: 'Паркет', plaster: 'Штукатурка', tiles: 'Плитка' };
 
-export function createFiles(host, { current, onMoved, onOpen, onNew, onNewRoom, onOpenFile, onSaveCopy, onDownload, lib, onLibShow, onLibDel, onToLib }) {
-  const st = { q: '', show: '', busy: '', err: '', open: { sync: false, proj: true, lib: true, exp: true, mem: false, ai: false } };
+// only — какие разделы показать (по порядку, номера по месту); flat — без раскрывающихся заголовков (один раздел на «Главной»);
+// title/sub — заголовок страницы; head() — свой блок над разделами
+export function createFiles(host, { current, onMoved, onOpen, onNew, onNewRoom, onOpenFile, onSaveCopy, onDownload, lib, onLibShow, onLibDel, onToLib, only = null, flat = false, title = 'Мои файлы', sub = 'Всё, что сохранено на этом компьютере, — по порядку.', head = null }) {
+  const st = { q: '', show: '', busy: '', err: '', open: { head: true, sync: false, proj: true, lib: true, exp: true, mem: false, ai: false } };
   const aiSet = createAiSettings({ onChanged: () => draw() });
   let projects = [], exps = [], tex = [], side = [], est = null, persisted = null, roots = {}, sync = null;
 
@@ -92,9 +94,9 @@ export function createFiles(host, { current, onMoved, onOpen, onNew, onNewRoom, 
     const row = (e) => `<tr><td class="fl-mini">${e.thumb ? `<img src="${esc(e.thumb)}" alt="">` : ''}</td><td>${esc(e.name)}</td><td>${e.kind === 'model' ? 'Старая модель' : 'Текстура'}</td><td>${esc(e.cat || '')}</td>
       <td class="num">${fmtSize(sz([e]))}</td><td class="fl-acts"><button data-fl="show" data-id="${esc(e.id)}">Подробнее</button><button class="ghost" data-fl="del" data-id="${esc(e.id)}">Удалить</button></td></tr>`;
     const group = (title, a) => (a.length ? `<h4>${title} <span class="fl-dim">${a.length} · ${fmtSize(sz(a))}</span></h4><div class="fl-tw"><table class="fl-tab"><tbody>${a.map(row).join('')}</tbody></table></div>` : '');
-    return `<p class="fl-note">Цвета и текстуры, которые вы скачали из интернета и добавили во вкладку «Загрузки». ${where}</p>
+    return `<p class="fl-note">Цвета и текстуры, которые вы скачали из интернета и добавили в «Библиотеку». ${where}</p>
       <div class="fl-bar"><button data-fa="tolib">Добавить файлы…</button>${libIsFolder() ? '<button data-fa="libdir">Показать папку</button>' : ''}</div>
-      ${all.length ? group('Текстуры (декоры)', tx) + group('Старые 3D-модели (больше не используются — можно удалить)', md) : '<p class="fl-empty">Пока ничего не скачано. Во вкладке «Загрузки» есть ссылки, где брать цвета и текстуры.</p>'}`;
+      ${all.length ? group('Текстуры (декоры)', tx) + group('Старые 3D-модели (больше не используются — можно удалить)', md) : '<p class="fl-empty">Пока ничего не скачано. В «Библиотеке» есть ссылки, где брать цвета и текстуры.</p>'}`;
   }
 
   function expHtml() {
@@ -132,16 +134,23 @@ export function createFiles(host, { current, onMoved, onOpen, onNew, onNewRoom, 
 
   function draw() {
     const nLib = lib.list().filter((e) => !e.fresh).length;
-    host.innerHTML = `<div class="fl">
-      <div class="fl-head"><h2>Мои файлы</h2><p>Всё, что сохранено на этом компьютере, — по порядку.</p></div>
+    const all = [
+      ['sync', 'Где хранятся файлы', () => (sync ? (sync.kind ? sync.kindName : 'этот компьютер') : ''), syncHtml],
+      ['proj', 'Проекты', () => `${projects.length}`, projHtml],
+      ['lib', 'Скачанные цвета и текстуры', () => `${nLib}`, libHtml],
+      ['exp', 'Выгрузки', () => (DT()?.exp ? `${exps.length}` : ''), expHtml],
+      ['mem', 'Память программы', () => (tex.length ? fmtSize(tex.reduce((a, t) => a + t.size, 0)) : ''), memHtml],
+      ['ai', 'ИИ-помощник (по желанию, онлайн)', () => (aiSettings().on ? 'включён' : 'выключен'), () => '<div data-ai-host></div>'],
+      ['legal', 'Правовая информация', () => '', legalHtml],
+    ];
+    const list = only ? only.map((id) => all.find((x) => x[0] === id)).filter(Boolean) : all;
+    const body = flat
+      ? list.map(([id, t, n, h]) => `<section class="fl-flat" data-fsec="${id}"><h2>${t} <span class="fl-sub">${n()}</span></h2>${h()}</section>`).join('')
+      : list.map(([id, t, n, h], i) => sec(id, i + 1 + (head ? 1 : 0), t, n(), h())).join('');
+    host.innerHTML = `<div class="fl${flat ? ' flat' : ''}">
+      ${title ? `<div class="fl-head"><h2>${title}</h2>${sub ? `<p>${sub}</p>` : ''}</div>` : ''}
       ${st.err ? `<p class="fl-err">${esc(st.err)}</p>` : ''}${st.busy ? `<p class="fl-dim">${esc(st.busy)}</p>` : ''}
-      ${sec('sync', 1, 'Где хранятся файлы', sync ? (sync.kind ? sync.kindName : 'этот компьютер') : '', syncHtml())}
-      ${sec('proj', 2, 'Проекты', `${projects.length}`, projHtml())}
-      ${sec('lib', 3, 'Скачанные цвета и текстуры', `${nLib}`, libHtml())}
-      ${sec('exp', 4, 'Выгрузки', DT()?.exp ? `${exps.length}` : '', expHtml())}
-      ${sec('mem', 5, 'Память программы', tex.length ? fmtSize(tex.reduce((a, t) => a + t.size, 0)) : '', memHtml())}
-      ${sec('ai', 6, 'ИИ-помощник (по желанию, онлайн)', aiSettings().on ? 'включён' : 'выключен', '<div data-ai-host></div>')}
-      ${sec('legal', 7, 'Правовая информация', '', legalHtml())}
+      ${head && !flat ? (() => { const h = head(); return sec('head', 1, h.title, h.sub || '', h.html); })() : ''}${body}
     </div>`;
     const ah = host.querySelector('[data-ai-host]'); if (ah) aiSet.mount(ah);
   }
