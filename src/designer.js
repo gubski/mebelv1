@@ -4,7 +4,8 @@
 // Меняет только поля отсеков (h, fixed, fill, front, drawers, adj, inner, acc) и состав отсеков.
 
 import { ACCESSORIES, INNER_SLOT, FILLS, FRONTS, DOOR_SYSTEMS, DOOR_MECH, compartment } from './model.js';
-import { baseH, setCompHeight, setSectionWidth } from './layout.js';
+import { baseH, openings, setCompHeight, setSectionWidth } from './layout.js';
+import { shelfT } from './cfg.js';
 import { freeElevation, freeInspector, freeDragTo, FRONTS_VIEW } from './designfree.js';
 
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -20,20 +21,7 @@ const ACC_ICON = {
 const icon = (k) => `<svg viewBox="0 0 24 24" aria-hidden="true" class="dz-ic">${ACC_ICON[k]}</svg>`;
 
 // Геометрия отсеков — так же, как в rules.js.
-export function compRects(m) {
-  const t = m.rules.t, P = baseH(m);
-  const out = [];
-  let x = t;
-  m.sections.forEach((s, si) => {
-    let y = P + t;
-    s.comps.forEach((c, ci) => {
-      out.push({ si, ci, x0: x, x1: x + s.w, y0: y, y1: y + c.h });
-      y += c.h + t;
-    });
-    x += s.w + t;
-  });
-  return out;
-}
+export const compRects = (m) => openings(m).filter((o) => !o.depth);
 
 const MINH = 60;
 const takeContent = (c) => { const { id, h, fixed, ...rest } = c; return rest; };
@@ -43,7 +31,7 @@ const takeContent = (c) => { const { id, h, fixed, ...rest } = c; return rest; }
 // (хоть к самому дну или под крышу) — полку вынимаем (два отсека сливаются, остаётся наполнение
 // большего) и ставим заново в тот отсек, куда её опустили (он делится на два, наполнение — у большей части).
 export function moveShelf(m, si, ci, y) {
-  const s = m.sections[si], t = m.rules.t;
+  const s = m.sections[si], t = shelfT(m, `s${si}`, ci);
   const rs = compRects(m).filter((r) => r.si === si);
   const lo = rs[ci].y0, hi = rs[ci + 1].y1;
   if (y >= lo + MINH && y + t <= hi - MINH) {
@@ -333,7 +321,7 @@ export function createDesigner(host, { get, commit, show3d, gotoFree = () => {} 
       const nc = compartment(h, 'none', false, { front: c.front === 'drawer' ? 'door' : c.front });
       c.h = h; s.comps.splice(st.ci + 1, 0, nc);
     });
-    if (a === 'merge') edit((m, s, c) => { const nx = s.comps[st.ci + 1]; if (!nx) return; c.h += nx.h + m.rules.t; s.comps.splice(st.ci + 1, 1); });
+    if (a === 'merge') edit((m, s, c) => { const nx = s.comps[st.ci + 1]; if (!nx) return; c.h += nx.h + shelfT(m, `s${st.si}`, st.ci); s.comps.splice(st.ci + 1, 1); });
     if (a === 'show3d') show3d(`s${st.si}-c${st.ci}-`, st.si, st.ci);
   });
   host.addEventListener('change', (e) => {

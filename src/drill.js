@@ -3,6 +3,8 @@
 // face: 'A' — пласть (рисуется сплошным кругом), 'B' — внутренняя сторона фасада (пунктир), 'E1'…'E4' — торцы (x = 0, x = L, y = 0, y = Wd); side — понятное название стороны.
 // Правила упрощённые (система 32): конфирмат Ø7/Ø5, чашка петли Ø35, планка петли и направляющие Ø5.
 
+import { at } from './cfg.js';
+import { HINGES } from './compat.js';
 import { handleOf, HANDLES, runGap, hwSysOf } from './model.js';
 import { hingeAt } from './rules.js';
 import { pointHoles, thickAx, uvOf, holeVol } from './joints.js';
@@ -41,7 +43,9 @@ export function drillMap(m, built) {
     }
     const ys = hingeAt(dp, dh);
     const edgeX = dp.hinge === 'r' ? dx + dw : dx;
-    for (const yy of ys) add(dp, { x: yy, y: dp.hinge === 'r' ? dw - 22.5 : 22.5, d: 35, depth: 12, face: 'B', side: 'внутренняя сторона', note: 'чашка петли' });
+    if (HINGES[dp.hm]?.flat) { // без чашки: крыло на двух саморезах
+      for (const yy of ys) for (const o of [-16, 16]) add(dp, { x: yy + o, y: dp.hinge === 'r' ? dw - 25 : 25, d: 2.5, depth: Math.min(10, dp.T - 3), face: 'B', side: 'внутренняя сторона', note: 'саморез петли' });
+    } else for (const yy of ys) add(dp, { x: yy, y: dp.hinge === 'r' ? dw - 22.5 : 22.5, d: 35, depth: 12, face: 'B', side: 'внутренняя сторона', note: 'чашка петли' });
     // стойка, на которой висит дверь: ближайшая к кромке петель (боковина или перегородка; перегородка
     // может быть чуть ниже двери — дверь накладывается на крышу), не дальше 60 мм от кромки
     const vp = vert.filter((v) => v.box[1] <= dy + dh / 2 && v.box[1] + v.box[4] >= dy + dh / 2 && Math.abs(v.box[0] + v.box[3] / 2 - edgeX) < 60)
@@ -58,7 +62,7 @@ export function drillMap(m, built) {
   for (const bs of parts.filter((p) => p.name === 'Бок ящика')) {
     const [bx, by, bz, bw, , bd] = bs.box;
     const left = bs.key.endsWith('side-l');
-    const gap = runGap(m) + (bs.spacer || 0), under = !!hwSysOf(m).under;
+    const M = at(m, bs.key.replace(/-side-[lr]$/, '')), gap = runGap(M) + (bs.spacer || 0), under = !!hwSysOf(M).under;
     const faceX = left ? bx - gap : bx + bw + gap;
     const vp = vert.find((v) => Math.abs((left ? v.box[0] + v.box[3] : v.box[0]) - faceX) < 3 && v.box[1] <= by && v.box[1] + v.box[4] >= by);
     if (!vp) continue;

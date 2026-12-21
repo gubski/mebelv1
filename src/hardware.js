@@ -1,6 +1,8 @@
 import { TIP_HW, hingeAt, thickAx } from './rules.js';
 import { FITS, fitFrame, fitName, fitPrims } from './fittings.js';
 import { pointHardware } from './joints.js';
+import { at } from './cfg.js';
+import { hingeName } from './rules.js';
 import { hwName, hwSysOf, runGap, HINGE_KINDS } from './model.js';
 // Фурнитура: где каждая штука стоит в изделии (для 3D) и что это такое (справка).
 // Координаты — мм в системе изделия (x слева направо, y вверх, z от задней стенки к фасаду).
@@ -44,8 +46,10 @@ function autoPlace(m, built) {
   // 2. Петли — свои упрощённые модели типовых петель (не CAD производителя). Чашка Ø35 с крыльями и винтами
   // едет с дверью; плечо с регулировочными винтами и крестовая планка стоят на боковине.
   // Blum (CLIP top BLUMOTION) — доводчик в плече; Hettich (Sensys) — доводчик в чашке; Стандарт — без него.
-  const sys = hwSysOf(m), brand = m.rules.hwSys || 'std';
-  const HN = hwName(m, 'Петля накладная'), HK = (dp) => hwName(m, `Петля ${(HINGE_KINDS[dp.hk] || HINGE_KINDS.full).toLowerCase()}`), PN = hwName(m, 'Ответная планка петли');
+  // система фурнитуры — своя у каждой двери и ящика, если для них сделано исключение
+  let sys = hwSysOf(m), brand = m.rules.hwSys || 'std', Mk = m;
+  const useNode = (key) => { Mk = at(m, key); sys = hwSysOf(Mk); brand = Mk.rules.hwSys || 'std'; };
+  const HN = () => hwName(Mk, 'Петля накладная'), HK = (dp) => hwName(Mk, hingeName(dp.hk, dp.hm)), PN = () => hwName(Mk, 'Ответная планка петли');
   const xr = (a, b) => [Math.min(a, b), Math.abs(b - a)];
   const rb = (x0, x1, y, h, z, d, rr = 2, mt) => { const [x, w] = xr(x0, x1); return { t: 'rbox', box: [x, y, z, w, h, d], r: rr, ...(mt ? { m: mt } : {}) }; };
   const cupPrims = (cupX, y, dz, s) => {
@@ -67,11 +71,12 @@ function autoPlace(m, built) {
     return pr;
   };
   for (const dp of parts.filter((p) => p.name === 'Дверь')) {
+    useNode(dp.key);
     const [dx, dy, dz, dw, dh] = dp.box, n = dp.hinges || 2, mech = dp.mech || 'hinge';
     if (mech === 'lift' || mech === 'flap') {
       const xs = Array.from({ length: n }, (_, i) => dx + 100 + ((dw - 200) * i) / Math.max(1, n - 1));
       const yy = mech === 'lift' ? dy + dh - 22.5 : dy + 22.5;
-      for (const x of xs) put({ name: HN, label: 'Петля', key: dp.key, where: lc(dp.name), mat: 'nickel', prims: [cyl([x, yy, dz - 1.2], [x, yy, dz + 0.1], 18), rb(x - 9, x + 9, yy - 6, 12, dz - 14, 12, 2)] });
+      for (const x of xs) put({ name: HN(), label: 'Петля', key: dp.key, where: lc(dp.name), mat: 'nickel', prims: [cyl([x, yy, dz - 1.2], [x, yy, dz + 0.1], 18), rb(x - 9, x + 9, yy - 6, 12, dz - 14, 12, 2)] });
       // механизм на боковине у верхнего (подъёмный) или нижнего (откидной) края двери
       for (const vp of vert.filter((v) => v.box[1] <= dy + 1 && v.box[1] + v.box[4] >= dy + dh - 1)
         .filter((v) => Math.abs(v.box[0] + v.box[3] - dx) < 25 || Math.abs(v.box[0] - (dx + dw)) < 25)) {
@@ -79,7 +84,7 @@ function autoPlace(m, built) {
         const front = vp.box[2] + vp.box[5], yt = dy + dh - t - 20;
         if (mech === 'lift' && sys.lift) {
           // компактный механизм (тип AVENTOS HK top / Lift Advanced HK): корпус с крышкой и рычаг к двери
-          put({ name: hwName(m, 'Подъёмный механизм (пара)'), label: 'Подъёмник', key: null, where: lc(vp.name), mat: 'cap',
+          put({ name: hwName(Mk, 'Подъёмный механизм (пара)'), label: 'Подъёмник', key: null, where: lc(vp.name), mat: 'cap',
             prims: [rb(face, face + s * 21, yt - 118, 118, front - 225, 200, 5), rb(face + s * 21, face + s * 22.5, yt - 100, 80, front - 200, 140, 1, 'steel'),
               rb(face + s * 6, face + s * 15, yt - 64, 14, front - 30, dz - 2 - (front - 30), 2, 'nickel')] });
           put({ name: 'Крепление рычага на двери', label: 'Крепление рычага', key: dp.key, where: lc(dp.name), mat: 'nickel', count: false,
@@ -109,7 +114,7 @@ function autoPlace(m, built) {
         const s = rgt ? -1 : 1, face = rgt ? vp.box[0] : vp.box[0] + vp.box[3]; // пласть стойки внутри проёма двери
         const front = vp.box[2] + vp.box[5];
         put({ name, label: 'Петля', key: dp.key, where: lc(dp.name), mat: 'nickel', prims: cupPrims(cupX, y, dz, s) });
-        put({ name: PN, label: 'Плечо и планка петли', key: null, where: lc(vp.name), mat: 'nickel', count: false, prims: armPrims(face, s, y, front, dz, cupX) });
+        put({ name: PN(), label: 'Плечо и планка петли', key: null, where: lc(vp.name), mat: 'nickel', count: false, prims: armPrims(face, s, y, front, dz, cupX) });
       } else put({ name, label: 'Петля', key: dp.key, where: lc(dp.name), mat: 'nickel', prims: cupPrims(cupX, y, dz, cupX > dx + dw / 2 ? -1 : 1) });
     }
   }
@@ -119,15 +124,16 @@ function autoPlace(m, built) {
   // утопленным дном, L-профиль на корпусе, захват (замок) спереди под дном.
   for (const bs of parts.filter((p) => p.name === 'Бок ящика')) {
     const [sx, sy, sz, sw, , sd] = bs.box, left = bs.key.endsWith('side-l');
-    const gap = runGap(m) + (bs.spacer || 0), kd = bs.key.replace(/-side-[lr]$/, ''), skey = `${kd}-side-${left ? 'l' : 'r'}`;
-    const L = Math.round(sd), RN = hwName(m, `Направляющие ${L} мм (пара)`), lab = `Направляющая ${L}`;
+    const kd = bs.key.replace(/-side-[lr]$/, ''); useNode(kd);
+    const gap = runGap(Mk) + (bs.spacer || 0), skey = `${kd}-side-${left ? 'l' : 'r'}`;
+    const L = Math.round(sd), RN = hwName(Mk, `Направляющие ${L} мм (пара)`), lab = `Направляющая ${L}`;
     if (sys.under) {
       const xc = left ? sx - gap : sx + sw + gap, inX = left ? sx + sw : sx, dir = left ? 1 : -1, y = sy;
       put({ name: RN, label: lab, key: null, where: 'боковина корпуса', mat: 'zinc', count: false,
         prims: [rb(xc, xc + dir * 1.5, y - 4, 15, sz + 4, sd - 8, 0.5), rb(xc, inX + dir * 15, y - 4, 1.5, sz + 4, sd - 8, 0.5)] });
       put({ name: RN, label: lab, key: skey, where: 'под дном ящика', mat: 'zinc', count: left ? 1 : false,
         prims: [rb(inX + dir * 0.5, inX + dir * 14.5, y + 0.5, 11.5, sz + 25, sd - 45, 2), { ...rb(inX + dir * 2, inX + dir * 12, y + 2, 8, sz + 6, 20, 2), m: 'dark' }] });
-      put({ name: hwName(m, 'Захваты скрытых направляющих (пара)'), label: 'Захват ящика', key: skey, where: 'спереди под дном ящика', mat: brand === 'blum' ? 'dark' : 'plastic', count: left ? 1 : false,
+      put({ name: hwName(Mk, 'Захваты скрытых направляющих (пара)'), label: 'Захват ящика', key: skey, where: 'спереди под дном ящика', mat: brand === 'blum' ? 'dark' : 'plastic', count: left ? 1 : false,
         prims: [rb(inX + dir * 1, inX + dir * 42, y + 1.5, 9.5, sz + sd - 75, 45, 2)] });
       continue;
     }

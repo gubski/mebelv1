@@ -134,6 +134,7 @@ export function hwName(m, base) {
   }
   if (!s.hinge) return base;
   if (/^Петля (накладная|полунакладная|вкладная)$/.test(base) || base === 'Ответная планка петли') return `${base}, ${s.hinge}`;
+  if (/^Петля (накладная|полунакладная|вкладная) /.test(base)) return `${base}, ${s.name}`; // другая модель петли: точный артикул — по каталогу марки
   if (base === 'Подъёмный механизм (пара)') return `${base}, ${s.lift}`;
   if (base === 'Захваты скрытых направляющих (пара)') return s.runner ? `${base}, ${s.runner}` : base;
   return base;
@@ -250,7 +251,7 @@ export const DEFAULT_RULES = {
   base: 'plinth', plinth: 90, plinthSetback: 0, legH: 100,
   top: 'panel', topT: 38, topOverFront: 20, topOverSide: 0,
   back: 1, backMode: 'nail', joint: 'confirmat', splitBig: false,
-  gap: 3, shelfSetback: 20, runnerGap: 13, hwSys: 'std',
+  gap: 3, shelfSetback: 20, shelfGap: 1, runnerGap: 13, hwSys: 'std',
   doors: 'hinged', slideN: 0, slideOverlap: 30,
   edgeVisible: 2, edgeHidden: 0.4,
   sheetL: 2800, sheetW: 2070, kerf: 4, trim: 10, offMin: 200, cutMode: 'saw',

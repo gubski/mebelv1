@@ -1,6 +1,8 @@
 // Строка команд + ИИ: ответ Claude (список действий по строгой схеме) → правки изделия.
 // Чистые функции: схема ответа, когда отправлять в ИИ, применение действий к модели.
 // Сам запрос и показ «что уйдёт» — в main.js; тексты указаний модели — в aiprompt.js.
+import { brokenLocks, lockedValues, lockName } from './cfg.js';
+import { solve } from './layout.js';
 import { PRODUCTS, SECTION_PRESETS, DECORS, FRONT_STYLES, HANDLES, ACCESSORIES, compartment, section, presetSection, newProduct, newId } from './model.js';
 import { KINDS, CMD_RULES } from './aiprompt.js';
 import { spliceSections } from './divide.js';
@@ -60,7 +62,19 @@ function fillSection(s, o, front) {
 export function applyOps(m, ops, { decorAlt } = {}) {
   const done = [], skipped = [], ui = [];
   const skip = (t) => skipped.push(t);
+  // запертое пользователем ИИ не меняет: действие отменяется целиком, причина — в ответе
+  let keep = null, m0 = null;
+  const verify = () => {
+    if (!keep) return;
+    solve(m);
+    const b = brokenLocks(m, keep);
+    if (b.length) { for (const k of Object.keys(m)) delete m[k]; Object.assign(m, JSON.parse(m0)); done.length = n0; skip(`Не сделано: ${b.map((p) => `«${lockName(m, p)}»`).join(', ')} — заперто. Снимите замок или измените другой размер.`); }
+    keep = null;
+  };
+  let n0 = 0;
   for (const o of (ops || []).slice(0, 40)) {
+    verify();
+    if (m.lock) { keep = lockedValues(m); m0 = JSON.stringify(m); n0 = done.length; }
     const cab = m.type === 'cabinet';
     if (o.op === 'size') {
       if (m.type === 'free') { skip('У изделия «с нуля» размеры считаются по деталям.'); continue; }
@@ -68,6 +82,7 @@ export function applyOps(m, ops, { decorAlt } = {}) {
       done.push(`Размеры ${m.W}×${m.H}×${m.D}`);
     } else if (o.op === 'product') {
       if (!KINDS.includes(o.value)) { skip(`Нет такого изделия в каталоге: ${o.value}.`); continue; }
+      if (m.lock) { skip('Другое изделие не поставлено: в этом есть запертые значения.'); continue; }
       const n = newProduct(o.value, { W: o.W > 0 ? clamp(o.W, 150, 6000) : 0, H: o.H > 0 ? clamp(o.H, 150, 3000) : 0, D: o.D > 0 ? clamp(o.D, 100, 1200) : 0 });
       n.decor = { ...n.decor, body: m.decor?.body || n.decor.body, front: m.decor?.front || n.decor.front };
       if (m.pid) n.pid = m.pid;
@@ -119,5 +134,6 @@ export function applyOps(m, ops, { decorAlt } = {}) {
     else if (o.op === 'view') { if (['front', 'side', 'top', 'eye', 'iso'].includes(o.value)) ui.push({ t: 'view', v: o.value }); }
     else skip(`Неизвестное действие: ${o.op}.`);
   }
+  verify();
   return { m, done, skipped, ui };
 }

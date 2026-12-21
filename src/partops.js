@@ -4,6 +4,7 @@
 //   «своя» (m.free) — меняется напрямую; в шкафу её грани привязаны к соседям (fp.rel);
 //   «по правилам» — правка хранится отдельно (m.edit[key]) и переживает изменение размеров изделия.
 //   Поворот и копия такой детали делают из неё свою.
+import { rulesAt, setOwn } from './cfg.js';
 import { freePart, newId } from './model.js';
 import { makeRel } from './edits.js';
 import { thickAx, pair } from './joints.js';
@@ -54,9 +55,15 @@ export function resizePart(m, built, key, axis, size, from = 0) {
   return setPartBox(m, built, key, b);
 }
 // Толщина: наружная пласть стоит на месте, соседи, которые упирались в другую пласть, подгоняются.
+const resolveShelf = (m, key) => { const v = /-shelf\d+$/.test(key) ? rulesAt(m, key).tShelf : null; return v && v !== m.rules.t; };
 export function setThickness(m, built, key, T, from = null) {
   const p = partOf(built, key);
   if (!p || !(T >= 1)) return false;
+  // деталь каркаса шкафа: своя толщина — исключение на уровне детали, проёмы пересчитает раскладка
+  if (m.type === 'cabinet' && !m.island && from == null && /^(side-[lr]|top|bottom)$|(-partition|-shelf\d+)$/.test(key) && !(m.free || []).some((f) => f.id === key)) {
+    setOwn(m, key, 't', T === m.rules.t && !(m.own?.[key]?.t) && !resolveShelf(m, key) ? null : T);
+    return true;
+  }
   const i = thickAx(p), b = [...p.box], d = T - b[3 + i], B = bounds(built.parts.map((x) => x.box));
   const keepHi = from != null ? from === 2 : Math.abs(b[i] + b[i + 3] - B[i] - B[i + 3]) < 1 && Math.abs(b[i] - B[i]) > 1;
   const face = keepHi ? b[i] : b[i] + b[i + 3], to = keepHi ? face - d : face + d; // какая пласть двигается и куда
@@ -305,7 +312,7 @@ export function distributeParts(m, built, keys, axis) {
 
 // ---------- удаление ----------
 function dropKey(m, key) {
-  for (const f of ['paint', 'shape', 'ops', 'edit', 'doorCfg']) if (m[f]) delete m[f][key];
+  for (const f of ['paint', 'shape', 'ops', 'edit', 'doorCfg', 'own']) if (m[f]) delete m[f][key];
   if (m.fit) m.fit = m.fit.filter((f) => f.key !== key);
   for (const j of Object.keys(m.joints || {})) if (j.split('|').includes(key)) delete m.joints[j];
 }

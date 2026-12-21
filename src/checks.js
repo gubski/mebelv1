@@ -3,7 +3,9 @@
 // Чистые функции: исправление получает модель и меняет её на месте.
 
 import { PRODUCTS, ACCESSORIES, INNER_SLOT, newId } from './model.js';
-import { baseH, topH, cabW } from './layout.js';
+import { baseH, topH, cabW, innerHeight, innerWidth } from './layout.js';
+import { mismatches, HINGES } from './compat.js';
+import { nodeName, setOwn } from './cfg.js';
 import { spliceSections, spliceComps } from './divide.js';
 import { slideCount, contact, overlap } from './rules.js';
 import { verify } from './verify.js';
@@ -40,6 +42,7 @@ export function check(m, built, layoutWarnings = []) {
   else if (m.type === 'free') checkFree(m, add);
 
   if (built?.joints) checkWorkshop(m, built, add);
+  if (m.type === 'cabinet' && built) checkCompat(m, built, add);
 
   // 2. Сообщения правил построения, которые здесь не разобраны подробно (лист, стол).
   for (const w of built?.warnings || []) {
@@ -54,7 +57,9 @@ export function check(m, built, layoutWarnings = []) {
       fixes: [{ label: `Увеличить высоту изделия до ${R(m.H + d)} мм`, apply: (m) => { m.H += d; const c = m.sections[a.si].comps[a.ci]; c.h = a.want; c.fixed = true; } }] });
   }
   if (layoutWarnings.some((w) => typeof w === 'string' && w.startsWith('Все размеры зафиксированы'))) {
-    add({ id: 'all-fixed', text: 'Все размеры зафиксированы — подогнать под габарит нечего.', why: 'Разница отдана последней секции или отсеку.', fixes: [{ label: 'Разрешить всем тянуться', apply: (m) => { m.sections.forEach((s) => { s.fixed = false; s.comps.forEach((c) => { c.fixed = false; }); }); } }] });
+    const bad = layoutWarnings.bad || [], one = bad[0], d = one ? R(one.diff * 10) / 10 : 0, top = one && !one.node, sec = one?.axis === 'h' && /^s\d+$/.test(one.node);
+    const grow = d && (top || sec) ? [{ label: `${one.axis === 'w' ? 'Ширина' : 'Высота'} изделия ${mm(m[one.axis === 'w' ? 'W' : 'H'] - d)} мм`, apply: (m) => { m[one.axis === 'w' ? 'W' : 'H'] -= one.diff; const s = one.axis === 'w' ? m.sections : m.sections[+one.node.slice(1)].comps, last = [...s].reverse().find((x) => x.fixed) || s[s.length - 1]; last[one.axis] -= one.diff; } }] : [];
+    add({ id: 'all-fixed', level: 'error', text: `Все размеры зафиксированы — подогнать под габарит нечего.${d ? ` ${d > 0 ? 'Лишних' : 'Не хватает'} ${mm(Math.abs(d))} мм.` : ''}`, why: 'Разница отдана последней секции или отсеку.', fixes: [...grow, { label: 'Разрешить всем тянуться', apply: (m) => { const free = (l) => l.forEach((s) => { if (!m.lock?.[`w.${s.id}`]) s.fixed = false; s.comps.forEach((c) => { if (!m.lock?.[`h.${c.id}`]) c.fixed = false; if (c.sub) free(c.sub); }); }); free(m.sections); } }] });
   }
 
   const seen = new Set();
@@ -143,6 +148,17 @@ function checkNiche(m, add) {
   }
 }
 
+// Фурнитура, которая не подходит к своей детали: почему и на что заменить
+function checkCompat(m, built, add) {
+  const by = new Map();
+  for (const x of mismatches(m, built)) { const k = `${x.kind}-${x.id}-${x.why}`; (by.get(k) || by.set(k, { ...x, keys: [] }).get(k)).keys.push(x.key); }
+  for (const [k, x] of by) {
+    const parts = x.kind === 'slide' ? built.parts.filter((p) => x.keys.some((q) => p.key.startsWith(`${q}-`))).map((p) => p.key) : x.keys, f = x.kind === 'hinge' ? 'hinge' : 'slide';
+    add({ id: `fit-${k}`, level: 'error', keys: parts, text: `${x.kind === 'hinge' ? 'Петля' : 'Направляющие'} «${x.name}» не подходит: ${x.keys.length > 1 ? `${x.keys.length} шт` : nodeName(x.key)}.`, why: x.why,
+      fixes: x.alt ? [{ label: `Поставить «${x.alt.name}»`, apply: (m) => { for (const q of x.keys) setOwn(m, q, f, x.alt.id); } }] : [] });
+  }
+}
+
 function checkCabinet(m, add, keysOf, partList) {
   const r = m.rules, t = r.t, n = m.sections.length;
   const P = baseH(m), T = topH(m);
@@ -156,7 +172,7 @@ function checkCabinet(m, add, keysOf, partList) {
   }
 
   // Секции должны помещаться в ширину.
-  const need = m.sections.reduce((a, s) => a + s.w, 0) + (n + 1) * t + (m.W - cabW(m));
+  const need = m.sections.reduce((a, s) => a + s.w, 0) + m.W - innerWidth(m);
   if (need > m.W + 1) {
     add({ id: 'sec-sum', level: 'error', text: `Секции вместе ${R(need)} мм, а ширина изделия ${R(m.W)} мм.`, why: 'Секции (и двери на них) шире самого шкафа — так собрать нельзя.', keys: keysOf((p) => p.sec !== undefined && p.group === 'Фасады'),
       fixes: [{ label: `Ширина изделия ${R(need)} мм`, apply: (m) => { m.W = R(need); } }, { label: 'Поделить ширину поровну', apply: (m) => { unfixAll(m); m.sections.forEach((s) => { s.w = 1; }); } }] });
@@ -173,7 +189,7 @@ function checkCabinet(m, add, keysOf, partList) {
   m.sections.forEach((s, si) => {
     const S = `Секция ${si + 1}`, sk = `s${si}-`;
     const inSec = (p) => p.key.startsWith(sk);
-    const hNeed = s.comps.reduce((a, c) => a + c.h, 0) + (s.comps.length + 1) * t + P + T;
+    const hNeed = s.comps.reduce((a, c) => a + c.h, 0) + m.H - innerHeight(m, s);
     if (hNeed > m.H + 1) {
       add({ id: `comp-sum-${si}`, level: 'error', text: `${S}: отсеки вместе ${R(hNeed)} мм, а высота изделия ${R(m.H)} мм.`, why: 'Отсеки выше шкафа.', keys: keysOf(inSec),
         fixes: [{ label: `Высота изделия ${R(hNeed)} мм`, apply: (m) => { m.H = R(hNeed); } }, { label: 'Ужать отсеки под высоту', apply: (m) => { m.sections[si].comps.forEach((c) => { c.fixed = false; }); } }] });
