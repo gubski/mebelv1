@@ -1,0 +1,151 @@
+// Проверки готовности к производству — по готовым деталям, стыкам и карте присадки (чистая логика, без экрана):
+//   столкновения деталей (и наклонных), отверстия, которые встречаются или выходят насквозь, стыки без крепежа,
+//   видимые края без кромки, обработка мимо детали. Список показывает checks.js.
+import { drillMap } from './drill.js';
+import { thickAx, contact } from './joints.js';
+import { tiltQ } from './partops.js';
+import { noEdgeMat } from './materials.js';
+import { SEEN_TOP } from './rules.js';
+
+const isFront = (p) => /^Дверь|^Фасад/.test(p.name) || p.mat === 'front';
+
+// ---------- Столкновения: коробки с поворотом (теорема о разделяющей оси) ----------
+const rot = (q, v) => { const [x, y, z, w] = q, [a, b, c] = v, t = [2 * (y * c - z * b), 2 * (z * a - x * c), 2 * (x * b - y * a)]; return [a + w * t[0] + y * t[2] - z * t[1], b + w * t[1] + z * t[0] - x * t[2], c + w * t[2] + x * t[1] - y * t[0]]; };
+const obb = (p) => { const b = p.box, q = tiltQ(p.tilt); return { c: [0, 1, 2].map((i) => b[i] + b[i + 3] / 2), h: [b[3] / 2, b[4] / 2, b[5] / 2], a: [[1, 0, 0], [0, 1, 0], [0, 0, 1]].map((v) => (p.tilt ? rot(q, v) : v)) }; };
+const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+const crossV = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+// → глубина захода, мм (0 — не пересекаются)
+export function hitDepth(p, q) {
+  if (!p.tilt && !q.tilt) {
+    const o = [0, 1, 2].map((i) => Math.min(p.box[i] + p.box[i + 3], q.box[i] + q.box[i + 3]) - Math.max(p.box[i], q.box[i]));
+    return Math.max(0, Math.min(...o));
+  }
+  const A = obb(p), B = obb(q), d = [0, 1, 2].map((i) => B.c[i] - A.c[i]);
+  const axes = [...A.a, ...B.a, ...A.a.flatMap((u) => B.a.map((v) => crossV(u, v)))];
+  let best = Infinity;
+  for (const x of axes) {
+    const n = Math.hypot(...x); if (n < 1e-6) continue;
+    const u = x.map((v) => v / n), ra = A.h.reduce((s, h, i) => s + h * Math.abs(dot(A.a[i], u)), 0), rb = B.h.reduce((s, h, i) => s + h * Math.abs(dot(B.a[i], u)), 0);
+    const o = ra + rb - Math.abs(dot(d, u));
+    if (o <= 0) return 0;
+    best = Math.min(best, o);
+  }
+  return best;
+}
+// задняя стенка в своём пазу или четверти, стекло в рамке, распорки — так и задумано
+const planned = (a, b) => {
+  for (const [x, y] of [[a, b], [b, a]]) {
+    if (x.key === 'back' && y.auto) return true;
+    if (x.mat === 'back' && y.auto?.some((o) => o.src === 'back')) return true;
+  }
+  return false;
+};
+// tol — допуск, мм. → [{ a, b, by }]
+export function collisions(parts, tol = 1) {
+  const P = parts.filter((p) => !p.prism && !p.fake && p.box && p.box.slice(3).every((v) => v > 0)), out = [];
+  for (let i = 0; i < P.length; i++) for (let j = i + 1; j < P.length; j++) {
+    const by = hitDepth(P[i], P[j]);
+    if (by > tol && !planned(P[i], P[j])) out.push({ a: P[i], b: P[j], by });
+  }
+  return out;
+}
+
+// ---------- Отверстия ----------
+const R1 = (v) => Math.round(v * 10) / 10;
+// отверстие → цилиндр в системе детали: x вдоль L, y вдоль Wd, z поперёк пласти (0 — «минусовая» сторона)
+function cyls(p, h) {
+  const T = p.T, r = h.d / 2;
+  if (h.face[0] === 'E') {
+    const e = +h.face[1], z = h.z ?? T / 2, d = +h.depth || 0;
+    const a = e === 1 ? [0, h.y] : e === 2 ? [p.L, h.y] : e === 3 ? [h.x, 0] : [h.x, p.Wd];
+    const b = e === 1 ? [d, h.y] : e === 2 ? [p.L - d, h.y] : e === 3 ? [h.x, d] : [h.x, p.Wd - d];
+    return [{ edge: true, r, z, a, b, h }];
+  }
+  const thr = !(+h.depth > 0) || +h.depth >= T - 0.01, minus = /слева|сзади|снизу|левая|внутр/.test(h.side || '');
+  return (h.all || [[h.x, h.y]]).map(([x, y]) => ({ r, x, y, z0: thr ? 0 : minus ? 0 : T - h.depth, z1: thr ? T : minus ? h.depth : T, thr, h }));
+}
+const segPt = (a, b, x, y) => { const dx = b[0] - a[0], dy = b[1] - a[1], k = Math.max(0, Math.min(1, ((x - a[0]) * dx + (y - a[1]) * dy) / (dx * dx + dy * dy || 1))); return Math.hypot(x - a[0] - k * dx, y - a[1] - k * dy); };
+const segSeg = (p, q) => {
+  const s = (a, b, c) => (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]);
+  if (s(p.a, p.b, q.a) * s(p.a, p.b, q.b) < 0 && s(q.a, q.b, p.a) * s(q.a, q.b, p.b) < 0) return 0;
+  return Math.min(segPt(p.a, p.b, ...q.a), segPt(p.a, p.b, ...q.b), segPt(q.a, q.b, ...p.a), segPt(q.a, q.b, ...p.b));
+};
+const sameHole = (a, b) => !a.edge && !b.edge && Math.hypot(a.x - b.x, a.y - b.y) < 0.6;
+// Отверстия детали, которые встречаются (заход больше tol) или протыкают другую сторону. → [{ kind: 'meet'|'thin'|'out', a, b }]
+export function holeClashes(p, holes, tol = 0.6) {
+  const C = holes.flatMap((h) => cyls(p, h)), out = [];
+  if (C.length > 1200) return out;
+  for (const c of C) {
+    const d = +c.h.depth;
+    if (!c.edge && d > 0 && d < p.T - 0.01 && p.T - d < 1.5) out.push({ kind: 'thin', a: c.h, left: R1(p.T - d) });
+    if (!c.edge && d >= p.T - 0.01 && c.h.depth !== 'сквозное' && !c.h.own) out.push({ kind: 'thin', a: c.h, left: 0 });
+    if (c.edge && c.r * 2 > p.T - 3) out.push({ kind: 'out', a: c.h });
+    if (c.edge && d > (c.h.face < 'E3' ? p.L : p.Wd) - 1) out.push({ kind: 'out', a: c.h });
+  }
+  for (let i = 0; i < C.length; i++) for (let j = i + 1; j < C.length; j++) {
+    const a = C[i], b = C[j];
+    if (a.h === b.h || (a.h.by && a.h.by === b.h.by)) continue; // одно крепление: шток входит в корпус стяжки — так и надо
+    const rr = a.r + b.r - tol;
+    if (a.edge && b.edge) { if (Math.abs(a.z - b.z) < rr && segSeg(a, b) < rr) out.push({ kind: 'meet', a: a.h, b: b.h }); continue; }
+    if (!a.edge && !b.edge) {
+      if (sameHole(a, b) || Math.hypot(a.x - b.x, a.y - b.y) >= rr) continue; // одна ось с двух сторон — одно сквозное отверстие
+      if (Math.min(a.z1, b.z1) - Math.max(a.z0, b.z0) > -0.5) out.push({ kind: 'meet', a: a.h, b: b.h });
+      continue;
+    }
+    const e = a.edge ? a : b, f = a.edge ? b : a;
+    if (f.z1 > e.z - e.r + tol && f.z0 < e.z + e.r - tol && segPt(e.a, e.b, f.x, f.y) < rr) out.push({ kind: 'meet', a: a.h, b: b.h });
+  }
+  return out;
+}
+
+// ---------- Крепёж ----------
+const fixable = (p) => !p.prism && !p.tilt && !p.adjustable && !p.buy && !p.order && p.mat !== 'back' && p.mat !== 'glass' && !isFront(p) && p.group !== 'Ящики';
+// → { bare: стыки без крепежа, loose: детали, которые ни к чему не прикручены }
+export function looseJoints(m, built) {
+  if (m.basisHw) return { bare: [], loose: [] };
+  const J = built.joints || [], bare = J.filter((j) => !j.pts.length && !j.soft), held = new Set(J.filter((j) => j.pts.length).flatMap((j) => [j.end.key, j.face.key]));
+  const fit = new Set((m.fit || []).map((f) => f.key));
+  const P = built.parts.filter(fixable), any = new Set(J.flatMap((j) => [j.end.key, j.face.key]));
+  const loose = P.filter((p) => !held.has(p.key) && !any.has(p.key) && !fit.has(p.key) && P.length > 1);
+  return { bare, loose };
+}
+
+// ---------- Кромка ----------
+const EDGE_NAMES = ['front', 'back', 'left', 'right'];
+// торцы детали: { i — номер в p.edges, ax — ось, s — ±1 }
+export function edgeFaces(p) {
+  const t = thickAx(p), [u, v] = [0, 1, 2].filter((i) => i !== t), b = p.box;
+  const la = Math.abs(b[3 + u] - p.L) < 0.6 && !(Math.abs(b[3 + v] - p.L) < 0.6 && /^Дверь/.test(p.name)) ? u : v, wa = la === u ? v : u;
+  return [{ i: 0, ax: wa, s: 1 }, { i: 1, ax: wa, s: -1 }, { i: 2, ax: la, s: -1 }, { i: 3, ax: la, s: 1 }];
+}
+// Какая доля торца открыта: точки на 3 мм перед торцом, не занятые другой деталью
+export function openShare(p, f, parts) {
+  const b = p.box, t = thickAx(p), run = 3 - f.ax - t, at = f.s > 0 ? b[f.ax] + b[f.ax + 3] + 3 : b[f.ax] - 3;
+  let open = 0, n = 0;
+  const near = parts.filter((q) => q !== p && !q.prism && at > q.box[f.ax] - 3 && at < q.box[f.ax] + q.box[f.ax + 3] + 3);
+  for (let i = 0; i < 9; i++) {
+    const c = [0, 0, 0]; c[f.ax] = at; c[t] = b[t] + b[t + 3] / 2; c[run] = b[run] + (b[run + 3] * (i + 0.5)) / 9; n++;
+    if (!near.some((q) => [0, 1, 2].every((k) => c[k] > q.box[k] - (k === f.ax ? 3 : 0.5) && c[k] < q.box[k] + q.box[k + 3] + (k === f.ax ? 3 : 0.5)))) open++;
+  }
+  return open / n;
+}
+// Видимые края без кромки: спереди; с боков; сверху — если верх ниже глаз. Низ и зад не видны.
+export function bareEdges(m, parts) {
+  const out = [];
+  for (const p of parts) {
+    if (p.prism || p.tilt || p.buy || p.order || p.sheet === 'МДФ' || p.mat === 'back' || p.mat === 'top' || noEdgeMat(p) || p.outline || /купе/.test(p.name)) continue;
+    for (const f of edgeFaces(p)) {
+      if (p.edges[f.i] > 0) continue;
+      const seen = f.ax === 2 ? f.s > 0 : f.ax === 0 ? true : f.s > 0 && p.box[1] + p.box[4] < SEEN_TOP && m.rules?.base !== 'none';
+      if (seen && openShare(p, f, parts) > 0.34) out.push({ p, i: f.i, ax: f.ax, s: f.s });
+    }
+  }
+  return out;
+}
+export { EDGE_NAMES };
+
+export function verify(m, built) {
+  const map = drillMap(m, built), holes = [];
+  for (const p of built.parts) { const h = map.get(p.key); if (h?.length) for (const c of holeClashes(p, h)) holes.push({ p, ...c }); }
+  return { hits: collisions(built.parts), holes, ...looseJoints(m, built), bare2: bareEdges(m, built.parts) };
+}

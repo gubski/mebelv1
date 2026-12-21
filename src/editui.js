@@ -1,5 +1,6 @@
 // Инструменты правки в «Конструкторе»: полоса инструментов, строка значений под 3D, действия с выбранным,
 // клавиши, буфер обмена, группы, цифровая клавиатура и точные поля детали справа. Жесты — edit3d.js, изменения — partops.js.
+import { anchor, addDim } from './dims.js';
 import { noEdgeMat, grainAcross, hasGrain } from './materials.js';
 import * as P from './partops.js';
 import { thickAx } from './joints.js';
@@ -97,6 +98,8 @@ export function createEditUI({ view, bar, get, setSel, commit, stepBack, note, o
   function applyHidden() { const has = new Set(get().built.parts.map((p) => p.key)); view.setHidden([...S.hidden].filter((k) => has.has(k))); }
   function hide(keys) { keys.forEach((k) => S.hidden.add(k)); applyHidden(); setSel([]); renderBar(); }
   function isolate(keys) { ed.st.only = true; S.hidden = new Set(get().built.parts.map((p) => p.key).filter((k) => !keys.includes(k))); applyHidden(); renderBar(); view.zoomTo(keys); }
+  // глаз в дереве: спрятать или показать
+  function toggleHidden(keys) { const off = keys.length && keys.every((k) => S.hidden.has(k)); keys.forEach((k) => (off ? S.hidden.delete(k) : S.hidden.add(k))); if (!S.hidden.size) ed.st.only = false; applyHidden(); if (!off && keysNow().some((k) => S.hidden.has(k))) setSel(keysNow().filter((k) => !S.hidden.has(k))); renderBar(); }
   function showAll() { const back = ed.st.only; ed.st.only = false; S.hidden.clear(); applyHidden(); if (back) view.zoomTo([]); renderBar(); afterTool(); }
 
   // ---------- буфер обмена (общий для всех проектов на этом компьютере) ----------
@@ -152,7 +155,7 @@ export function createEditUI({ view, bar, get, setSel, commit, stepBack, note, o
     if (S.tool === 'panel') r.push(`<div class="seg">${Object.entries(P.PANEL_KINDS).map(([k, v]) => `<button data-ed="pkind" data-v="${k}" aria-pressed="${S.panel.kind === k}">${v}</button>`).join('')}</div>`, lab('Толщина', inp('pt', S.panel.t || show(m.rules.t || 18), '', 56)), S.panel.kind === 'f' ? '' : lab('Отступ спереди', inp('pback', show(+S.panel.setback || 0), '0', 56)), '<span class="vb-t">Щёлкните по проёму</span>');
     if (S.tool === 'drill' && S.fit) r.push(`<span class="vb-t">Щёлкните по детали, где поставить: <b>${esc(S.fit.name)}</b></span>`, btn('fit-done', 'Готово'));
     else if (S.tool === 'drill') r.push(lab('Ø', inp('dd', show(S.drill.d), '', 50, 'Диаметр')), lab('Глубина', inp('ddep', S.drill.depth ? show(S.drill.depth) : '', 'насквозь', 70, 'Пусто — насквозь')), lab('Штук', inp('dn', String(S.drill.n), '', 44)), ...(S.drill.n > 1 ? [lab('Шаг', inp('dst', show(S.drill.step), '', 50)), `<div class="seg">${[['v', '↕'], ['h', '↔']].map(([k, t]) => `<button data-ed="ddir" data-v="${k}" aria-pressed="${S.drill.dir === k}" title="${k === 'v' ? 'Ряд вверх' : 'Ряд вбок'}">${t}</button>`).join('')}</div>`] : []), btn('dpins', 'Ряд под полки 5/32', 'Отверстия под полкодержатели: Ø5, шаг 32 мм'));
-    if (S.tool === 'measure') { const q = S.meas; r.push(q ? `<span class="vb-m">${q.dist != null ? `<b>${show(q.dist)} ${uName()}</b> <small>${AXN.map((a, i) => `${a} ${show(q.dx[i])}`).join(' · ')}</small>` : 'Щёлкните вторую точку'}${q.angle != null ? ` · угол <b>${n1(q.angle)}°</b> · площадь <b>${(Math.round(q.area * 1000) / 1000).toString().replace('.', ',')} м²</b> · путь ${show(q.path)}` : ''}</span>` : '<span class="vb-t">Щёлкните точку: углы и середины подсвечиваются</span>', q ? btn('meas0', 'Сначала') : ''); }
+    if (S.tool === 'measure') { const q = S.meas; r.push(q ? `<span class="vb-m">${q.dist != null ? `<b>${show(q.dist)} ${uName()}</b> <small>${AXN.map((a, i) => `${a} ${show(q.dx[i])}`).join(' · ')}</small>` : 'Щёлкните вторую точку'}${q.angle != null ? ` · угол <b>${n1(q.angle)}°</b> · площадь <b>${(Math.round(q.area * 1000) / 1000).toString().replace('.', ',')} м²</b> · путь ${show(q.path)}` : ''}</span>` : '<span class="vb-t">Щёлкните точку: углы и середины подсвечиваются</span>', q?.dist != null ? btn('meas+', 'Оставить на модели', 'Размер останется в 3D и будет меняться вместе с изделием') : '', q ? btn('meas0', 'Сначала') : ''); }
     if (S.tool !== 'sel' && S.tool !== 'frame' && S.tool !== 'measure' && S.tool !== 'panel' && S.tool !== 'drill' && !n) { r.length = 0; r.push('<span class="vb-t">Выберите деталь щелчком. Несколько — с Ctrl или рамкой</span>'); }
     if (S.group) r.push(`<span class="vb-t">Внутри группы</span>${btn('gout', 'Выйти', 'Esc')}`);
     if (S.hidden.size) r.push('<i></i>', btn('showall', `Показать всё (${S.hidden.size})`, 'Shift + H', 'on'));
@@ -201,6 +204,7 @@ export function createEditUI({ view, bar, get, setSel, commit, stepBack, note, o
     if (a === 'pkind') { S.panel.kind = v; renderBar(); }
     if (a === 'ddir') { S.drill.dir = v; renderBar(); }
     if (a === 'dpins') { S.drill = { ...S.drill, d: 5, depth: 12, n: S.drill.n > 1 ? S.drill.n : 10, step: 32, dir: 'v' }; ed.st.drillD = 5; renderBar(); }
+    if (a === 'meas+') { const L = ed.st.on.slice(-2).map(([p, at]) => anchor(p, at)); if (L.length === 2) { act((q) => { addDim(q, L[0], L[1]); }); ed.st.pts = []; S.meas = null; ed.refresh(); renderBar(); note('Размер остался на модели. Список и удаление — в свойствах изделия, «Размеры на модели».'); } }
     if (a === 'meas0') { ed.st.pts = []; S.meas = null; ed.refresh(); renderBar(); }
     if (a === 'pad') { S.pad = !S.pad; set0(PAD, S.pad ? '1' : '0'); if (!S.pad) closePad(); renderBar(); }
   }
@@ -349,7 +353,7 @@ export function createEditUI({ view, bar, get, setSel, commit, stepBack, note, o
     return false;
   }
   return {
-    S, onEdit, renderBar, setTool, pickKeys, dbl, key, partHtml, specsChange, specsClick, setEdges, applyHidden, act, hide, isolate, showAll, note,
+    S, onEdit, renderBar, setTool, pickKeys, dbl, key, partHtml, specsChange, specsClick, setEdges, applyHidden, act, hide, toggleHidden, isolate, showAll, note,
     onLive(e) { if (e.kind === 'measure') { S.meas = e.r; if (e.n < 2) S.meas = {}; renderBar(); } if (e.kind === 'pivot') renderBar(); if (e.kind === 'mirror') { const q = bar.querySelector('[data-ed-in="mir"]'); if (q) q.value = show(e.at); } },
     // после каждой перерисовки: выбранное и спрятанное — в 3D
     sync() { ed.setKeys(keysNow()); applyHidden(); renderBar(); },

@@ -279,7 +279,7 @@ export function createEdit3d({ host, renderer, scene, camera, controls, S, tip, 
   function click(e) {
     if (!active()) return false;
     if (st.pickPivot) { const q = pointAt(e); if (q) { st.pivot = q.p; st.pickPivot = false; refresh(); onLive({ kind: 'pivot', p: q.p }); } return true; }
-    if (st.tool === 'measure') { const q = pointAt(e); if (q) { if (e.detail > 1) return true; st.pts.push(q.p); refresh(); onLive({ kind: 'measure', r: measure(st.pts), n: st.pts.length }); } return true; }
+    if (st.tool === 'measure') { const q = pointAt(e); if (q) { if (e.detail > 1) return true; st.pts.push(q.p); (st.on ||= []).push([q.part, q.p]); if (st.pts.length === 1) st.on = [[q.part, q.p]]; refresh(); onLive({ kind: 'measure', r: measure(st.pts), n: st.pts.length }); } return true; }
     if (st.tool === 'panel') { const r = openPoint(e); if (r) onEdit({ kind: 'panel', op: r.op, pt: r.pt }); wipe(hintG); return true; }
     if (st.tool === 'drill') { const r = drillPoint(e); if (r) onEdit({ kind: 'drill', key: r.key, at: r.at, f: r.f }); return true; }
     if (st.tool === 'frame') return false;

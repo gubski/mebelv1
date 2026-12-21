@@ -5,7 +5,7 @@
 
 import { handleOf, HANDLES, runGap, hwSysOf } from './model.js';
 import { hingeAt } from './rules.js';
-import { pointHoles, thickAx, uvOf } from './joints.js';
+import { pointHoles, thickAx, uvOf, holeVol } from './joints.js';
 import { SIDES, toPart } from './machine.js';
 import { faceAxes } from './shape.js';
 
@@ -47,7 +47,8 @@ export function drillMap(m, built) {
     const vp = vert.filter((v) => v.box[1] <= dy + dh / 2 && v.box[1] + v.box[4] >= dy + dh / 2 && Math.abs(v.box[0] + v.box[3] / 2 - edgeX) < 60)
       .sort((a, b) => Math.abs(a.box[0] + a.box[3] / 2 - edgeX) - Math.abs(b.box[0] + b.box[3] / 2 - edgeX))[0];
     if (vp && dp.fold !== 2) { // у второй половины гармошки петли к первой половине, не к корпусу
-      const side = vp.box[0] + vp.box[3] / 2 < edgeX ? 'правая сторона' : 'левая сторона';
+      // планка — на той пласти стойки, что смотрит внутрь проёма двери: петли слева → правая сторона стойки
+      const side = dp.hinge === 'r' ? 'левая сторона' : 'правая сторона';
       for (const yy of ys) for (const o of [-16, 16]) add(vp, { x: dy + yy + o - vp.box[1], y: vp.Wd - 37 - (dp.hk === 'inset' ? dp.box[5] : 0), d: 5, depth: 12, face: 'A', side, note: 'планка петли' });
     }
     handleHoles(m, dp, add, 'door');
@@ -80,6 +81,19 @@ export function drillMap(m, built) {
   for (const p of parts) for (const h of p.drills || []) add(p, { ...h, own: true });
 
   return holes;
+}
+// Отверстия под фурнитуру в боковинах и перегородках как объёмы в мм изделия — их обходит крепёж стыков (joints.js)
+export function takenHoles(m, parts) {
+  const out = [];
+  for (const [key, hs] of drillMap(m, { parts, joints: [] })) {
+    const p = parts.find((q) => q.key === key);
+    if (!p || p.tilt || thickAx(p) !== 0) continue;
+    for (const h of hs) if (!h.own && h.face === 'A') {
+      const n = /правая|справа/.test(h.side || '') ? 1 : -1;
+      out.push(holeVol({ p, at: [p.box[0] + (n > 0 ? p.box[3] : 0), p.box[1] + h.x, p.box[2] + h.y], d: h.d, depth: h.depth, n }, 0));
+    }
+  }
+  return out;
 }
 // сколько сверлений (перфорация — одна запись на много отверстий)
 export const holeCount = (hs) => hs.reduce((a, h) => a + (h.all ? h.all.length : 1), 0);

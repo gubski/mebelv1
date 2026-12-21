@@ -158,7 +158,9 @@ test('крепёж: эксцентрик + шкант вместо конфир�
   assert.ok(!b.hardware['Конфирмат']);
   // столько же точек крепления, сколько было: где раньше стоял конфирмат — теперь стяжка + шкант
   const b0 = build(fresh()), pts = (x) => x.joints.reduce((s, j) => s + j.pts.length, 0);
-  assert.equal(pts(b), pts(b0));
+  // (кроме узкого цоколя: двум парам «стяжка + шкант» там тесно, с каждого бока остаётся одна)
+  assert.equal(pts(b), pts(b0) - 2);
+  assert.equal(b.joints.filter((j) => j.end.key === 'plinth' && j.pts.length === 1).length, 2);
   assert.equal(b.hardware['Эксцентриковая стяжка (минификс)'], pts(b));
   assert.equal(b.hardware['Шкант 8×30'], pts(b));
   const h = drillMap(m, b);

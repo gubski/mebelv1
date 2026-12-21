@@ -2,6 +2,7 @@
 // Оси: x — слева направо, y — снизу вверх, z — от задней стенки (0) к фасаду (D).
 // У каждой детали есть постоянный ключ (key): по нему хранится покраска, он не меняется при правках размеров.
 
+import { takenHoles } from './drill.js';
 import { DECORS, TEXTURES, HANDLES, FRONT_STYLES, GOLA, ACCESSORIES, hwName, hwSysOf, runGap, BOT_RECESS, INNER_SLOT, DOOR_MECH, PRODUCTS, splitFinish, effTex, texName, HINGE_KINDS, RUN_LENS, handleOf } from './model.js';
 import { baseH, topH } from './layout.js';
 import { bentProfile, flatProfile, slabOutline, halfDisc, rectPts, bbox, arcLen, panelOutline, faceAxes } from './shape.js';
@@ -288,7 +289,7 @@ function finish(m, c) {
   for (const p of out) { const q = cutSize(p); p.cutL = q.L; p.cutWd = q.W; }
   c.parts.splice(0, c.parts.length, ...out);
   // стыки: крепёж считается по самим деталям (joints.js) — тот же список сверлит и рисует фурнитуру
-  const joints = jointsOf(m, c.parts);
+  const joints = jointsOf(m, c.parts, takenHoles(m, c.parts));
   for (const [k, n] of Object.entries(jointHardware(joints))) c.hw(k, n);
   // названия фурнитуры по выбранной системе (Blum, Hettich); Стандарт — без изменений
   for (const k of Object.keys(c.hardware)) {
@@ -302,6 +303,7 @@ export function build(m) {
   return m.type === 'table' ? buildTable(m) : m.type === 'free' ? buildFree(m) : buildCabinet(m);
 }
 
+export const SEEN_TOP = 1700; // верх ниже этого виден сверху
 export const TIP_HW = 'Уголок крепления к стене (от опрокидывания)';
 // Сколько уголков против опрокидывания: от 1500 мм высоты или если ящики и изделие вдвое выше глубины.
 export function tipBrackets(m) {
@@ -334,8 +336,10 @@ function buildCabinet(m) {
   const rebate = !!r.back && r.backMode === 'rebate', groove = (!!r.back && r.backMode === 'groove') || rebate;
   const BZ = backZ(r);
 
-  part({ key: 'side-l', name: 'Бок левый', group: 'Корпус', mat: 'body', L: Hc, Wd: D, T: t, edges: [ev, 0, 0, 0], box: [0, 0, 0, t, Hc, D] });
-  part({ key: 'side-r', name: 'Бок правый', group: 'Корпус', mat: 'body', L: Hc, Wd: D, T: t, edges: [ev, 0, 0, 0], box: [W - t, 0, 0, t, Hc, D] });
+  // верхний торец боков ниже уровня глаз виден — его тоже кромят
+  const et = r.top !== 'countertop' && r.base !== 'none' && Hc < SEEN_TOP ? ev : 0;
+  part({ key: 'side-l', name: 'Бок левый', group: 'Корпус', mat: 'body', L: Hc, Wd: D, T: t, edges: [ev, 0, 0, et], box: [0, 0, 0, t, Hc, D] });
+  part({ key: 'side-r', name: 'Бок правый', group: 'Корпус', mat: 'body', L: Hc, Wd: D, T: t, edges: [ev, 0, 0, et], box: [W - t, 0, 0, t, Hc, D] });
   part({ key: 'top', name: 'Крыша', group: 'Корпус', mat: 'body', L: W - 2 * t, Wd: D, T: t, edges: [ev, 0, 0, 0], box: [t, Hc - t, 0, W - 2 * t, t, D] });
   part({ key: 'bottom', name: 'Дно', group: 'Корпус', mat: 'body', L: W - 2 * t, Wd: D, T: t, edges: [ev, 0, 0, 0], box: [t, P, 0, W - 2 * t, t, D] });
 

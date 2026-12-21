@@ -5,6 +5,7 @@ import { styleHtml } from './styleui.js';
 import { cutList } from './rules.js';
 import { nestGroups } from './nesting.js';
 import { code128Svg } from './barcode.js';
+import { panelSvg, panelLegend, variantsOf } from './partdraw.js';
 import { assemblySvg, assemblySteps } from './assembly.js';
 import { drillMap, holeCount } from './drill.js';
 import { MAT_NAMES, matName } from './export.js';
@@ -97,7 +98,8 @@ export function createWorkshop(host, { get, commit, goto3d, setScope = () => {},
 
   // ---------- 2. Чертежи ----------
   function renderDraw(m, built) {
-    const views = { front: 'Вид спереди', side: 'Вид сбоку', top: 'Вид сверху' };
+    const views = { front: 'Вид спереди', side: 'Вид сбоку', top: 'Вид сверху', parts: 'Детали' };
+    if (st.drawView === 'parts') return renderPanels(m, built, views);
     return `<div class="ws-head"><h2>Чертёж с размерами</h2>
       <div class="seg">${Object.entries(views).map(([k, v]) => `<button data-wsv="${k}" aria-pressed="${st.drawView === k}">${v}</button>`).join('')}</div>
       ${st.drawView === 'front' ? `<label class="tog"><input type="checkbox" data-wsk="drawFronts" ${st.drawFronts ? 'checked' : ''}> Показывать фасады (снимите, чтобы увидеть полки и отсеки)</label>` : ''}</div>
@@ -108,36 +110,33 @@ export function createWorkshop(host, { get, commit, goto3d, setScope = () => {},
   // ---------- 3. Присадка ----------
   function renderDrill(m, built) {
     const holes = (get().drill || drillMap)(m, built);
-    const rows = cutList(built.parts).map((row) => ({ row, h: holes.get(row.keys[0]) || [] }));
+    // одна позиция раскроя с разной присадкой (левый и правый бок) — отдельные строки: 5а, 5б
+    const rows = cutList(built.parts).flatMap((row, i) => variantsOf(row, holes).map((v) => ({ row, h: v.h, v, pos: `${i + 1}${v.letter}` })));
     st.drillRow = Math.min(st.drillRow, rows.length - 1);
-    const { row, h } = rows[st.drillRow];
-    const p = built.parts.find((x) => x.key === row.keys[0]);
+    const { row, h, v, pos } = rows[st.drillRow];
+    const p = built.parts.find((x) => x.key === v.keys[0]);
     return `<div class="ws-head"><h2>Карта присадки</h2><p class="hint">Типовые правила: конфирмат Ø7 в пласти и Ø5×50 в торце, чашка петли Ø35×12 в 22,5 мм от края, планка петли и направляющие Ø5 по системе 32. Ручки — во вкладке «Фасады и ручки».</p></div>
       <div class="drill">
-        <div class="drill-list"><table><thead><tr><th>Деталь</th><th>Шт</th><th>Отв.</th></tr></thead><tbody>${rows.map((x, i) => `<tr class="lnk ${i === st.drillRow ? 'cur' : ''}" data-wsr="${i}"><td>${esc(x.row.name)} <span class="hint">${R(x.row.L)}×${R(x.row.Wd)}</span></td><td>${x.row.qty}</td><td>${x.h.length || '—'}</td></tr>`).join('')}</tbody></table></div>
-        <div class="drill-main"><h3>${esc(row.name)} · ${R(row.L)} × ${R(row.Wd)} × ${row.T} мм · ${row.qty} шт</h3>
-          ${partHolesSvg(p, h)}
+        <div class="drill-list"><table><thead><tr><th>Деталь</th><th>Шт</th><th>Отв.</th></tr></thead><tbody>${rows.map((x, i) => `<tr class="lnk ${i === st.drillRow ? 'cur' : ''}" data-wsr="${i}"><td>${x.pos}. ${esc(x.row.name)} <span class="hint">${R(x.row.L)}×${R(x.row.Wd)}</span></td><td>${x.v.keys.length}</td><td>${x.h.length || '—'}</td></tr>`).join('')}</tbody></table></div>
+        <div class="drill-main"><h3>${pos}. ${esc(row.name)} · ${n1(row.L)} × ${n1(row.Wd)} × ${row.T} мм · ${v.keys.length} шт</h3>
+          ${panelSvg(p, h)}${p.mill?.length ? `<p class="hint">${esc(panelLegend(p, []).join('; '))}</p>` : ''}
           ${h.length ? `<table class="holes"><thead><tr><th>№</th><th>X</th><th>Y</th><th>Ø</th><th>Глубина</th><th>Сторона</th><th>Назначение</th></tr></thead><tbody>${h.map((x, i) => `<tr><td>${i + 1}</td><td>${n1(x.x)}</td><td>${n1(x.y)}</td><td>${x.d}</td><td>${typeof x.depth === 'number' ? x.depth : esc(x.depth)}</td><td>${esc(x.side || '')}</td><td>${esc(x.note)}</td></tr>`).join('')}</tbody></table>` : '<p class="hint">На этой детали отверстий нет.</p>'}
           <p class="hint">X — вдоль длины от левого края, Y — вдоль ширины от нижнего края (как на рисунке). Сплошной круг — в пласть, пунктир — с внутренней стороны фасада, оранжевый квадрат — в торец. «Правая/левая сторона» — как деталь стоит в шкафу, если смотреть спереди.</p></div></div>`;
   }
-  function partHolesSvg(p, h) {
-    const pad = Math.max(p.L, p.Wd) * 0.06;
-    return `<svg class="part-svg" viewBox="${-pad} ${-pad} ${p.L + 2 * pad} ${p.Wd + 2 * pad}">
-      <rect x="0" y="0" width="${p.L}" height="${p.Wd}" class="pt"/>
-      ${p.edges.map((e, i) => (e ? edgeLine(p, i, e) : '')).join('')}
-      ${h.map((x, i) => {
-        const cx = x.x, cy = p.Wd - x.y, r = Math.max(x.d / 2, Math.max(p.L, p.Wd) / 250);
-        const shape = x.face.startsWith('E') ? `<rect x="${cx - r}" y="${cy - r}" width="${2 * r}" height="${2 * r}" class="h-e"/>` : `<circle cx="${cx}" cy="${cy}" r="${r}" class="${x.face === 'B' ? 'h-b' : 'h-a'}"/>`;
-        return `${shape}<text x="${cx + r * 1.2}" y="${cy - r * 1.2}" font-size="${Math.max(p.L, p.Wd) / 75}" class="hn">${i + 1}</text>`;
-      }).join('')}
-      <text x="${p.L / 2}" y="${p.Wd + pad * 0.75}" font-size="${pad * 0.45}" text-anchor="middle">${R(p.L)}</text>
-      <text x="${-pad * 0.55}" y="${p.Wd / 2}" font-size="${pad * 0.45}" text-anchor="middle" transform="rotate(-90 ${-pad * 0.55} ${p.Wd / 2})">${R(p.Wd)}</text></svg>`;
+  // Чертежи всех деталей: по одному на вид детали и присадки, для печати
+  function renderPanels(m, built, views) {
+    const holes = (get().drill || drillMap)(m, built);
+    const cards = cutList(built.parts).flatMap((r, i) => variantsOf(r, holes).map((v) => {
+      const p = built.parts.find((x) => x.key === v.keys[0]), lg = panelLegend(p, v.h);
+      return `<figure class="pcard"><figcaption><b>${i + 1}${v.letter}. ${esc(r.name)}</b><span>${v.keys.length} шт</span>
+        <small>${n1(r.L)} × ${n1(r.Wd)} × ${r.T} мм${r.cutL !== r.L || r.cutWd !== r.Wd ? ` · пильный ${n1(r.cutL)} × ${n1(r.cutWd)}` : ''} · ${esc(matName(r))}, ${esc(r.decorName)}</small></figcaption>
+        ${panelSvg(p, v.h, { numbers: false, k: 1.6 })}${lg.length ? `<ul>${lg.map((x) => `<li>${esc(x)}</li>`).join('')}</ul>` : ''}</figure>`;
+    }));
+    return `<div class="ws-head"><h2>Чертежи деталей</h2>
+      <div class="seg">${Object.entries(views).map(([k, v]) => `<button data-wsv="${k}" aria-pressed="${st.drawView === k}">${v}</button>`).join('')}</div>
+      <p class="hint">Размеры отверстий и пазов — от левого и нижнего края. Красная линия — кромка от 1 мм, синяя — тонкая. Пунктир — обработка с другой стороны, оранжевое — отверстия в торец. Буква у номера: размеры одинаковые, а отверстия разные.</p></div>
+      <div class="pcards">${cards.join('')}</div>`;
   }
-  const edgeLine = (p, i, e) => {
-    const c = e >= 1 ? '#e0453a' : '#1f5fbf', w = Math.max(p.L, p.Wd) / 200;
-    const [x1, y1, x2, y2] = [[0, 0, p.L, 0], [0, p.Wd, p.L, p.Wd], [0, 0, 0, p.Wd], [p.L, 0, p.L, p.Wd]][i];
-    return `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="${c}" stroke-width="${w}"/>`;
-  };
 
   // ---------- 4. Этикетки ----------
   // ---------- Схема сборки ----------
@@ -155,13 +154,14 @@ export function createWorkshop(host, { get, commit, goto3d, setScope = () => {},
     const rows = cutList(built.parts);
     let k = 0;
     const total = rows.reduce((a, r) => a + r.qty, 0);
-    const labels = rows.flatMap((r, ri) => Array.from({ length: r.qty }, () => {
+    const holes = (get().drill || drillMap)(m, built);
+    const labels = rows.flatMap((r, ri) => variantsOf(r, holes).flatMap((v) => v.keys.map(() => v.letter)).map((letter) => {
       k++;
       return `<div class="label"><div class="lt"><b>${k}</b><span>/${total}</span><span class="lp">${esc(m.name)}</span></div>
         <div class="ln">${esc(r.name)}</div>
         <div class="ls">${R(r.L)} × ${R(r.Wd)} × ${r.T}</div>${r.cutL !== r.L || r.cutWd !== r.Wd ? `<div class="lc">пильный ${n1(r.cutL)} × ${n1(r.cutWd)}</div>` : ''}
         <div class="lm">${esc(matName(r))} · ${esc(r.decorName)}</div>
-        <div class="le">${edgeIcon(r)}<span>поз. ${ri + 1}</span><span class="lbw">${code128Svg(`P${ri + 1}-${k}`, { h: 24 })}<i>P${ri + 1}-${k}</i></span></div></div>`;
+        <div class="le">${edgeIcon(r)}<span>поз. ${ri + 1}${letter}</span><span class="lbw">${code128Svg(`P${ri + 1}-${k}`, { h: 24 })}<i>P${ri + 1}-${k}</i></span></div></div>`;
     }));
     return `<div class="ws-head"><h2>Этикетки на детали</h2><p class="hint">${total} этикеток, по одной на каждую деталь. Печать: A4, 3 × 8 на листе (самоклейка 70 × 37 мм). Внизу — штрихкод «позиция-номер» (Code 128, читается любым сканером). Справа — схема кромки: красная — ${m.rules.edgeVisible} мм, синяя — ${m.rules.edgeHidden} мм.</p></div>
       <div class="labels">${labels.join('')}</div>`;

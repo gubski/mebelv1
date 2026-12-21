@@ -39,7 +39,7 @@ export function roomRows(type) {
     ...Object.entries(PRODUCTS).filter(([, p]) => p.type !== 'free').map(([k, p]) => ({ c: { k, level: p.rules?.base === 'none' ? 'wall' : 'floor' }, name: p.name }))];
 }
 
-export function createRoomUI({ host, get, commit, onEdit, onSelect, notify, onAi }) {
+export function createRoomUI({ host, get, commit, tpl, onEdit, onSelect, notify, onAi }) {
   let view = null;
   // st.view: split (3D и чертёж) | 3d | plan (только чертёж); st.draw — что на чертеже: plan или стена b|l|r|f;
   // st.sub — подвкладка; st.cat, st.q — раздел каталога и поиск; st.to — к какой стене добавлять
@@ -263,10 +263,10 @@ export function createRoomUI({ host, get, commit, onEdit, onSelect, notify, onAi
   const catTitle = (g) => g.replace(/ модули$/, '');
   function furnishHtml(RM) {
     const T = ROOM_TYPES[RM.roomType], ms = packModels();
-    if (!st.cat || (!T.catalog[st.cat] && !['*all', '*appl', '*mdl'].includes(st.cat))) st.cat = Object.keys(T.catalog)[0];
+    if (!st.cat || (!T.catalog[st.cat] && !['*all', '*appl', '*mdl', '*tpl'].includes(st.cat))) st.cat = Object.keys(T.catalog)[0];
     const chip = (k, n) => `<button data-rcat="${esc(k)}" aria-pressed="${st.cat === k && !st.q}">${esc(n)}</button>`;
     return `<input type="search" class="rl-q" data-rq value="${esc(st.q)}" placeholder="Найти модуль или технику" aria-label="Найти модуль или технику">
-      <div class="rl-chips">${Object.keys(T.catalog).map((g) => chip(g, catTitle(g))).join('')}${chip('*appl', 'Вся техника')}${ms.length ? chip('*mdl', '3D-модели') : ''}${chip('*all', 'Все изделия')}</div>
+      <div class="rl-chips">${Object.keys(T.catalog).map((g) => chip(g, catTitle(g))).join('')}${tpl?.list().length ? chip('*tpl', 'Мои шаблоны') : ''}${chip('*appl', 'Вся техника')}${ms.length ? chip('*mdl', '3D-модели') : ''}${chip('*all', 'Все изделия')}</div>
       <div class="rl-to"><span>К стене</span><div class="seg">${['b', 'l', 'r', 'f'].map((w) => `<button data-rto="${w}" aria-pressed="${st.to === w}" title="${WALLS[w]}">${WALL_SHORT[w]}</button>`).join('')}</div></div>
       <div class="rl-list">${tilesHtml(RM)}</div>`;
   }
@@ -278,6 +278,7 @@ export function createRoomUI({ host, get, commit, onEdit, onSelect, notify, onAi
       const ws = q.split(/\s+/), l = roomRows(RM.roomType).filter((r) => { const h = `${r.name} ${tr(r.name)} ${r.en || ''}`.toLowerCase(); return ws.every((w) => h.includes(w)); }).slice(0, 40);
       return l.length ? grid(l.map((r) => { const e = r.e; if (e) return mdlTile(e); const g = Object.keys(T.catalog).find((g) => T.catalog[g].includes(r.c)); return g ? tile(r.c, `data-radd="${esc(g)}" data-i="${T.catalog[g].indexOf(r.c)}"`) : tile(r.c, r.c.a ? `data-radd-a="${r.c.a}"` : `data-radd-k="${r.c.k}"`); })) : '<p class="hint">Ничего не нашлось. Попробуйте другое слово: «шкаф», «стол», «холодильник».</p>';
     }
+    if (st.cat === '*tpl') { const l = tpl?.list() || []; return l.length ? grid(l.map(tplTile)) : '<p class="hint">Своих шаблонов изделий пока нет.</p>'; }
     if (st.cat === '*mdl') return `${byCat(packModels()).map(([g, l]) => `${cap(esc(g))}${grid(l.map(mdlTile))}`).join('')}<p class="hint">Модели Poly Haven (CC0, бесплатно). Свои пакеты — в папку «Мебель 3D/Пакеты».</p>`;
     if (st.cat === '*appl') { const by = {}; for (const [k, a] of Object.entries(APPLIANCES)) (by[a.cat] ||= []).push(tile({ a: k }, `data-radd-a="${k}"`)); return Object.entries(by).map(([g, l]) => cap(esc(g)) + grid(l)).join(''); }
     if (st.cat === '*all') return CATEGORIES.map((c) => { const l = Object.entries(PRODUCTS).filter(([, p]) => p.cat === c && p.type !== 'free'); return l.length ? cap(esc(c)) + grid(l.map(([k]) => tile({ k }, `data-radd-k="${k}"`))) : ''; }).join('');
@@ -285,6 +286,7 @@ export function createRoomUI({ host, get, commit, onEdit, onSelect, notify, onAi
   }
   const over = (c) => { const o = {}; for (const f of ['W', 'H', 'D', 'preset', 'leaves', 'sec']) if (c[f]) o[f] = c[f]; return Object.keys(o).length ? o : null; };
   const mdlTile = (e) => `<button class="rtile mdl" data-radd-m="${esc(e.id)}" title="${esc(e.name)} · ${e.dims.join(' × ')} мм"><span class="rtp"><img src="${esc(e.thumbUrl || '')}" alt="" loading="lazy"></span><b>${esc(e.name)}</b><span>${e.dims[0]} мм</span></button>`;
+  const tplTile = (x) => { const p = tpl.pic(x); return `<button class="rtile" data-radd-t="${esc(x.e.id)}" title="${esc(x.e.name)} · ${p.size} мм"><span class="rtp">${p.svg}</span><b>${esc(x.e.name)}</b><span>${p.size}</span></button>`; };
   function tile(c, attr) {
     const P = c.k ? PRODUCTS[c.k] : null, A = c.a ? APPLIANCES[c.a] : null;
     const name = c.name || P?.name || A?.name, W = c.W || P?.W || A?.W;
@@ -389,7 +391,7 @@ export function createRoomUI({ host, get, commit, onEdit, onSelect, notify, onAi
     if (!fits) notify('У стен нет свободного места — элемент поставлен с наложением. Сдвиньте его или уберите лишнее.');
   }
   function onClick(e) {
-    const t = e.target.closest('[data-rai],[data-rv],[data-rdraw],[data-rcat],[data-ra],[data-rnew],[data-radd],[data-radd-k],[data-radd-a],[data-radd-m],[data-rto],[data-rsel],[data-rdec],[data-rstyle],[data-rit]');
+    const t = e.target.closest('[data-rai],[data-rv],[data-rdraw],[data-rcat],[data-ra],[data-rnew],[data-radd],[data-radd-k],[data-radd-a],[data-radd-m],[data-radd-t],[data-rto],[data-rsel],[data-rdec],[data-rstyle],[data-rit]');
     if (!t) return;
     const { R: RM, sel, issues } = get();
     if (t.dataset.rai) { onAi?.(t.dataset.rai); return; }
@@ -398,6 +400,7 @@ export function createRoomUI({ host, get, commit, onEdit, onSelect, notify, onAi
     if (t.dataset.rcat) { st.cat = t.dataset.rcat; st.q = ''; notify('panel'); return; }
     if (t.dataset.rnew) { commit(() => ({ replace: newRoom(t.dataset.rnew) })); return; }
     if (t.dataset.rto) { st.to = t.dataset.rto; notify('panel'); return; }
+    if (t.dataset.raddT) { const x = tpl.byId(t.dataset.raddT); if (x) addFrom({ m: x.t.m, name: x.e.name }); return; }
     if (t.dataset.raddM) { const a = assetById(t.dataset.raddM); if (a) addFrom(assetRow(a)); return; }
     if (t.dataset.radd !== undefined) { addFrom(ROOM_TYPES[RM.roomType].catalog[t.dataset.radd][+t.dataset.i]); return; }
     if (t.dataset.raddK) { const P = PRODUCTS[t.dataset.raddK]; addFrom({ k: t.dataset.raddK, level: P.rules?.base === 'none' ? 'wall' : 'floor' }); return; }

@@ -1,0 +1,80 @@
+// Свои шаблоны: сохранить изделие целиком, одну секцию или блок деталей и поставить их снова.
+// Чистая логика (без экрана). Хранение — библиотека (library.js, записи kind: 'template', файл template.json),
+// поэтому в настольной программе шаблоны лежат в «Мебель 3D/Библиотека» и синхронизируются вместе с ней.
+//   { v: 1, kind: 'piece', m } — изделие; { kind: 'section', sec, t, H, keep } — секция и правки её деталей (ключи s0-…);
+//   { kind: 'block', clip, mats } — детали в свободном виде (буфер обмена partops.js).
+import { migrate, newId, normalizeFree } from './model.js';
+import { renameKeys, spliceSections } from './divide.js';
+import { toClip, pasteClip, bounds } from './partops.js';
+import { solve } from './layout.js';
+import { build } from './rules.js';
+
+const clone = (x) => JSON.parse(JSON.stringify(x));
+const R = Math.round;
+export const TPL_KINDS = { piece: 'Изделие', section: 'Секция', block: 'Блок деталей' };
+const KEEP = ['paint', 'edit', 'ops', 'shape', 'doorCfg', 'mk', 'joints', 'flip', 'names'];
+const used = (m, mk) => { const o = {}; for (const v of Object.values(mk || {})) if (m.myMats?.[v.slice(3)]) o[v.slice(3)] = m.myMats[v.slice(3)]; return Object.keys(o).length ? o : null; };
+
+export function pieceTpl(m) {
+  const c = clone(m);
+  for (const k of ['pid', 'b3dRef', 'saved']) delete c[k];
+  return { v: 1, kind: 'piece', m: c };
+}
+export function sectionTpl(m, si) {
+  const c = clone(m), sec = c.sections[si];
+  if (!sec) return null;
+  renameKeys(c, (k) => { const q = /^s(\d+)(-.*)$/.exec(k); return q && +q[1] === si ? `s0${q[2]}` : null; });
+  const keep = {};
+  for (const f of KEEP) if (c[f]) { const o = Object.fromEntries(Object.entries(c[f]).filter(([k]) => k[0] !== '@')); if (Object.keys(o).length) keep[f] = o; }
+  if (c.fit?.length) keep.fit = c.fit;
+  delete sec.joinNext;
+  const mats = used(m, keep.mk);
+  return { v: 1, kind: 'section', sec, W: R(sec.w), H: R(m.H), D: R(m.D), t: m.rules.t, keep, ...(mats ? { mats } : {}) };
+}
+export function blockTpl(m, built, keys) {
+  const clip = toClip(m, built, keys);
+  if (!clip) return null;
+  const b = bounds(clip.items.map((t) => t.fp.box));
+  for (const t of clip.items) t.fp.box = t.fp.box.map((v, i) => (i < 3 ? v - b[i] : v));
+  return { v: 1, kind: 'block', clip, W: R(b[3]), H: R(b[4]), D: R(b[5]) };
+}
+// Изделие из шаблона; W/H/D — другие размеры
+export function pieceFrom(t, { W, H, D } = {}) {
+  const m = migrate(clone(t.m));
+  delete m.pid;
+  if (m.type !== 'free') { if (W > 0) m.W = W; if (H > 0) m.H = H; if (D > 0) m.D = D; }
+  return m;
+}
+// Поставить секцию на место at (по умолчанию — справа). Ширина изделия растёт на неё (в связанном режиме соседи потеснятся).
+export function insertSection(m, t, at = m.sections.length) {
+  const s = clone(t.sec);
+  s.id = newId('s'); s.fixed = false; s.comps.forEach((c) => { c.id = newId('c'); });
+  if (!m.linked) m.W += s.w + m.rules.t;
+  // отсеки секции подгоняются под высоту нового изделия: растягиваются те, что не закреплены
+  spliceSections(m, at, 0, s);
+  const to = (k) => k.split('|').map((q) => q.replace(/^s0-/, `s${at}-`)).join('|');
+  for (const f of KEEP) if (t.keep?.[f]) { m[f] ||= {}; for (const [k, v] of Object.entries(clone(t.keep[f]))) m[f][to(k)] = v; }
+  for (const q of t.keep?.fit || []) (m.fit ||= []).push({ ...clone(q), id: newId('h'), key: to(q.key) });
+  if (t.mats) m.myMats = { ...t.mats, ...m.myMats };
+  return at;
+}
+// Поставить блок деталей: at — левый нижний задний угол; без него — справа от изделия
+export function insertBlock(m, built, t, at = null) {
+  return pasteClip(m, built, clone(t.clip), at || [R(m.W) + 100, 0, 0]);
+}
+// Готовые детали шаблона — для картинки и размеров в карточке. → { parts, W, H, D }
+export function tplParts(t) {
+  const m = t.kind === 'piece' ? pieceFrom(t) : t.kind === 'section'
+    ? migrate({ ...clone(BLANK), W: t.W + 2 * t.t, H: t.H, D: t.D, rules: { t: t.t }, sections: [clone(t.sec)], ...(t.mats ? { myMats: clone(t.mats) } : {}), ...Object.fromEntries(KEEP.filter((f) => t.keep?.[f]).map((f) => [f, clone(t.keep[f])])) })
+    : migrate({ ...clone(BLANK), type: 'free', kind: 'free', W: t.W, H: t.H, D: t.D, sections: [], free: t.clip.items.map((q) => ({ ...clone(q.fp), id: newId('f') })) });
+  if (m.type === 'free') normalizeFree(m);
+  if (m.type === 'cabinet') solve(m);
+  return { parts: build(m).parts, W: R(m.W), H: R(m.H), D: R(m.D) };
+}
+const BLANK = { name: 'Шаблон', type: 'cabinet', kind: 'wardrobe', W: 600, H: 2000, D: 500, decor: { body: 'white', front: 'white' }, paint: {} };
+
+export function checkTpl(t) {
+  if (t?.kind === 'piece' && t.m) return true;
+  if (t?.kind === 'section' && t.sec?.comps?.length) return true;
+  return t?.kind === 'block' && t.clip?.format === 'mebel3d-clip' && t.clip.items?.length > 0;
+}

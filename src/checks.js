@@ -6,6 +6,9 @@ import { PRODUCTS, ACCESSORIES, INNER_SLOT, newId } from './model.js';
 import { baseH, topH, cabW } from './layout.js';
 import { spliceSections, spliceComps } from './divide.js';
 import { slideCount, contact, overlap } from './rules.js';
+import { verify } from './verify.js';
+import { deleteParts } from './partops.js';
+const mm = (v) => String(Math.round(v * 10) / 10).replace('.', ',');
 
 // Обычные размеры изделий, мм: [мин, макс]. Вне их — предупреждение, а не запрет.
 export const LIMITS = Object.fromEntries(Object.entries(PRODUCTS).filter(([, p]) => p.lim).map(([k, p]) => [k, p.lim]));
@@ -36,6 +39,8 @@ export function check(m, built, layoutWarnings = []) {
   else if (m.type === 'table') checkTable(m, add);
   else if (m.type === 'free') checkFree(m, add);
 
+  if (built?.joints) checkWorkshop(m, built, add);
+
   // 2. Сообщения правил построения, которые здесь не разобраны подробно (лист, стол).
   for (const w of built?.warnings || []) {
     if (/^Секция \d+:/.test(w) || /^Высота стола/.test(w)) continue;
@@ -55,6 +60,62 @@ export function check(m, built, layoutWarnings = []) {
   const seen = new Set();
   return out.filter((x) => (seen.has(x.id) ? false : seen.add(x.id)))
     .sort((a, b) => (a.level === b.level ? 0 : a.level === 'error' ? -1 : 1));
+}
+
+// Готовность к производству: столкновения, отверстия, крепёж, кромка, обработка (verify.js)
+const some = (list, n = 4) => { const u = [...new Set(list)]; return u.slice(0, n).map((x) => `«${x}»`).join(', ') + (u.length > n ? ` и ещё ${u.length - n}` : ''); };
+const nameOf = (p) => p.label || p.name;
+export function checkWorkshop(m, built, add) {
+  const v = verify(m, built);
+  // столкновения: у изделия «С нуля» прямые детали уже разобраны в checkFree
+  for (const { a, b, by } of v.hits.filter((h) => m.type !== 'free' || h.a.tilt || h.b.tilt).filter((h) => !(h.a.src === 'b3d' && h.b.src === 'b3d')).slice(0, 8)) {
+    const fixes = [];
+    for (const p of [a, b]) if (m.edit?.[p.key]?.d) fixes.push({ label: `Вернуть «${nameOf(p)}» на место`, apply: (m) => { delete m.edit[p.key].d; } });
+    for (const p of [b, a]) if (!fixes.length && (m.free || []).some((f) => f.id === p.key)) fixes.push({ label: `Удалить «${nameOf(p)}»`, apply: (m) => deleteParts(m, [p.key]) });
+    add({ id: `hit-${a.key}-${b.key}`, level: 'error', keys: [a.key, b.key], text: `«${nameOf(a)}» и «${nameOf(b)}» заходят друг в друга на ${mm(by)} мм.`, why: 'Две детали не могут занимать одно место: сдвиньте или укоротите одну из них.', fixes });
+  }
+  // отверстия: по одному сообщению на деталь
+  const byPart = new Map();
+  for (const h of v.holes) (byPart.get(h.p.key) || byPart.set(h.p.key, []).get(h.p.key)).push(h);
+  for (const [key, hs] of [...byPart].slice(0, 8)) {
+    const p = hs[0].p, meet = hs.filter((h) => h.kind === 'meet'), thin = hs.filter((h) => h.kind !== 'meet');
+    const where = (h) => `${h.note || 'отверстие'} Ø${mm(h.d)}`;
+    if (meet.length) {
+      const f = meet[0], own = [f.a, f.b].find((h) => h.op), jt = [f.a, f.b].map((h) => h.by && built.joints.find((j) => h.by.startsWith(`${j.id}#`))).find(Boolean);
+      const fixes = [];
+      if (own) fixes.push({ label: `Удалить отверстие Ø${mm(own.d)}`, apply: (m) => { const L = m.ops?.[key]; if (L) { m.ops[key] = L.filter((o) => o.id !== own.op); if (!m.ops[key].length) delete m.ops[key]; } } });
+      if (jt?.fixed) fixes.push({ label: 'Расставить крепёж по правилу', apply: (m) => { if (m.joints?.[jt.id]) delete m.joints[jt.id].pts; } });
+      add({ id: `hole-${key}`, level: 'error', keys: [key], text: `«${nameOf(p)}»: отверстия встречаются — ${where(f.a)} и ${where(f.b)}${meet.length > 1 ? ` (таких мест: ${meet.length})` : ''}.`, why: 'Сверло попадёт в другое отверстие: крепёж не будет держать, плиту может вырвать. Сдвиньте одно из них.', fixes });
+    }
+    if (thin.length) {
+      const f = thin[0], op = f.a.op;
+      add({ id: `thin-${key}`, level: f.kind === 'out' || f.left <= 0 ? 'error' : 'warn', keys: [key], text: f.kind === 'out' ? `«${nameOf(p)}»: ${where(f.a)} не помещается в плиту ${mm(p.T)} мм.` : f.left > 0 ? `«${nameOf(p)}»: ${where(f.a)} — до другой стороны остаётся ${mm(f.left)} мм.` : `«${nameOf(p)}»: ${where(f.a)} пробьёт деталь насквозь.`,
+        why: 'Сверло выйдет или выдавит покрытие с другой стороны плиты.', fixes: op ? [{ label: `Глубина ${mm(Math.max(1, p.T - 3))} мм`, apply: (m) => { const o = m.ops?.[key]?.find((x) => x.id === op); if (o) o.depth = Math.max(1, p.T - 3); } }] : [] });
+    }
+  }
+  // стыки без крепежа и детали, которые ни на чём не держатся
+  if (v.bare.length) {
+    const all = m.rules.joint === 'none' && v.bare.some((j) => !j.own);
+    add({ id: 'bare-joints', keys: [...new Set(v.bare.map((j) => j.end.key))], text: `Стыков без крепежа: ${v.bare.length} — ${some(v.bare.map((j) => nameOf(j.end)))}.`, why: 'Детали касаются, но ничем не скреплены. Если их держит что-то другое — ничего не меняйте.',
+      fixes: [{ label: 'Поставить крепёж', apply: (m) => { if (all) m.rules.joint = 'confirmat'; for (const j of v.bare) { const o = m.joints?.[j.id]; if (o) { delete o.k; delete o.pts; delete o.n; } } } }] });
+  }
+  if (v.loose.length && m.type !== 'free') add({ id: 'loose', keys: v.loose.map((p) => p.key), text: `Ни к чему не прикреплено: ${some(v.loose.map(nameOf))}.`, why: 'Деталь не касается соседних, поэтому крепёж поставить некуда. Подвиньте её вплотную.',
+    fixes: v.loose.some((p) => m.edit?.[p.key]?.d) ? [{ label: 'Вернуть на место', apply: (m) => { for (const p of v.loose) if (m.edit?.[p.key]) delete m.edit[p.key].d; } }] : [] });
+  // кромка
+  const be = v.bare2.filter((e) => e.p.src !== 'b3d');
+  if (be.length) {
+    const e = +m.rules.edgeVisible || 1;
+    add({ id: 'bare-edge', keys: [...new Set(be.map((x) => x.p.key))], text: `Видимые края без кромки: ${be.length} — ${some(be.map((x) => nameOf(x.p)))}.`, why: 'На открытом торце плиты видна стружка, и он набирает влагу.',
+      fixes: [{ label: `Поставить кромку ${mm(e)} мм`, apply: (m) => { for (const x of be) { const o = ((m.edit ||= {})[x.p.key] ||= {}); o.edges = [0, 1, 2, 3].map((i) => (i === x.i ? e : o.edges?.[i] ?? null)); } } }] });
+  }
+  // обработка мимо детали или разрезавшая её
+  for (const p of built.parts) {
+    if (p.opsOff) add({ id: `off-${p.key}`, keys: [p.key], text: `«${nameOf(p)}»: обработок мимо детали — ${p.opsOff}.`, why: 'После изменения размеров отверстие или вырез оказались за краем. Они не попадут в чертёж. Откройте «Обработать деталь» и подвиньте их.' });
+    if (p.opsSplit) add({ id: `cut-${p.key}`, level: 'error', keys: [p.key], text: `«${nameOf(p)}»: вырез разрезал деталь на ${p.opsSplit} части.`, why: 'В изделии останется только самый большой кусок. Уменьшите вырез или оставьте перемычку.' });
+  }
+  // стеклянная дверь: обычная чашка Ø35 в закалённом стекле не сверлится
+  const gd = built.parts.filter((p) => p.name === 'Дверь' && (p.mkKind === 'glass' || p.mkKind === 'mirror' || p.mkKind === 'stone'));
+  if (gd.length) add({ id: 'glass-door', keys: gd.map((p) => p.key), text: `Двери целиком из стекла: ${gd.length}. Обычные петли к ним не подходят.`, why: 'Нужны петли для стекла (накладка или сверление на заводе до закалки). Сообщите об этом поставщику стекла. Проще — фасад «Со стеклом»: стекло в рамке.' });
 }
 
 // Ниша / место установки: замеры ширины (верх, середина, низ) и высоты (слева, середина, справа).

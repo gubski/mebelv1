@@ -24,11 +24,12 @@ export function parseSplit(text, total) {
 export function renameKeys(m, fn) {
   const map = (o, f = fn) => { if (!o) return o; const r = {}; for (const [k, v] of Object.entries(o)) { const q = f(k); if (q) r[q] = v; } return r; };
   const two = (k) => { const [a, b] = k.split('|'), x = fn(a), y = fn(b); return x && y ? `${x}|${y}` : null; };
-  for (const f of ['paint', 'edit', 'ops', 'shape', 'doorCfg']) if (m[f]) m[f] = map(m[f]);
+  for (const f of ['paint', 'edit', 'ops', 'shape', 'doorCfg', 'names']) if (m[f]) m[f] = map(m[f]);
   if (m.mk) m.mk = map(m.mk, (k) => (k[0] === '@' ? k : fn(k)));
   for (const f of ['joints', 'flip']) if (m[f]) m[f] = map(m[f], two);
   if (m.fit) m.fit = m.fit.map((q) => ({ ...q, key: fn(q.key) })).filter((q) => q.key);
   if (m.groups) m.groups = m.groups.map((g) => ({ ...g, keys: g.keys.map(fn).filter(Boolean) })).filter((g) => g.keys.length > 1);
+  if (m.dims) m.dims = m.dims.map((d) => ({ ...d, a: [fn(d.a[0]), ...d.a.slice(1)], b: [fn(d.b[0]), ...d.b.slice(1)] })).filter((d) => d.a[0] && d.b[0]);
   for (const fp of m.free || []) if (fp.rel?.f) fp.rel.f = fp.rel.f.map((q) => (!q || q[0] === '*' ? q : fn(q[0]) ? [fn(q[0]), q[1], q[2]] : null));
 }
 // Заменить n секций начиная с at на новые, не теряя настроек остальных

@@ -106,7 +106,7 @@ function autoPlace(m, built) {
     for (const y0 of ys) {
       const y = dy + y0;
       if (vp && !fold2) {
-        const face = vp.box[0] + vp.box[3] / 2 < edgeX ? vp.box[0] + vp.box[3] : vp.box[0], s = face < cupX ? 1 : -1;
+        const s = rgt ? -1 : 1, face = rgt ? vp.box[0] : vp.box[0] + vp.box[3]; // пласть стойки внутри проёма двери
         const front = vp.box[2] + vp.box[5];
         put({ name, label: 'Петля', key: dp.key, where: lc(dp.name), mat: 'nickel', prims: cupPrims(cupX, y, dz, s) });
         put({ name: PN, label: 'Плечо и планка петли', key: null, where: lc(vp.name), mat: 'nickel', count: false, prims: armPrims(face, s, y, front, dz, cupX) });

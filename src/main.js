@@ -13,6 +13,10 @@ import { createSketchUI } from './sketchui.js';
 import { check, NICHE_GAP } from './checks.js';
 import { swatchUrl, registerLibTexture, forgetLibTexture } from './textures.js';
 import { createLibrary } from './libui.js';
+import { manualDims, delDim } from './dims.js';
+import { packHist, saveHist, loadHist, histUse, crashCheck } from './recover.js';
+import { createTemplates } from './tplui.js';
+import { pieceTpl, sectionTpl, blockTpl, pieceFrom, insertSection, insertBlock } from './templates.js';
 import { createMatUI, bindSwatchDrag } from './matui.js';
 import { MAT_KINDS, setMaterial } from './materials.js';
 import { spliceSections, spliceComps, divide, shareSections, splitPlan } from './divide.js';
@@ -109,7 +113,9 @@ function recompute() {
   try {
     localStorage.setItem(KEY, JSON.stringify(furn));
     if (RM) localStorage.setItem(ROOMKEY, JSON.stringify(RM)); else localStorage.removeItem(ROOMKEY);
-  } catch (e) { /* нет хранилища */ }
+    localStorage.setItem(`${KEY}.at`, String(Date.now()));
+  } catch (e) { /* нет хранилища или переполнено: рабочее состояние есть в истории (recover.js) */ }
+  keepHist();
   for (const pid of bornNew) born.set(pid, projKey(pid)); // каким родился: пока не правили, в список не пишем
   bornNew.clear();
   scheduleSave();
@@ -124,6 +130,10 @@ function restore(str) {
     if (it?.m) m = it.m; else { editing = null; m = furn; }
   } else { furn = migrate(d); m = furn; }
 }
+// история отмены — на диск, чтобы пережить перезагрузку и сбой
+let histT = 0, histOn = false;
+function keepHist() { if (!histOn) return; clearTimeout(histT); histT = setTimeout(histNow, 700); }
+function histNow() { clearTimeout(histT); if (!histOn) return; if (furn?.pid) saveHist(packHist('furn', furn.pid, JSON.stringify(furn), hist.furn)); if (RM?.pid) saveHist(packHist('room', RM.pid, JSON.stringify({ RM, editing }), hist.room)); }
 function pushUndo() { const h = H(); h.undo.push(snap()); if (h.undo.length > 300) h.undo.shift(); h.redo.length = 0; }
 // правка помещения: fn(RM) может вернуть { replace: новое помещение }
 function commitRoom(fn) {
@@ -307,6 +317,7 @@ const roomUI = createRoomUI({
   commit: (fn) => commitRoom(fn),
   onSelect: (id) => { roomSel = id; pickModule(id); renderRoomSide(); roomUI.render(); if (id) $('#specs').scrollTop = 0; },
   onEdit: (id) => enterModule(id),
+  tpl: { list: () => TPL.list().filter((x) => x.t.kind === 'piece'), pic: (x) => TPL.pic(x), byId: (id) => TPL.byId(id) },
   onAi: (mode) => aiGen.open(mode === 'plan' ? 'plan' : 'room', { type: RM?.roomType || '' }),
   notify: (what) => { if (what === 'panel') renderPanel(); else if (what === 'check') roomSub('check'); else if (what) showNote(what); },
 });
@@ -364,6 +375,16 @@ function syncLibTextures(list) {
     if (jobs.length || keep.size !== libTexLoaded.size || before !== BRAND_DECORS.map((c) => DECORS[c].lib || '').join()) { recompute(); render(); }
   });
 }
+// Свои шаблоны: изделие — новым проектом, секция и блок — в открытое изделие
+const TPL = createTemplates({
+  openModal: (t, h) => openModal(t, h), closeModal: () => closeModal(), get modal() { return modal; }, note: (t) => showNote(t),
+  onChanged: () => { if (space === 'room' && tab === 'room') roomUI.render(); },
+  onUse(t, name) {
+    if (t.kind === 'piece') { setSpace('furn', null); commit(() => { m = pieceFrom(t); m.name = name; }); setTab('asm'); view.reframe(m); return; }
+    if (t.kind === 'section') { if (m.type !== 'cabinet') { showNote('Секцию можно поставить только в шкаф или тумбу.'); return; } let at = 0; commit((m) => { at = insertSection(m, t); }); node = `sec:${at}`; view.select(hiIds()); render(); view.reframe(m); showNote(`Секция «${name}» поставлена справа.`); return; }
+    let ids = []; commit((m) => { ids = insertBlock(m, built, t); }); setSel(ids); view.reframe(m); showNote(`Блок «${name}» стоит справа от изделия. Подвиньте его на место.`);
+  },
+});
 const lib = createLibrary($('#lib'), {
   onNew: (k) => openWizard(k),
   onTexture: (e, target) => { if (space === 'room' && !editing) setSpace('furn', null); commit((mm) => { mm.decor[target] = `#ffffff|lib:${e.id}`; }); setTab('asm'); },
@@ -602,7 +623,7 @@ function homeHero() {
     <h2><span>${M.h[0]}</span><br><span>${M.h[1]}</span></h2>
     <p>${M.p}</p>
     <div class="h2-act">${M.a.map(([k, t], i) => `<button class="${i ? '' : 'pri'}" data-st="${k}">${t}</button>`).join('')}</div>
-    <div class="h2-links"><span>Или:</span><button data-st="pick">Каталог изделий</button><button data-st="free">Собрать с нуля</button><button data-st="example">Пример: шкаф 30605977</button><button data-st="open">Открыть файл</button><button data-st="new">Новый проект с вопросами</button></div>
+    <div class="h2-links"><span>Или:</span><button data-st="pick">Каталог изделий</button><button data-st="tpl">Мои шаблоны</button><button data-st="free">Собрать с нуля</button><button data-st="example">Пример: шкаф 30605977</button><button data-st="open">Открыть файл</button><button data-st="new">Новый проект с вопросами</button></div>
   </div>
   <div class="h2-pic" aria-hidden="true"><div class="h2-sk">${HOME_SKETCH}</div><svg class="h2-arrow" viewBox="0 0 36 20"><path d="M3 10h28M25 4l6 6-6 6"/></svg><div class="h2-wd">${HOME_WARDROBE}</div></div>`;
 }
@@ -686,6 +707,7 @@ function drawHome() {
     }
     const a = b.dataset.st;
     if (a === 'file') fin.click();
+    if (a === 'tpl') TPL.open(['piece']);
     if (a === 'pick') { st.querySelectorAll('[data-hcat]').forEach((x) => x.setAttribute('aria-pressed', 'false')); showCat(''); }
     if (a === 'back') { st.querySelector('.st-kinds').hidden = true; st.querySelector('.st-size').hidden = true; kind = null; st.querySelectorAll('[data-hcat]').forEach((x) => x.setAttribute('aria-pressed', 'false')); }
     if (a === 'all') { const box = $('#home .home-proj'); box.hidden = !box.hidden; if (!box.hidden) box.scrollIntoView({ block: 'start', behavior: 'smooth' }); }
@@ -807,7 +829,7 @@ document.addEventListener('click', (e) => {
   if (a === 'lang') { setLang(lang === 'en' ? 'ru' : 'en'); langLabels(); }
   if (a === 'photo') photo.open();
   if (a === 'video') video.open();
-  if (a === 'look-reset') { setLookStyle('real'); view.setLook({ explode: 0, ghost: 0, dims: false, hw: true }); document.querySelectorAll('[data-look]').forEach((x) => { if (x.type === 'checkbox') { if (x.dataset.look !== 'real') x.checked = x.dataset.look === 'hw'; } else if (x.tagName !== 'SELECT') x.value = 0; }); }
+  if (a === 'look-reset') { setLookStyle('real'); view.setLook({ explode: 0, ghost: 0, dims: false, dimsIn: false, hw: true }); document.querySelectorAll('[data-look]').forEach((x) => { if (x.type === 'checkbox') { if (x.dataset.look !== 'real') x.checked = x.dataset.look === 'hw'; } else if (x.tagName !== 'SELECT') x.value = 0; }); }
   if (a === 'step-prev') openSteps(stepAt - 1);
   if (a === 'step-next') { if (stepAt < issues.length - 1) openSteps(stepAt + 1); else { closeModal(); view.select(null); } }
 });
@@ -834,19 +856,22 @@ function treeModel() {
     for (const p of ps) {
       const d = DRW.exec(p.key);
       if (d) {
-        if (!drw.has(d[1])) { const it = { label: '', keys: P.filter((x) => x.key.startsWith(`${d[1]}-`)).map((x) => x.key), drawer: true }; drw.set(d[1], it); out.push(it); }
+        if (!drw.has(d[1])) { const it = { label: '', id: d[1], keys: P.filter((x) => x.key.startsWith(`${d[1]}-`)).map((x) => x.key), drawer: true }; drw.set(d[1], it); out.push(it); }
         continue;
       }
       cnt[p.name] = (cnt[p.name] || 0) + 1;
       const l = tot[p.name] > 1 ? `${p.name} ${cnt[p.name]}` : p.name;
-      label.set(p.key, l);
-      out.push({ label: l, keys: [p.key] });
+      const l2 = p.label || l; label.set(p.key, l2);
+      out.push({ label: l2, keys: [p.key], id: p.key });
     }
     let k = 0;
-    out.forEach((it) => { if (it.drawer) { it.label = `Ящик ${++k}`; it.keys.forEach((x) => { if (!label.has(x)) label.set(x, `${it.label} · ${P.find((p) => p.key === x)?.name || ''}`); }); } });
+    out.forEach((it) => { if (it.drawer) { ++k; it.label = m.names?.[it.id] || `Ящик ${k}`; it.keys.forEach((x) => { if (!label.has(x)) label.set(x, `${it.label} · ${P.find((p) => p.key === x)?.name || ''}`); }); } });
     return out;
   };
   const groups = [];
+  // свои группы и добавленные детали — отдельными ветками, остальное — по конструкции
+  const mine = (m.groups || []).map((g) => ({ g, ps: take((p) => g.keys.includes(p.key)) })).filter((x) => x.ps.length);
+  const added = m.type === 'free' ? [] : take((p) => p.hand);
   const fr = take((p) => p.group === 'Фасады');
   const secs = isCab ? m.sections.map((sc, si) => take((p) => p.sec === si)) : [];
   const body = take((p) => p.group === 'Корпус' || p.group === 'Задняя стенка');
@@ -855,8 +880,10 @@ function treeModel() {
   if (body.length) groups.push({ id: 'body', name: 'Корпус', meta: String(body.length), items: items(body) });
   secs.forEach((ps, si) => {
     const pr = SECTION_PRESETS[m.sections[si].preset]?.name;
-    groups.push({ id: `sec:${si}`, name: `Секция ${si + 1}`, meta: pr ? pr.toLowerCase() : String(ps.length), items: items(ps) });
+    groups.push({ id: `sec:${si}`, name: m.sections[si].name || `Секция ${si + 1}`, ren: true, meta: pr ? pr.toLowerCase() : String(ps.length), items: items(ps) });
   });
+  if (added.length) groups.push({ id: 'added', name: 'Добавленные детали', meta: String(added.length), items: items(added) });
+  mine.forEach(({ g, ps }) => groups.push({ id: `grp:${g.id}`, name: g.name, ren: true, meta: String(ps.length), items: items(ps) }));
   Object.entries(rest).forEach(([g, ps]) => groups.push({ id: `g:${g}`, name: g, meta: String(ps.length), items: items(ps) }));
   if (fr.length) groups.push({ id: 'fronts', name: 'Фасады', meta: String(fr.length), items: items(fr) });
   const hw = Object.entries(built.hardware).sort((a, b) => a[0].localeCompare(b[0], 'ru'));
@@ -870,18 +897,53 @@ const nodeKeys = (id) => (treeModel().groups.find((g) => g.id === id)?.items || 
 const hwQty = (n, v) => (/, мм$/.test(n) ? `${n1(v / 1000)} м` : String(v));
 // что подсветить в 3D: выбранные детали или все детали выбранной группы
 const hiIds = () => (sel.length ? selParts().map((p) => p.id) : node ? nodeKeys(node).map((k) => built.parts.find((p) => p.key === k)?.id).filter(Boolean) : []);
+const EYE = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z"/><circle cx="12" cy="12" r="2.8"/></svg>';
+const EYE_OFF = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3.5 9.5C5.5 12.4 8.500 14 12 14s6.500-1.600 8.500-4.500M6 12.700 4.200 15M12 14v3M18 12.700 19.800 15"/></svg>';
+// Переименование прямо в дереве: p:<ключ детали или ящика>, g:<группа>
+let renaming = null;
+function startRename(id) { renaming = id; renderPanel(); const i = $('#panel .tr-ren'); if (i) { i.focus(); i.select(); } }
+function endRename(save) {
+  const i = $('#panel .tr-ren'), id = renaming; if (!id) return;
+  renaming = null;
+  const v = i ? i.value.trim() : '', old = i ? i.defaultValue : '';
+  if (!save || !i || v === old) { renderPanel(); return; }
+  commit((m) => setName(m, id, v));
+}
+// пустое имя возвращает обычное
+function setName(m, id, v) {
+  const k = id.slice(2);
+  if (id.startsWith('g:sec:')) { const s = m.sections[+k.slice(4)]; if (s) { if (v) s.name = v; else delete s.name; } return; }
+  if (id.startsWith('g:grp:')) { const g = m.groups?.find((x) => x.id === k.slice(4)); if (g && v) g.name = v; return; }
+  if (/^s\d+-c\d+-[di]\d+$/.test(k)) { m.names ||= {}; if (v) m.names[k] = v; else delete m.names[k]; if (!Object.keys(m.names).length) delete m.names; return; }
+  const f = m.free?.find((x) => x.id === k);
+  if (f && m.type === 'free') { if (v) f.name = v; return; }
+  const o = ((m.edit ||= {})[k] ||= {});
+  if (v) o.name = v; else delete o.name;
+  if (!Object.keys(o).length) delete m.edit[k];
+}
+// первый щелчок перерисовывает дерево, поэтому двойной ловим по счётчику щелчков, а не по dblclick
+document.addEventListener('click', (e) => { if (e.detail !== 2) return; const r = e.target.closest?.('[data-ren-id]'); if (r) setTimeout(() => startRename(r.dataset.renId)); });
+document.addEventListener('keydown', (e) => {
+  if (e.target.classList?.contains('tr-ren')) { e.stopPropagation(); if (e.key === 'Enter') endRename(true); if (e.key === 'Escape') endRename(false); return; }
+  if (e.key === 'F2') { const r = document.activeElement?.closest?.('[data-ren-id]') || $('#panel [data-ren-id][aria-pressed=true]') || $('#panel .tr-g.on [data-ren-id]'); if (r) { e.preventDefault(); startRename(r.dataset.renId); } }
+}, true);
+document.addEventListener('focusout', (e) => { if (e.target.classList?.contains('tr-ren') && renaming) endRename(true); });
 function treeHtml() {
   const T = treeModel(), on = new Set(sel);
   const isOn = (it) => it.keys.length > 0 && it.keys.every((k) => on.has(k));
+  const hid = EU.S.hidden, off = (keys) => keys.length > 0 && keys.every((k) => hid.has(k));
+  const eye = (keys, at) => `<button class="tr-eye" data-act="tr-eye" ${at} aria-pressed="${off(keys)}" title="${off(keys) ? 'Показать в 3D' : 'Скрыть в 3D'}" aria-label="${off(keys) ? 'Показать в 3D' : 'Скрыть в 3D'}">${off(keys) ? EYE_OFF : EYE}</button>`;
+  const field = (id, val) => `<input class="tr-ren" data-ren="${esc(id)}" value="${esc(val)}" maxlength="60" aria-label="Новое название">`;
   const grp = (g) => {
     const open = treeOpen.has(g.id) || g.items.some((it) => it.keys.some((k) => on.has(k))) || (g.id === 'hw' && !!hwSel);
     const kids = !open ? '' : g.hw
       ? g.hw.map(([n, v]) => `<button class="tr-it" data-act="tr-hw" data-n="${esc(n)}" aria-pressed="${hwSel?.name === n}" title="${esc(n)}"><span>${esc(n)}</span><i>${hwQty(n, v)}</i></button>`).join('')
-      : g.items.map((it, i) => `<button class="tr-it" data-act="tr-sel" data-g="${esc(g.id)}" data-i="${i}" aria-pressed="${isOn(it)}"><span>${esc(it.label)}</span></button>`).join('');
-    return `<div class="tr-g ${node === g.id ? 'on' : ''}"><button class="tr-tog" data-act="tr-tog" data-n="${esc(g.id)}" aria-expanded="${open}" aria-label="Развернуть: ${esc(g.name)}">${CHEV}</button><button class="tr-gl" data-act="tr-node" data-n="${esc(g.id)}">${esc(g.name)}</button><span class="tr-meta">${esc(g.meta)}</span></div>${kids ? `<div class="tr-kids">${kids}</div>` : ''}`;
+      : g.items.map((it, i) => (renaming === `p:${it.id}` ? field(renaming, it.label) : `<div class="tr-r ${off(it.keys) ? 'off' : ''}"><button class="tr-it" data-act="tr-sel" data-g="${esc(g.id)}" data-i="${i}" data-ren-id="p:${esc(it.id)}" aria-pressed="${isOn(it)}" title="Двойной щелчок или F2 — переименовать"><span>${esc(it.label)}</span></button>${eye(it.keys, `data-g="${esc(g.id)}" data-i="${i}"`)}</div>`)).join('');
+    const gk = g.items.flatMap((it) => it.keys);
+    return `<div class="tr-g ${node === g.id ? 'on' : ''}"><button class="tr-tog" data-act="tr-tog" data-n="${esc(g.id)}" aria-expanded="${open}" aria-label="Развернуть: ${esc(g.name)}">${CHEV}</button>${renaming === `g:${g.id}` ? field(renaming, g.name) : `<button class="tr-gl" data-act="tr-node" data-n="${esc(g.id)}"${g.ren ? ` data-ren-id="g:${esc(g.id)}" title="Двойной щелчок или F2 — переименовать"` : ''}>${esc(g.name)}</button>`}<span class="tr-meta">${esc(g.meta)}</span>${gk.length ? eye(gk, `data-g="${esc(g.id)}"`) : ''}</div>${kids ? `<div class="tr-kids">${kids}</div>` : ''}`;
   };
   const root = !sel.length && !node && !hwSel;
-  const add = m.type === 'cabinet' ? '<button class="tr-add" data-act="add-sec-b">+ Добавить секцию</button>' : m.type === 'free' ? '<button class="tr-add" data-act="goto-free">+ Добавить деталь</button>' : '';
+  const add = m.type === 'cabinet' ? '<button class="tr-add" data-act="add-sec-b">+ Добавить секцию</button><button class="tr-add tpl" data-act="tpl-open" data-k="section,block" title="Поставить сохранённую секцию или блок">Из шаблона…</button>' : m.type === 'free' ? '<button class="tr-add" data-act="goto-free">+ Добавить деталь</button><button class="tr-add tpl" data-act="tpl-open" data-k="block" title="Поставить сохранённый блок деталей">Из шаблона…</button>' : '';
   return `<div class="tr-head"><span class="cap">Состав</span><span class="tr-cnt">${plural(built.parts.length, 'деталь', 'детали', 'деталей')}</span></div>
     <button class="tr-root" data-act="tr-node" data-n="" aria-pressed="${root}"><b>${esc(PRODUCTS[m.kind]?.name || 'Изделие')}</b><span>${Math.round(m.W)} × ${Math.round(m.H)} × ${Math.round(m.D)}</span></button>
     <div class="tr" role="tree" aria-label="Состав изделия">${T.groups.map(grp).join('')}</div>
@@ -928,6 +990,11 @@ function listsHtml() {
     <tbody>${cl.map((r, i) => `<tr ${simple() ? '' : `class="lnk" data-act="row-part" data-i="${i}"`}><td>${esc(r.name)}</td><td>${n1(r.L)}</td><td>${n1(r.Wd)}</td><td>${r.T}</td><td>${r.qty}</td></tr>`).join('')}</tbody></table></div></div></details>`;
 }
 // ничего не выбрано — само изделие: размеры, материалы, стиль, конструкция, сводка
+// размеры, оставленные инструментом «Измерить»
+function dimListHtml() {
+  const l = manualDims(m, built.parts);
+  return !l.length ? '' : more('mydims', `Размеры на модели: ${l.length}`, `<div class="jn-list">${l.map((d) => { const q = m.dims.find((x) => x.id === d.id); return `<div class="jn dimrow"><span><b>${n1(d.v)} мм</b> <small>${esc(labelOf(q.a[0]))} — ${esc(labelOf(q.b[0]))}</small></span><button class="x" data-act="dim-del" data-id="${esc(d.id)}" aria-label="Удалить размер">×</button></div>`; }).join('')}</div>`);
+}
 function productHtml() {
   const s = built.summary, isCab = m.type === 'cabinet', isFree = m.type === 'free';
   const dims = isFree ? freeDimsHtml() : `<div class="ins-grid3">
@@ -951,7 +1018,7 @@ function productHtml() {
       <dt>ЛДСП</dt><dd>${n1((s.area.body || 0) + (s.area.front || 0) + (s.area.box || 0))} м²</dd>
       <dt>Кромка</dt><dd>${Object.entries(s.edge).map(([k, v]) => `${mm(k)} мм: ${n1(v)} м`).join('<br>') || '—'}</dd>
     </dl>
-    ${listsHtml()}${moduleActs()}`;
+    ${dimListHtml()}${listsHtml()}<div class="row2"><button data-act="tpl-piece" title="Изделие целиком — чтобы ставить его в другие проекты и помещения">Сохранить как шаблон</button></div>${moduleActs()}`;
 }
 // открыт модуль помещения: что с ним можно сделать как с целой вещью
 function moduleActs() {
@@ -968,7 +1035,7 @@ function nodeHtml(id) {
     if (!sec) return productHtml();
     return `${head('Секция', `${Math.round(sec.w)} мм шириной · ${plural(nodeKeys(id).length, 'деталь', 'детали', 'деталей')}`)}
       <label>Наполнение<select data-act="preset" data-s="${si}">${opt({ ...(sec.preset === 'custom' || !sec.preset ? { custom: 'Своё' } : {}), ...presetNames() }, sec.preset || 'custom')}</select></label>
-      ${secHtml(sec, si)}`;
+      ${secHtml(sec, si)}<div class="row2"><button data-act="tpl-sec" data-s="${si}">Сохранить секцию как шаблон</button></div>`;
   }
   if (id === 'body') return `${head('Группа', plural(nodeKeys(id).length, 'деталь', 'детали', 'деталей'))}${cap('Материал')}${matCard('body', 'Корпус')}${m.type === 'cabinet' ? cap('Конструкция') + constrHtml() : ''}`;
   if (id === 'fronts') return `${head('Группа', plural(nodeKeys(id).length, 'деталь', 'детали', 'деталей'))}${cap('Материал')}${matCard('front', 'Фасады')}
@@ -1013,7 +1080,7 @@ function selHtml() {
     return `${cap('Выбрано')}<h2 class="ins-h">${plural(ps.length, 'деталь', 'детали', 'деталей')}</h2>
       <p class="ins-sub">${Object.entries(counts).map(([k, v]) => `${esc(k)} × ${v}`).join(', ')}<br>Площадь: ${n1(area)} м²</p>
       ${doorHtml(ps)}${cap('Покрасить выбранные')}<div class="sel-paint">${pal}</div>
-      <div class="row2"><button data-act="sel-clear">Снять выделение</button></div>`;
+      <div class="row2"><button data-act="tpl-block">Сохранить блок как шаблон</button></div><div class="row2"><button data-act="sel-clear">Снять выделение</button></div>`;
   }
   const sh = SHELF.exec(one.key), y = Math.round(one.box[1]);
   const where = m.type === 'cabinet' && one.sec != null ? `Секция ${one.sec + 1} · ${one.group}${one.adjustable ? ' · съёмная' : ''}` : one.group || '';
@@ -1544,6 +1611,15 @@ document.addEventListener('click', (e) => {
     if (n) { treeOpen.add(n); saveTree(); }
     view.select(hiIds()); renderPanel(); renderSpecs();
   }
+  if (a === 'tr-eye') {
+    const g = treeModel().groups.find((x) => x.id === el.dataset.g), keys = !g ? [] : el.dataset.i != null ? g.items[+el.dataset.i].keys : g.items.flatMap((it) => it.keys);
+    EU.toggleHidden(keys); renderPanel();
+  }
+  if (a === 'dim-del') commit((m) => delDim(m, el.dataset.id));
+  if (a === 'tpl-open') TPL.open(el.dataset.k ? el.dataset.k.split(',') : null);
+  if (a === 'tpl-piece') TPL.askSave(pieceTpl(m), m.name);
+  if (a === 'tpl-sec') TPL.askSave(sectionTpl(m, +el.dataset.s), m.sections[+el.dataset.s].name || `${m.name}: ${tr('Секция')} ${+el.dataset.s + 1}`);
+  if (a === 'tpl-block') TPL.askSave(blockTpl(m, built, sel), sel.length === 1 ? labelOf(sel[0]) : `${m.name}: ${tr('блок')}`);
   if (a === 'tr-sel') {
     const it = treeModel().groups.find((g) => g.id === el.dataset.g)?.items[+el.dataset.i];
     if (it) setSel(e.metaKey || e.ctrlKey ? [...new Set([...sel, ...it.keys])] : it.keys);
@@ -2271,7 +2347,7 @@ let syncT = null;
 window.desktop?.sync?.onChanged?.((what) => {
   clearTimeout(syncT);
   syncT = setTimeout(() => {
-    if (what.lib) lib.reload?.();
+    if (what.lib) { lib.reload?.(); TPL.load().catch(() => {}); }
     if (tab === 'files') files.reload();
     if (tab === 'home') homeFiles.reload();
     if (what.proj) checkRemote();
@@ -2282,7 +2358,7 @@ window.addEventListener('focus', () => { checkRemote(); });
 const filesOpt = {
   current: () => ({ pids: [furn?.pid, RM?.pid].filter(Boolean) }),
   // папка переехала: список проектов и библиотека — из новой папки, открытые проекты сохраняются туда
-  onMoved: async () => { diskSaved.clear(); try { await projList(); } catch (e) { /* нет */ } await lib.reload?.(); lastSaved.clear(); scheduleSave(); presence(); },
+  onMoved: async () => { diskSaved.clear(); try { await projList(); } catch (e) { /* нет */ } await lib.reload?.(); await TPL.load(); lastSaved.clear(); scheduleSave(); presence(); },
   onOpen: (d, p) => openProject(d, { openBy: p?.openBy || null }),
   onNew: () => { setTab('home'); $('#home .home-new .cards')?.scrollIntoView({ block: 'center' }); },
   onNewRoom: () => newRoomSpace(),
@@ -2346,6 +2422,29 @@ bootReady = (async () => {
 })();
 render();
 setTab('asm');
+TPL.load().catch(() => {});
+// история отмены прошлого раза; если программа закрылась аварийно — сказать, что работа цела
+(async () => {
+  const was = await crashCheck();
+  let back = false;
+  for (const s of ['furn', 'room']) {
+    const rec = await loadHist(s), o = s === 'room' ? RM : furn;
+    if (!o || hist[s].undo.length) continue; // уже начали работать
+    let at = 0; try { at = +localStorage.getItem(`${KEY}.at`) || 0; } catch (e) { /* нет хранилища */ }
+    if (!rec?.last) continue;
+    // сравниваем в одном виде: при загрузке migrate() добавляет пустые поля
+    let last; try { const d = JSON.parse(rec.last); last = JSON.stringify(s === 'room' ? migrateRoom(d.RM) : migrate(d)); } catch (e) { continue; }
+    const use = histUse({ ...rec, last }, o.pid, JSON.stringify(o), at);
+    if (!use) continue;
+    if (use === 'late') rec.undo.push(rec.last);
+    if (use === 'state') { const keep = space; space = s; restore(rec.last); recompute(); space = keep; if (space === 'furn') m = furn; back = true; }
+    hist[s].undo = rec.undo; hist[s].redo = rec.redo;
+  }
+  histOn = true;
+  render();
+  if (was) showSync(`Прошлый раз программа закрылась неожиданно. Работа цела: открыто последнее состояние «${furn.name}», отмена шагов тоже действует.`);
+})();
+window.addEventListener('pagehide', histNow);
 // пакеты 3D-моделей и фотоматериалов (настольная программа): когда загрузятся — обновить панели и помещение
 loadPacks().then((P) => { if (P.list.length) { render(); roomUI.render(); } });
 // рабочее место, где закончили в прошлый раз

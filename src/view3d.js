@@ -1,3 +1,4 @@
+import { innerDims, manualDims } from './dims.js';
 import * as THREE from 'three';
 import { tr } from './i18n.js';
 import { faceGeometry } from './facegeo.js';
@@ -151,14 +152,18 @@ export function createView(host, { onPick, onHolo = () => {}, onMove = () => {},
     sp.renderOrder = 11;
     return sp;
   }
-  function buildDims(m) {
-    for (const o of [...dimsG.children]) { o.geometry?.dispose(); o.material?.map?.dispose(); o.material !== dimMat && o.material?.dispose(); }
+  const manMat = new THREE.LineBasicMaterial({ color: '#b0523e', depthTest: false, transparent: true, toneMapped: false }), dotGeo = new THREE.SphereGeometry(1, 10, 8);
+  const dotMat = ['#1f5fbf', '#b0523e'].map((color) => new THREE.MeshBasicMaterial({ color, depthTest: false, transparent: true, toneMapped: false }));
+  let lastBuilt = null;
+  function buildDims(m, built) {
+    for (const o of [...dimsG.children]) { if (o.geometry !== dotGeo && !o.isSprite) o.geometry?.dispose(); if (o.isSprite) { o.material.map?.dispose(); o.material.dispose(); } }
     dimsG.clear();
     if (!m) return;
     const { W, H, D } = m, off = Math.max(80, Math.max(W, H) * 0.05), tk = off * 0.35, lab = Math.max(W, H, D) * 0.035 * S;
     const V = (x, y, z) => new THREE.Vector3((x - W / 2) * S, y * S, (z - D / 2) * S);
     const seg = (pts) => { const l = new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints(pts), dimMat); l.renderOrder = 10; dimsG.add(l); };
     const put = (text, v) => { const sp = dimLabel(text, lab); sp.position.copy(v); dimsG.add(sp); };
+    if (look.dims) {
     // ширина — спереди внизу
     const zw = D + off;
     seg([V(0, 0, D), V(0, 0, zw + tk), V(W, 0, D), V(W, 0, zw + tk), V(0, 0, zw), V(W, 0, zw), V(-tk, 0, zw + tk), V(tk, 0, zw - tk), V(W - tk, 0, zw + tk), V(W + tk, 0, zw - tk)]);
@@ -170,6 +175,15 @@ export function createView(host, { onPick, onHolo = () => {}, onMove = () => {},
     // глубина — справа сверху
     seg([V(W, H, 0), V(xh + tk, H, 0), V(xh, H, 0), V(xh, H, D), V(xh - tk, H, -tk), V(xh + tk, H, tk), V(xh - tk, H, D - tk), V(xh + tk, H, D + tk)]);
     put(`${Math.round(D)}`, V(xh + off * 0.9, H + off * 0.3, D / 2));
+    }
+    // внутренние: ширины секций и высоты отсеков; поставленные вручную
+    const own = (d, mat, k) => {
+      const A = V(...d.a), B = V(...d.b), l = new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints([A, B]), mat); l.renderOrder = 10; dimsG.add(l);
+      for (const q of [A, B]) { const s = new THREE.Mesh(dotGeo, dotMat[mat === dimMat ? 0 : 1]); s.position.copy(q); s.scale.setScalar(lab * 0.09); s.renderOrder = 10; dimsG.add(s); }
+      const sp = dimLabel(String(d.v).replace('.', ','), lab * k); sp.position.copy(A).add(B).multiplyScalar(0.5); dimsG.add(sp);
+    };
+    if (look.dimsIn) innerDims(m, off).forEach((d) => own(d, dimMat, 0.72));
+    if (built) manualDims(m, built.parts).forEach((d) => own(d, manMat, 0.8));
   }
   // root — куда кладутся детали текущего изделия; в помещении у каждого модуля свой держатель.
   // pre — приставка к ключам (id модуля), чтобы двери разных модулей открывались отдельно.
@@ -433,7 +447,7 @@ export function createView(host, { onPick, onHolo = () => {}, onMove = () => {},
     drawModel(m, built);
     Object.assign(sun.shadow.camera, { left: -3, right: 3, top: 3, bottom: -3 }); sun.shadow.camera.updateProjectionMatrix();
     applyLight();
-    buildDims(m);
+    buildDims(m, built); lastBuilt = [m, built];
     // камеру заново ставим только при заметном изменении габаритов: правка одной детали не должна сбивать вид
     const size = [m.W, m.H, m.D], k = m.type === 'free' ? 1.6 : 1.02;
     if (!framed || size.some((v, i) => Math.max(v, 1) / Math.max(+lastSize[i] || 1, 1) > k || Math.max(+lastSize[i] || 1, 1) / Math.max(v, 1) > k)) { frame(m); framed = true; lastSize = size; }
@@ -1092,7 +1106,7 @@ export function createView(host, { onPick, onHolo = () => {}, onMove = () => {},
   // ---------- Вид: разлёт деталей и прозрачность (ползунки) ----------
   const look = { explode: 0, ghost: 0, dims: false, hw: true, wire: false };
   function applyLook() {
-    dimsG.visible = !!look.dims && !roomMode && !holo.on && !look.explode;
+    dimsG.visible = !roomMode && !holo.on && !look.explode;
     const k = look.explode;
     const c = new THREE.Vector3(0, curM ? curM.H * S * 0.5 : 1, 0);
     if (!holo.on) for (const u of units) {
@@ -1626,7 +1640,7 @@ export function createView(host, { onPick, onHolo = () => {}, onMove = () => {},
     setLook(o) {
       if ('real' in o && !!o.real !== real) { real = !!o.real; applyQuality(); lastDraw?.(); lens(); }
       if ('light' in o && o.light !== light) { light = ['day', 'evening'].includes(o.light) ? o.light : 'studio'; applyLight(); }
-      Object.assign(look, o); applyLook();
+      const redim = ('dims' in o && o.dims !== look.dims) || ('dimsIn' in o && o.dimsIn !== look.dimsIn); Object.assign(look, o); if (redim && lastBuilt) buildDims(...lastBuilt); applyLook();
     },
     // тёмная тема: тёмный фон сцены (голограмма потом вернётся к этому же фону)
     setDark(on) { bgDay.set(on ? '#2A2D31' : '#ECE6DD'); if (!holo.on && holo.t === 0) scene.background.copy(bgDay); applyQuality(); lens(); },

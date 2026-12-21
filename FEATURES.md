@@ -8,7 +8,7 @@ Status of every feature from the task list, judged by what the code does.
 
 | Stage | Features | Done | Partial | Missing |
 |---|---|---|---|---|
-| 1 | 76 | 65 | 7 | 4 |
+| 1 | 76 | 76 | 0 | 0 |
 | 2 | 65 | 17 | 28 | 20 |
 | 3 | 39 | 7 | 16 | 16 |
 
@@ -90,7 +90,7 @@ Status of every feature from the task list, judged by what the code does.
 | DRL-7 | 2 | partial | machine.js mirrorOp | Engine only. |
 | DRL-8 | 2 | missing | - |  |
 | DRL-9 | 3 | missing | - |  |
-| DRL-10 | 1 | partial | partui.js, rules.js backMode | Own grooves are done. The automatic back groove still has to appear on the side drawings. |
+| DRL-10 | 1 | done | partui.js, rules.js backMode, partdraw.js | Own grooves and the automatic back groove, both on the drawings and in DXF. |
 | DRL-11 | 2 | missing | - |  |
 | DRL-12 | 1 | done | partui.js, machine.js | Width, depth, offset from an edge, stop distance at each end. |
 | DRL-13 | 2 | partial | machine.js, rules.js | Hob in the island. Others: engine only. |
@@ -189,7 +189,7 @@ Status of every feature from the task list, judged by what the code does.
 | TPL-4 | 2 | missing | - |  |
 | TPL-5 | 2 | done | layout.js | Fixed / stretch per section. |
 | TPL-6 | 2 | missing | - | Rules live in each project only. |
-| TPL-7 | 1 | missing | - |  |
+| TPL-7 | 1 | done | templates.js, tplui.js | A whole piece, one section or a block of parts; holes, paint and hardware come along. Kept in the library, so they sync; usable in rooms too. |
 | TPL-8 | 2 | partial | designer.js | Section and compartment presets. |
 | TPL-9 | 3 | partial | ai.js, aicmd.js | Works with your own AI key. |
 | TPL-10 | 3 | missing | - |  |
@@ -198,11 +198,11 @@ Status of every feature from the task list, judged by what the code does.
 
 | ID | Stage | Status | Files | What is lacking / notes |
 |---|---|---|---|---|
-| CHK-1 | 1 | partial | checks.js checkFree | Free models only, tilted parts skipped. |
+| CHK-1 | 1 | done | verify.js, checks.js | All products, tilted parts too, with a fix button. |
 | CHK-2 | 1 | done | rules.js, checks.js | With a fix. |
-| CHK-3 | 1 | missing | - |  |
-| CHK-4 | 1 | missing | - |  |
-| CHK-5 | 1 | missing | - |  |
+| CHK-3 | 1 | done | verify.js, joints.js | Holes that meet, holes too near a face; fasteners also move apart by themselves. |
+| CHK-4 | 1 | done | verify.js | Joints without fasteners and loose parts. |
+| CHK-5 | 1 | done | verify.js | Visible raw edges, one-click banding. |
 | CHK-6 | 2 | partial | room.js | Passages in a room; not door against door. |
 | CHK-7 | 2 | partial | checks.js | Drawer depth, width, height. |
 | CHK-8 | 2 | partial | rules.js hinges | Count follows height, not weight. |
@@ -214,10 +214,10 @@ Status of every feature from the task list, judged by what the code does.
 
 | ID | Stage | Status | Files | What is lacking / notes |
 |---|---|---|---|---|
-| OUT-1 | 1 | partial | view3d.js dims | Overall size only. No inner or manual dimensions. |
+| OUT-1 | 1 | done | view3d.js, dims.js, edit3d.js | Overall, sections and compartments; measured dimensions can stay on the model and follow it. |
 | OUT-2 | 1 | done | export.js, main.js | Finished and cut size, material, banding, grain, quantity. |
 | OUT-3 | 1 | done | export.js, costs.js |  |
-| OUT-4 | 1 | partial | workshop.js drawingSvg, partHolesSvg | Holes and dimensions; hand-made cutouts, grooves and banding are not drawn yet. |
+| OUT-4 | 1 | done | partdraw.js, workshop.js | Holes, cut-outs, grooves, banding, dimensions, grain; same size with different holes gets a letter. |
 | OUT-5 | 2 | partial | workshop.js, assembly.js | Front / side views and numbered exploded view; no sections. |
 | OUT-6 | 3 | done | assembly.js |  |
 | OUT-7 | 2 | done | nesting.js |  |
@@ -236,10 +236,10 @@ Status of every feature from the task list, judged by what the code does.
 
 | ID | Stage | Status | Files | What is lacking / notes |
 |---|---|---|---|---|
-| PRJ-1 | 1 | partial | projects.js, main.js | Autosave 1.5 s after each change. Not verified after a crash; undo history is lost on reload. |
+| PRJ-1 | 1 | done | projects.js, recover.js, main.js | Autosave, recovery after a crash, undo history survives a restart (last 60 steps). |
 | PRJ-2 | 2 | missing | - |  |
-| PRJ-3 | 1 | partial | main.js treeModel | Select only. No rename, no hide. |
-| PRJ-4 | 1 | partial | main.js selHtml | Shelf height, material, doors, shape are editable; size, position, edges are read-only for rule-made parts. |
+| PRJ-3 | 1 | done | main.js treeModel | Select, rename (double-click or F2), hide with the eye. Hiding is for the view and is not saved. |
+| PRJ-4 | 1 | done | editui.js partHtml, main.js selHtml | Name, size, position, edges, grain, material, shape, holes, doors. |
 | PRJ-5 | 2 | partial | basis.js | Basis .b3d only. Other formats were dropped on your decision. |
 | PRJ-6 | 2 | partial | export.js, prices.js | PNG, CSV, DXF, SVG, print to PDF, glTF for Blender. No XLSX, STEP. |
 | PRJ-7 | 2 | missing | - | Needs hosting. |

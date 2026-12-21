@@ -37,13 +37,15 @@ const joinable = (p) => !p.prism && !p.tilt && !p.adjustable && !p.buy && !p.ord
 const seen = (p) => p.name === 'Столешница' || p.name === 'Фасад внутр. ящика' || p.mat === 'front' || p.mat === 'top' || p.mat === 'clad';
 
 // Точки крепежа вдоль стыка длиной len: отступ от краёв и число по шагу.
-export function jointPts(len, { edge = JOINT_RULE.edge, pitch = JOINT_RULE.pitch, n = 0 } = {}) {
+// twin — у каждой точки рядом ещё шкант: на коротком стыке (до 152 мм) двум парам тесно, остаётся одна
+export function jointPts(len, { edge = JOINT_RULE.edge, pitch = JOINT_RULE.pitch, n = 0, twin = false } = {}) {
   const e = Math.min(Math.max(8, edge), len / 4);
-  const k = n > 0 ? n : len < 60 ? 1 : Math.max(2, Math.ceil((len - 2 * e) / Math.max(64, pitch) - 1e-6) + 1);
+  const k = n > 0 ? n : len < (twin ? 152 : 60) ? 1 : Math.max(2, Math.ceil((len - 2 * e) / Math.max(64, pitch) - 1e-6) + 1);
   return k === 1 ? [len / 2] : Array.from({ length: k }, (_, i) => e + ((len - 2 * e) * i) / (k - 1));
 }
 
-export function jointsOf(m, parts) {
+// taken — отверстия под петли, направляющие и полкодержатели (drill.js), от них крепёж тоже отодвигается
+export function jointsOf(m, parts, taken = []) {
   if (m.basisHw) return []; // у импорта из Базиса крепёж уже посчитан в файле
   const P = parts.filter(joinable), out = [], r = m.rules || {};
   const rule = { edge: +r.jointEdge || JOINT_RULE.edge, pitch: +r.jointPitch || JOINT_RULE.pitch };
@@ -60,10 +62,11 @@ export function jointsOf(m, parts) {
     J.soft = soft && J.ax === 1;
     const len = J.hi - J.lo, typed = Array.isArray(own.pts) ? own.pts.map((v) => (v < 0 || Object.is(v, -0) ? len + v : v)).filter((v) => v >= 0 && v <= len) : null;
     J.fixed = !!typed?.length;
-    J.pts = J.kind === 'none' ? [] : (typed?.length ? typed.sort((a, b) => a - b) : jointPts(len, { ...rule, n: +own.n || 0 })).map((v, q) => ({ at: J.lo + v, k: JOINTS[own.one?.[q]] ? own.one[q] : J.kind }));
+    J.pts = J.kind === 'none' ? [] : (typed?.length ? typed.sort((a, b) => a - b) : jointPts(len, { ...rule, n: +own.n || 0, twin: J.kind === 'cam' || J.kind === 'mix' })).map((v, q) => ({ at: J.lo + v, k: JOINTS[own.one?.[q]] ? own.one[q] : J.kind }));
     out.push(J);
   }
   spread(out);
+  dodge(out, m.H, taken);
   return out;
 }
 
@@ -96,6 +99,40 @@ function spread(list) {
       const v = q.at + (q.at <= c ? step : -step);
       if (v > b.lo + 8 && v < b.hi - 8) q.at = v;
     }
+  }
+}
+
+// Отверстие точки крепления как объём в мм изделия: ось, радиус, промежутки по осям
+export function holeVol(h, ax) {
+  const T = h.p.box[3 + ax], len = +h.depth > 0 ? +h.depth : T, r = h.d / 2, lo = [], hi = [];
+  for (let i = 0; i < 3; i++) if (i === ax) { const e = h.at[i] - Math.sign(h.n) * len; lo[i] = Math.min(h.at[i], e); hi[i] = Math.max(h.at[i], e); } else { lo[i] = h.at[i] - r; hi[i] = h.at[i] + r; }
+  return { key: h.p.key, ax, r, at: h.at, lo, hi };
+}
+const volsOf = (j, q, H) => pointHoles(j, q, H).map((h) => holeVol(h, h.on === 'plane' ? j.te : j.ax));
+function volHit(a, b) {
+  if (a.key !== b.key || [0, 1, 2].some((i) => Math.min(a.hi[i], b.hi[i]) - Math.max(a.lo[i], b.lo[i]) < 0.6)) return false;
+  if (a.ax !== b.ax) return true;
+  const d = Math.hypot(...[0, 1, 2].filter((i) => i !== a.ax).map((i) => a.at[i] - b.at[i]));
+  return d > 0.6 && d < a.r + b.r - 0.6; // на одной оси с двух сторон — одно сквозное отверстие
+}
+// Крепёж разных стыков в одном углу (крыша — конфирматом, столешница — стяжкой): точку сдвигаем вдоль стыка,
+// пока её отверстия не разойдутся с уже поставленными. Точки, заданные вручную, не трогаем — о них скажет проверка.
+function dodge(list, H, taken) {
+  const done = taken.map((v) => ({ j: null, v }));
+  for (const j of [...list].sort((a, b) => (b.fixed ? 1 : 0) - (a.fixed ? 1 : 0) || (a.hi - a.lo) - (b.hi - b.lo))) for (const q of j.pts) {
+    let v = volsOf(j, q, H);
+    const clash = (w) => done.some((d) => d.j !== j && w.some((a) => volHit(a, d.v)));
+    if (!j.fixed && clash(v)) {
+      const at0 = q.at, c = (j.lo + j.hi) / 2, s = at0 <= c ? 1 : -1;
+      for (const d of [32, 64, -32, 96, 16, -16, 48, 128, 160]) {
+        const at = at0 + s * d;
+        if (at < j.lo + 8 || at > j.hi - 8 || j.pts.some((z) => z !== q && Math.abs(z.at - at) < 40)) continue;
+        q.at = at; const w = volsOf(j, q, H);
+        if (!clash(w)) { v = w; break; }
+        q.at = at0;
+      }
+    }
+    for (const x of v) done.push({ j, v: x });
   }
 }
 

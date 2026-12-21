@@ -1825,3 +1825,44 @@ body.pres .valbar{display:none}
 .sw-ghost{position:fixed;left:-18px;top:-18px;width:36px;height:36px;border-radius:9px;border:2px solid #fff;box-shadow:0 4px 14px rgba(40,30,20,.35);z-index:999;pointer-events:none}
 .sw-drag,.sw-drag *{cursor:grabbing!important;user-select:none!important}
 .label .lc{font-size:10.5px;color:#666}
+
+/* ---------- чертежи деталей (этап 1, часть 5) ---------- */
+.pt-box{fill:none;stroke:#b9b2a6;stroke-width:1;stroke-dasharray:5 4;vector-effect:non-scaling-stroke}
+.mill{fill:#d9cdb8;stroke:#8a6d3b;stroke-width:1;vector-effect:non-scaling-stroke}.mill.back{fill:#efe8db;stroke-dasharray:5 3}
+.part-svg .ml{fill:#6b5124}.part-svg .el{fill:#8d3a31}
+.eb{stroke:#1f5fbf}.eb.thick{stroke:#d0453a}
+.dl{fill:none;stroke:#9a948a;stroke-width:1;vector-effect:non-scaling-stroke}.dl.main{stroke:#3a3732}
+.gr{fill:none;stroke:#8a8377;stroke-width:1.2;vector-effect:non-scaling-stroke}
+.part-svg .dt,.part-svg .ml,.part-svg .el,.part-svg .hn{font-family:var(--mono,ui-monospace,monospace)}
+.pcards{display:grid;grid-template-columns:repeat(auto-fill,minmax(500px,1fr));gap:14px;align-items:start}
+.pcard{margin:0;padding:12px;border:1px solid var(--line);border-radius:12px;background:#fff;color:#1b1f24;break-inside:avoid}
+.pcard figcaption{display:grid;grid-template-columns:1fr auto;gap:2px 10px;margin-bottom:8px}.pcard small{grid-column:1/-1;color:#5f6670}
+.pcard .part-svg{border:0;border-radius:0;max-height:340px}
+.pcard ul{margin:8px 0 0;padding:0;list-style:none;font-size:12px;color:#3f444b;columns:2;column-gap:16px}.pcard li{break-inside:avoid;padding:1px 0}
+@media(max-width:900px){.pcards{grid-template-columns:1fr}.pcard ul{columns:1}}
+@media print{body.print-ws .pcards{grid-template-columns:1fr 1fr;gap:6mm}}
+
+/* ---------- дерево: глаз, переименование; шаблоны; размеры на модели (этап 1, часть 5) ---------- */
+.tr-g{grid-template-columns:24px minmax(0,1fr) auto auto}
+.tr-r{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center}
+.tr-eye{width:28px;height:28px;min-height:0;padding:0;border:0;border-radius:7px;background:none;display:grid;place-items:center;color:var(--mut);opacity:0;transition:opacity .12s}
+.tr-eye svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
+.tr-g:hover .tr-eye,.tr-r:hover .tr-eye,.tr-eye:focus-visible,.tr-eye[aria-pressed=true]{opacity:1}
+.tr-eye:hover{background:var(--soft);color:var(--ink)}
+.tr-r.off .tr-it{opacity:.5}
+@media (hover:none){.tr-eye{opacity:.7}}
+.tr-ren{width:100%;min-height:30px;height:30px;padding:3px 9px;font-size:13.5px}
+.tr-g .tr-ren{grid-column:2}
+.tr-foot{display:grid;gap:6px}
+.tr-add.tpl{border-style:solid;border-color:var(--line);min-height:34px;font-size:13px}
+.tpls{display:grid;gap:12px}
+.tpl-list{max-height:62vh;overflow:auto}
+.tpl{display:grid;gap:6px;align-content:start}
+.tpl .cat-card{width:100%}
+.tpl-act{display:flex;gap:4px;justify-content:center}
+.tpl-act button{min-height:26px;height:26px;padding:0 8px;border:0;background:none;font-size:12px;color:var(--mut)}
+.tpl-act button:hover{color:var(--ink);background:var(--soft)}
+.tplform{display:grid;gap:12px}
+.dimrow small{overflow-wrap:anywhere}
+.toast.note{pointer-events:none}.toast.note button{pointer-events:auto}
+.tpl-grid{grid-template-columns:repeat(auto-fill,minmax(168px,1fr))!important}

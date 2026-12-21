@@ -165,6 +165,11 @@ export function itemFrom(R0, c) {
   } else if (c.a) {
     const A = APPLIANCES[c.a];
     Object.assign(it, { a: c.a, W: c.W || A.W, H: c.H || A.H, D: c.D || A.D, y: A.level === 'wall' ? A.y || 1400 : 0, level: A.level === 'free' ? 'floor' : A.level, name: c.name || A.name });
+  } else if (c.m) {
+    // свой шаблон изделия — со всеми его правками, как сохранён
+    it.m = migrate(JSON.parse(JSON.stringify(c.m))); delete it.m.pid;
+    it.level = it.m.rules?.base === 'none' ? 'wall' : 'floor'; it.name = c.name || it.m.name;
+    if (it.level === 'wall') it.y = R0.roomType === 'kitchen' ? KITCHEN.upperY : 1400;
   } else {
     const P = PRODUCTS[c.k];
     const over = { body: R0.decor.body, front: R0.decor.front, ...(c.W ? { W: c.W } : {}), ...(c.H ? { H: c.H } : {}), ...(c.D ? { D: c.D } : {}), ...(c.preset ? { preset: c.preset } : {}), ...(c.leaves ? { leaves: c.leaves } : {}), ...(c.doors === false ? { doors: false } : {}) };
