@@ -139,7 +139,7 @@ export function quoteHtml({ title, size, img, materials = [], includes = [], tot
 .hd{display:flex;justify-content:space-between;gap:20px;align-items:flex-start;border-bottom:1px solid #e3e0db;padding-bottom:16px}
 .hd b{font-size:18px}.hd .r{text-align:right;color:#666;font-size:13px}
 h1{font-size:26px;margin:22px 0 4px;letter-spacing:-.01em}.sz{color:#666;margin:0 0 16px}
-.pic{width:100%;border-radius:4px;background:#eef0f3;display:block;max-height:460px;object-fit:contain}
+.pic{width:100%;border-radius:4px;background:#ECE6DD;display:block;max-height:460px;object-fit:contain}
 table{width:100%;border-collapse:collapse;margin:18px 0 4px}td{padding:7px 0;border-bottom:1px solid #eee;vertical-align:top}td:first-child{color:#666;width:34%}
 ul{margin:6px 0 0;padding-left:18px}
 .tot{display:flex;justify-content:space-between;align-items:baseline;margin-top:22px;padding:16px 20px;background:#f6f4f1;border-radius:6px}

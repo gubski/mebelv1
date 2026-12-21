@@ -36,7 +36,7 @@ export function createView(host, { onPick, onHolo = () => {}, onMove = () => {},
   const envTex = new THREE.PMREMGenerator(renderer).fromScene(envScene, 0.04).texture;
 
   const scene = new THREE.Scene();
-  scene.background = new THREE.Color('#eef0f3');
+  scene.background = new THREE.Color('#ECE6DD');
   const camera = new THREE.PerspectiveCamera(35, 1, 0.05, 100);
   const controls = new OrbitControls(camera, renderer.domElement);
   controls.enableDamping = true;
@@ -54,7 +54,7 @@ export function createView(host, { onPick, onHolo = () => {}, onMove = () => {},
   // пол: в обычном виде — только тень; в реалистичном — матовый «студийный» пол цвета фона, уходящий в туман
   // (на нём тень и затенение у основания видны по-настоящему; прозрачный пол затенение углов стирает)
   const shadowFloor = new THREE.ShadowMaterial({ opacity: 0.18 });
-  const studioFloor = new THREE.MeshStandardMaterial({ color: '#eef0f3', roughness: 1 });
+  const studioFloor = new THREE.MeshStandardMaterial({ color: '#ECE6DD', roughness: 1 });
   const floor = new THREE.Mesh(new THREE.PlaneGeometry(80, 80), shadowFloor);
   floor.rotation.x = -Math.PI / 2;
   floor.receiveShadow = true;
@@ -588,7 +588,7 @@ export function createView(host, { onPick, onHolo = () => {}, onMove = () => {},
     holoGrid.visible = false;
     scene.add(holoGrid);
   }
-  const bgDay = new THREE.Color('#eef0f3'), bgHolo = new THREE.Color('#07131d');
+  const bgDay = new THREE.Color('#ECE6DD'), bgHolo = new THREE.Color('#07131d');
   function holoApply(on) {
     for (const mesh of meshes) {
       if (on) { if (!mesh.userData.mat0) mesh.userData.mat0 = mesh.userData.base || mesh.material; mesh.material = holoMat; }
@@ -1553,7 +1553,7 @@ export function createView(host, { onPick, onHolo = () => {}, onMove = () => {},
       Object.assign(look, o); applyLook();
     },
     // тёмная тема: тёмный фон сцены (голограмма потом вернётся к этому же фону)
-    setDark(on) { bgDay.set(on ? '#1a1e24' : '#eef0f3'); if (!holo.on && holo.t === 0) scene.background.copy(bgDay); applyQuality(); },
+    setDark(on) { bgDay.set(on ? '#2A2D31' : '#ECE6DD'); if (!holo.on && holo.t === 0) scene.background.copy(bgDay); applyQuality(); },
     look: () => ({ ...look }),
     isRoom: () => roomMode,
     hwList: () => hwItems,

@@ -13,6 +13,7 @@ import { check, NICHE_GAP } from './checks.js';
 import { swatchUrl, registerLibTexture, forgetLibTexture } from './textures.js';
 import { createLibrary } from './libui.js';
 import { catalogHtml, bindCatalog } from './catalogui.js';
+import { HOME_SKETCH, HOME_WARDROBE } from './homeart.js';
 import { fileBlob, libDel } from './library.js';
 import { createWorkshop } from './workshop.js';
 import { createCost } from './costs.js';
@@ -26,7 +27,7 @@ import { createFiles } from './filesui.js';
 import { createAiGen } from './aiui.js';
 import { createPhoto } from './photoui.js';
 import { createVideo } from './videoui.js';
-import { newPid, projectData, roomData, fromProject, projWrite, projList, projRead, sortProjects, projIsFolder, isRoomProject, projDevice, projHere, projLeave } from './projects.js';
+import { newPid, projectData, roomData, fromProject, projWrite, projList, projRead, sortProjects, whenText, projIsFolder, isRoomProject, projDevice, projHere, projLeave } from './projects.js';
 import { drillMap } from './drill.js';
 import { hwInfo } from './hardware.js';
 import { texKey } from './packs.js';
@@ -570,95 +571,120 @@ document.addEventListener('toggle', (e) => {
 }, true);
 
 // ---------- Стартовый экран ----------
-// Значки карточек стартового экрана: простые линии в цвет акцента (свои, без файлов)
-const ST_ICON = {
-  pick: '<rect x="4" y="3" width="16" height="18" rx="1.5"/><path d="M12 3v18M9.5 11v2M14.5 11v2"/>',
-  sketch: '<path d="M4 20h4L19 9l-4-4L4 16z"/><path d="M13.5 6.5l4 4"/><path d="M4 20l16 0" stroke-dasharray="2 2"/>',
-  'ai-piece': '<rect x="3" y="6" width="18" height="13" rx="2"/><circle cx="12" cy="12.5" r="3.5"/><path d="M8 6l1.5-2.5h5L16 6"/>',
-  free: '<rect x="3" y="13" width="8" height="8" rx="1"/><rect x="13" y="13" width="8" height="8" rx="1"/><rect x="8" y="3" width="8" height="8" rx="1"/>',
-  room: '<path d="M3 21V8l9-5 9 5v13"/><path d="M3 21h18M8 21v-6h8v6"/>',
-  'ai-plan': '<path d="M3 4h18v16H3z"/><path d="M11 4v7H3M11 15v5M15 11h6M15 11v3"/>',
-  'ai-room': '<rect x="3" y="6" width="18" height="13" rx="2"/><path d="M6 16l4-4 3 3 2-2 3 3"/><path d="M8 6l1.5-2.5h5L16 6"/>',
-};
-const stCard = (k, title, text, ai = false) => `<button class="card${ai ? ' ai-card' : ''}" data-st="${k}"><svg class="st-ic" viewBox="0 0 24 24" aria-hidden="true">${ST_ICON[k]}</svg><b>${esc(title)}${ai ? ' <span class="ai-tag">ИИ</span>' : ''}</b><span>${esc(text)}</span></button>`;
-// «Главная»: что открыто сейчас, создать новое (карточки, каталог с размерами), все проекты
 function openStart() { setTab('home'); }
-function contCard(kind) {
-  const isRoom = kind === 'room', o = isRoom ? RM : furn;
-  if (!o) return '';
-  const th = o.pid && thumbs.get(o.pid);
-  const what = isRoom ? `Помещение · ${RM.room.W}×${RM.room.D} мм · модулей и техники: ${RM.items.length}` : `Изделие · ${esc(PRODUCTS[furn.kind]?.name || 'Своё изделие')} · ${furn.W}×${furn.H}×${furn.D} мм`;
-  return `<button class="cont-card" data-st="${isRoom ? 'room-continue' : 'continue'}">${th ? `<img src="${esc(th)}" alt="">` : `<span class="nt">${isRoom ? 'План' : 'Изделие'}</span>`}
-    <span class="cc-t"><b>${esc(o.name)}</b><span>${what}</span><span class="cc-go">Продолжить →</span></span></button>`;
+// режимы большой «зоны для файла» на Главной: что перетащить и что получится
+const HMODE = {
+  piece: { h: ['Перетащите эскиз, чертёж или фото —', 'получите 3D с фурнитурой'], p: 'Размеры, секции, двери и ящики распознаются сами. Петли и направляющие подбираются по правилам мастерской.', a: [['file', 'Выбрать файл'], ['ai-piece', 'По фото через ИИ']] },
+  room: { h: ['Перетащите фото комнаты —', 'получите план с модулями'], p: 'Стены, окна и мебель по фото — онлайн, по вашему ключу Claude. Или начните с пустого помещения.', a: [['file', 'Выбрать фото'], ['room', 'Пустое помещение']] },
+  plan: { h: ['Перетащите план квартиры —', 'получите комнаты с размерами'], p: 'План от застройщика, скан или PDF. Каждую комнату потом можно обставить.', a: [['file', 'Выбрать план']] },
+};
+// плитки «Или начните с готового»: группы разделов каталога
+const HCATS = [['Шкафы и гардеробные', ['Шкафы', 'Гардеробная']], ['Кухни', ['Кухня: нижние', 'Кухня: верхние', 'Кухня: пеналы и острова']], ['Прихожие', ['Прихожая']],
+  ['Спальня и гостиная', ['Спальня', 'Гостиная']], ['Ванная, офис, детская', ['Ванная', 'Офис', 'Детская']], ['Столы', ['Столы']]];
+const home = { mode: 'piece', q: '', list: [] };
+function homeFile(f) {
+  if (!f) return;
+  const pdf = f.type === 'application/pdf' || /\.pdf$/i.test(f.name), img = /^image\//.test(f.type);
+  if (home.mode === 'piece') { setSpace('furn'); sketch.open({ onBack: () => openStart() }); sketch.loadFile(f); return; }
+  aiGen.open(home.mode, img && !pdf ? { image: f, name: f.name } : {});
 }
+function homeHero() {
+  const M = HMODE[home.mode];
+  return `<div class="h2-hero-t">
+    <div class="seg" role="group" aria-label="Что создаём">${[['piece', 'Изделие'], ['room', 'Помещение'], ['plan', 'План квартиры']].map(([k, t]) => `<button data-hmode="${k}" aria-pressed="${home.mode === k}">${t}</button>`).join('')}</div>
+    <h2><span>${M.h[0]}</span><br><span>${M.h[1]}</span></h2>
+    <p>${M.p}</p>
+    <div class="h2-act">${M.a.map(([k, t], i) => `<button class="${i ? '' : 'pri'}" data-st="${k}">${t}</button>`).join('')}</div>
+    <div class="h2-links"><span>Или:</span><button data-st="pick">Каталог изделий</button><button data-st="free">Собрать с нуля</button><button data-st="example">Пример: шкаф 30605977</button><button data-st="open">Открыть файл</button><button data-st="new">Новый проект с вопросами</button></div>
+  </div>
+  <div class="h2-pic" aria-hidden="true"><div class="h2-sk">${HOME_SKETCH}</div><svg class="h2-arrow" viewBox="0 0 36 20"><path d="M3 10h28M25 4l6 6-6 6"/></svg><div class="h2-wd">${HOME_WARDROBE}</div></div>`;
+}
+function homeRecent() {
+  const box = $('#home .h2-recent'); if (!box) return;
+  const cur = [furn?.pid, RM?.pid].filter(Boolean);
+  const list = sortProjects(home.list, home.q).slice(0, home.q ? 8 : 4);
+  if (!list.length) { box.innerHTML = `<div class="h2-empty" style="grid-column:1/-1">${home.q ? 'Ничего не нашлось.' : 'Здесь появятся ваши проекты. Начните с файла выше или с готового изделия ниже.'}</div>`; return; }
+  box.innerHTML = list.map((p) => {
+    const room = p.project === 'room', th = p.thumb || thumbs.get(p.pid), now = cur.includes(p.pid);
+    const what = room ? 'Помещение' : esc(PRODUCTS[p.kind]?.name || 'Изделие');
+    return `<button class="h2-card${now ? ' now' : ''}" data-hp="${esc(p.pid)}"><span class="h2-th">${th ? `<img src="${esc(th)}" alt="">` : (room ? 'План' : 'Изделие')}</span>
+      <span><b>${esc(p.name)}</b><small>${what} · ${now ? 'открыт сейчас' : whenText(p.saved)}</small></span></button>`;
+  }).join('');
+}
+async function homeLoad() { try { home.list = await projList(); } catch { home.list = []; } homeRecent(); }
 function drawHome() {
   const st = $('#home .home-new');
-  st.innerHTML = `<div class="start-box home-box">
-    <section class="home-sec home-cont"><h2>Открыто сейчас</h2><div class="cont-cards">${contCard('furn')}${contCard('room')}</div></section>
-    <section class="home-sec">
-    <div class="st-head"><button class="back" data-st="back" hidden>← Назад</button><h2>Создать</h2></div>
-    <h3 class="st-grp">Мебель</h3>
-    <div class="cards">
-      ${stCard('pick', 'Выбрать изделие', `Шкафы, прихожие, кухня, ванная, столы — ${Object.keys(PRODUCTS).length - 1} видов с картинками. Потом поменяете всё что нужно.`)}
-      ${stCard('sketch', 'По эскизу или чертежу', 'Фото, скан, PDF или снимок экрана. Программа сама найдёт перегородки, двери и ящики.')}
-      ${stCard('ai-piece', 'По фото мебели', 'Фото готовой мебели или эскиз от руки → модель из каталога программы. Онлайн, по вашему ключу Claude.', true)}
-      ${stCard('free', 'Собрать с нуля', 'Из отдельных панелей, как конструктор: для мебели, которой нет в списке.')}
-    </div>
-    <h3 class="st-grp">Помещение</h3>
-    <div class="cards three">
-      ${stCard('room', 'Спланировать помещение', 'Кухня, гостиная, спальня, прихожая, детская, кабинет, гардеробная, ванная и другие: стены, окна, модули и техника.')}
-      ${stCard('ai-plan', 'По плану квартиры', 'План от застройщика, скан или PDF → комната с размерами, окнами и дверями. Онлайн, по вашему ключу Claude.', true)}
-      ${stCard('ai-room', 'Помещение по фото', 'Фото кухни или комнаты → план со стенами, окнами и модулями. Онлайн, по вашему ключу Claude.', true)}
-    </div>
-    <div class="st-kinds" hidden>
-      <h3>Какое изделие?</h3>
-      <div class="st-cat"></div>
-    </div>
-    <form class="st-size" hidden>
-      <h3>Размеры, мм</h3>
-      <div class="dims">
-        <label>Ширина<input name="W" type="number" min="200" max="5000"></label>
-        <label>Высота<input name="H" type="number" min="200" max="3000"></label>
-        <label>Глубина<input name="D" type="number" min="150" max="1200"></label>
-      </div>
-      <button class="pri big">Создать</button>
-    </form>
-    <div class="st-links">
-      <button data-st="new">Новый проект (вопросы)…</button>
-      <button data-st="example">Пример: шкаф 30605977</button>
-      <button data-st="open">Открыть проект или файл Базиса…</button>
-    </div>
+  const n = (cs) => Object.values(PRODUCTS).filter((P) => cs.includes(P.cat)).length;
+  st.innerHTML = `<div class="h2 start-box">
+    <div class="h2-top"><div><div class="h2-hi">${new Date().getHours() < 12 ? 'Доброе утро' : new Date().getHours() < 18 ? 'Добрый день' : 'Добрый вечер'}</div><h1>Что делаем сегодня?</h1></div>
+      <label class="h2-search"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4 4"/></svg><input type="search" data-hq placeholder="Найти проект" aria-label="Найти проект" value="${esc(home.q)}"></label></div>
+    <section class="h2-hero">${homeHero()}</section>
+    <input type="file" data-hfile accept="image/*,.pdf,application/pdf" hidden>
+    <section class="h2-sec"><div class="h2-sec-h"><h2>Недавние</h2><button data-st="all">Все проекты</button></div><div class="h2-recent"></div></section>
+    <section class="h2-sec"><div class="h2-sec-h"><h2>Или начните с готового</h2><button data-st="pick">Весь каталог · ${Object.keys(PRODUCTS).length - 1}</button></div>
+      <div class="h2-cats">${HCATS.map(([t, cs], i) => `<button data-hcat="${i}"><span>${t}</span><small>${n(cs)}</small></button>`).join('')}</div>
+      <div class="st-kinds" hidden><div class="h2-sec-h"><h3>Какое изделие?</h3><button data-st="back">Закрыть</button></div><div class="st-cat"></div></div>
+      <form class="st-size" hidden>
+        <h3>Размеры, мм</h3>
+        <div class="dims">
+          <label>Ширина<input name="W" type="number" min="200" max="5000"></label>
+          <label>Высота<input name="H" type="number" min="200" max="3000"></label>
+          <label>Глубина<input name="D" type="number" min="150" max="1200"></label>
+        </div>
+        <button class="pri big">Создать</button>
+      </form>
     </section>
   </div>`;
+  homeRecent(); homeLoad();
   let kind = null;
-  // каталог с картинками: поиск и группы
   const cst = { q: '', cat: '' }, catBox = st.querySelector('.st-cat');
   const drawCat = () => { catBox.innerHTML = catalogHtml(cst, (k) => `data-st-kind="${k}"${k === kind ? ' aria-pressed="true"' : ''}`, { size: 84 }); };
-  drawCat(); bindCatalog(catBox, cst, drawCat);
-  st.onclick = (e) => {
+  bindCatalog(catBox, cst, drawCat);
+  const showCat = (cat) => {
+    cst.cat = cat; cst.q = ''; drawCat();
+    st.querySelector('.st-kinds').hidden = false; st.querySelector('.st-size').hidden = true;
+    st.querySelector('.st-kinds').scrollIntoView({ block: 'start', behavior: 'smooth' });
+  };
+  const hero = st.querySelector('.h2-hero'), fin = st.querySelector('[data-hfile]');
+  fin.onchange = () => { const f = fin.files[0]; fin.value = ''; homeFile(f); };
+  hero.addEventListener('dragover', (e) => { e.preventDefault(); hero.classList.add('drag'); });
+  hero.addEventListener('dragleave', (e) => { if (!hero.contains(e.relatedTarget)) hero.classList.remove('drag'); });
+  hero.addEventListener('drop', (e) => { e.preventDefault(); hero.classList.remove('drag'); homeFile(e.dataTransfer.files[0]); });
+  st.querySelector('[data-hq]').oninput = (e) => { home.q = e.target.value; homeRecent(); };
+  st.onclick = async (e) => {
+    const hm = e.target.closest('[data-hmode]');
+    if (hm) { home.mode = hm.dataset.hmode; hero.innerHTML = homeHero(); return; }
+    const hp = e.target.closest('[data-hp]');
+    if (hp) {
+      const p = home.list.find((x) => x.pid === hp.dataset.hp);
+      if (p && [furn?.pid, RM?.pid].includes(p.pid)) { setSpace(p.project === 'room' ? 'room' : 'furn', p.project === 'room' ? 'room' : null); return; }
+      if (p) openProject(await projRead(p.pid), { openBy: p.openBy || null });
+      return;
+    }
+    const hc = e.target.closest('[data-hcat]');
+    if (hc) {
+      st.querySelectorAll('[data-hcat]').forEach((x) => x.setAttribute('aria-pressed', x === hc));
+      showCat(HCATS[+hc.dataset.hcat][1][0]); return;
+    }
     const b = e.target.closest('[data-st],[data-st-kind]');
     if (!b) return;
     if (b.dataset.stKind) {
       kind = b.dataset.stKind;
-      st.querySelectorAll('.kind, .cat-card').forEach((x) => x.classList.toggle('on', x === b));
+      st.querySelectorAll('.cat-card').forEach((x) => x.classList.toggle('on', x === b));
       const P = PRODUCTS[kind], f = st.querySelector('.st-size');
       f.W.value = P.W; f.H.value = P.H; f.D.value = P.D;
       f.querySelector('h3').textContent = `${P.name}: размеры, мм`;
-      f.hidden = false; f.scrollIntoView({ block: 'nearest' }); f.W.focus();
+      f.hidden = false; f.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); f.W.focus();
       return;
     }
     const a = b.dataset.st;
-    if (a === 'pick') { st.querySelector('.start-box').classList.add('picking'); st.querySelector('.st-kinds').hidden = false; st.querySelector('[data-st="back"]').hidden = false; st.querySelectorAll('.card').forEach((x) => x.classList.toggle('on', x === b)); }
-    if (a === 'back') {
-      const f = st.querySelector('.st-size');
-      if (!f.hidden) { f.hidden = true; kind = null; st.querySelectorAll('.cat-card.on').forEach((x) => x.classList.remove('on')); }
-      else { st.querySelector('.start-box').classList.remove('picking'); st.querySelector('.st-kinds').hidden = true; b.hidden = true; st.querySelectorAll('.card').forEach((x) => x.classList.remove('on')); }
-    }
+    if (a === 'file') fin.click();
+    if (a === 'pick') { st.querySelectorAll('[data-hcat]').forEach((x) => x.setAttribute('aria-pressed', 'false')); showCat(''); }
+    if (a === 'back') { st.querySelector('.st-kinds').hidden = true; st.querySelector('.st-size').hidden = true; kind = null; st.querySelectorAll('[data-hcat]').forEach((x) => x.setAttribute('aria-pressed', 'false')); }
+    if (a === 'all') { const box = $('#home .home-proj'); box.hidden = !box.hidden; if (!box.hidden) box.scrollIntoView({ block: 'start', behavior: 'smooth' }); }
     if (a === 'new') openWizard(furn.kind in PRODUCTS ? furn.kind : 'wardrobe');
     if (a === 'sketch') { setSpace('furn'); sketch.open({ onBack: () => openStart() }); }
-    if (a === 'continue') setSpace('furn');
     if (a === 'free') setSpace('furn', 'free');
-    if (a === 'room-continue') setSpace('room', 'room');
     if (a === 'room') newRoomSpace();
     if (a === 'ai-piece' || a === 'ai-room' || a === 'ai-plan') aiGen.open(a.slice(3));
     if (a === 'example') { setSpace('furn', null); commit(() => { m = exampleWardrobe(); }); setTab('asm'); view.reframe(m); }
@@ -1552,7 +1578,7 @@ async function quoteImg(v) {
   try {
     const img = new Image(); img.src = v.snapshot({ w: 1200, h: 900 }); await img.decode();
     const c = document.createElement('canvas'); c.width = img.width; c.height = img.height;
-    const g = c.getContext('2d'); g.fillStyle = '#eef0f3'; g.fillRect(0, 0, c.width, c.height); g.drawImage(img, 0, 0);
+    const g = c.getContext('2d'); g.fillStyle = '#ECE6DD'; g.fillRect(0, 0, c.width, c.height); g.drawImage(img, 0, 0);
     return c.toDataURL('image/jpeg', 0.88);
   } catch (e) { return ''; }
 }
@@ -1673,7 +1699,7 @@ async function shot(url) {
     const img = new Image(); img.src = url; await img.decode();
     if (!img.width) return '';
     const W = 320, Hh = 240, c = document.createElement('canvas'); c.width = W; c.height = Hh;
-    const g = c.getContext('2d'); g.fillStyle = '#eef0f3'; g.fillRect(0, 0, W, Hh);
+    const g = c.getContext('2d'); g.fillStyle = '#ECE6DD'; g.fillRect(0, 0, W, Hh);
     const k = Math.max(W / img.width, Hh / img.height);
     g.drawImage(img, (W - img.width * k) / 2, (Hh - img.height * k) / 2, img.width * k, img.height * k);
     return c.toDataURL('image/jpeg', 0.8);
