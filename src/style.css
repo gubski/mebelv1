@@ -1038,6 +1038,7 @@ body.dark .ai-ok{color:#7fd093}
 .ai-set{display:flex;flex-direction:column;gap:8px}
 .ai-row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
 .ai-row input[type=password]{min-width:260px;padding:5px 8px;border:1px solid var(--line);border-radius:6px;background:var(--panel);color:var(--ink)}
+.ai-chk{display:flex;gap:6px;align-items:center;font-size:13px;color:var(--ink2)}
 .ai-on{color:#2a7a3b;font-weight:600}
 .ai-off{color:var(--mut)}
 .lnk{background:none;border:0;padding:0;color:var(--acc);text-decoration:underline;cursor:pointer;font:inherit}
@@ -1542,6 +1543,22 @@ body[data-wsp=furn] .go-make,body[data-wsp=room] .go-make{display:inline-flex;al
 .cmd-ex button{min-height:28px;height:28px;padding:0 10px;border-radius:999px;font-size:13px;background:var(--soft);border:0;color:var(--ink2)}
 .cmd-ex button:hover{background:var(--acc2);color:var(--acc)}
 body.pres .cmdbar,body.obj-mode .cmdbar{display:none}
+.cmd-badge:not(.on){background:var(--soft);color:var(--faint)}
+.cmd-badge.on{background:var(--acc);color:var(--on-acc,#fff)}
+.cmd-ai .cmd-msg{color:var(--ink);font-weight:500;line-height:1.4}
+.cmd-ai .hint.warn{color:var(--warn);background:none;padding:0}
+.cmd-what{margin:0 0 8px}
+.cmd-what summary{cursor:pointer;color:var(--acc-t);font-size:13px}
+/* фон чуть прозрачный нарочно: непрозрачный прокручиваемый блок над WebGL-холстом Chrome вырезает в холсте зеркальную «дыру» */
+.cmd-what pre{max-height:180px;overflow:auto;margin:6px 0 0;padding:8px 10px;border-radius:8px;background:color-mix(in srgb,var(--soft) 94%,transparent);font:12px/1.45 var(--mono);white-space:pre-wrap;color:var(--ink2)}
+.cmd-auto{display:flex;align-items:center;gap:6px;margin:0 0 10px;font-size:13px;color:var(--ink2)}
+.cmd-row{display:flex;gap:8px}
+.cmd-row button{min-height:32px;height:32px}
+.cmd-think{display:flex;align-items:center;gap:10px;margin:0;color:var(--ink2)}
+.cmd-think .spin{width:16px;height:16px;border-radius:50%;border:2px solid var(--acc2);border-top-color:var(--acc);animation:cmdspin .8s linear infinite}
+@keyframes cmdspin{to{transform:rotate(360deg)}}
+.cmdbar.busy .cmd-go{opacity:.5;pointer-events:none}
+@media (prefers-reduced-motion:reduce){.cmd-think .spin{animation:none}}
 @media (max-width:720px){
   #asm>.cx-tools{inset:8px 8px auto 8px;flex-wrap:wrap}
   .cx-tools .views{order:3;margin:0}

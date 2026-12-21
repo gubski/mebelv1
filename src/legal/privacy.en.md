@@ -29,7 +29,7 @@ Information about other people gets into the Program only if you type it yoursel
 
 - **Nothing without your action.** The Program does not check for updates or send error reports or statistics.
 - **Links to websites** (for example decor makers' websites) open in your browser; those sites have their own rules.
-- **AI assistant** (if you turned it on): the project data needed for the chosen action (for example sizes, parts, materials, a 3D view picture or your photo) is sent to Anthropic PBC with your key. The Program shows what will be sent before sending. Anthropic handles this data under its own rules (its commercial API terms and privacy policy). We do not receive this data. See "AI assistant terms".
+- **AI assistant** (if you turned it on): the project data needed for the chosen action (for example sizes, parts, materials, a 3D view picture or your photo) is sent to Anthropic PBC with your key. The Program shows what will be sent before sending (in the command line, until you turn this preview off). Anthropic handles this data under its own rules (its commercial API terms and privacy policy). We do not receive this data. See "AI assistant terms".
 
 ## 3. Sync through Google Drive
 

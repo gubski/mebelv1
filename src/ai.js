@@ -6,7 +6,7 @@ import Anthropic from '@anthropic-ai/sdk';
 import { newProduct, PRODUCTS, compartment, section } from './model.js';
 import { ROOM_TYPES, APPLIANCES, OPENINGS, newRoom, addItem, wallLen, dimsOf } from './room.js';
 import { KINDS, ROOM_REFS, rowRef } from './aiprompt.js';
-export { modelSummary, CHECK_SYSTEM, checkRequest, KINDS, DESCRIBE_SYSTEM, describeRequest, COMPARE_SYSTEM, compareRequest, ROOM_REFS, ROOM_SYSTEM, roomRequest, PLAN_SYSTEM, planRequest } from './aiprompt.js';
+export { modelSummary, CMD_SYSTEM, cmdRequest, CHECK_SYSTEM, checkRequest, KINDS, DESCRIBE_SYSTEM, describeRequest, COMPARE_SYSTEM, compareRequest, ROOM_REFS, ROOM_SYSTEM, roomRequest, PLAN_SYSTEM, planRequest } from './aiprompt.js';
 
 const SKEY = 'mebel3d.ai', KKEY = 'mebel3d.aikey';
 const DT = () => (typeof window !== 'undefined' ? window.desktop : null);

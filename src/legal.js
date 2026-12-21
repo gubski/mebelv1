@@ -17,7 +17,7 @@ import thirdEn from './legal/third.en.md';
 import LIC from 'virtual:licenses';
 
 // Заполнит владелец программы: кто отвечает, как связаться, право какой страны. Пустое — нейтральная формулировка.
-export const LEGAL = { version: 3, date: '15.12.2026', owner: '', contact: '', country: '' };
+export const LEGAL = { version: 4, date: '21.12.2026', owner: '', contact: '', country: '' };
 
 const KEY = 'mebel3d.consent';
 export const DOCS = [

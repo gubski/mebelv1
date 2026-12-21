@@ -21,7 +21,7 @@ export function createAiSettings({ onChanged } = {}) {
   function draw() {
     if (!host) return;
     const s = aiSettings(), has = !!st.key;
-    host.innerHTML = `<p class="fl-note">По желанию. Помощник строит изделие по фото или эскизу и помещение по фото комнаты.
+    host.innerHTML = `<p class="fl-note">По желанию. Помощник строит изделие по фото или эскизу и помещение по фото комнаты, а в Конструкторе выполняет просьбы своими словами из строки команд под 3D.
       Работает через Claude (компания Anthropic) по <b>вашему ключу</b>: запросы идут прямо с этого компьютера в Anthropic, оплата — по счёту Anthropic.
       Пока помощник выключен, программа ничего в интернет не отправляет. <button class="lnk" data-ai="terms">Условия ИИ-помощника</button></p>
       <div class="ai-set">
@@ -33,6 +33,7 @@ export function createAiSettings({ onChanged } = {}) {
           Ключ создаётся в кабинете Anthropic: console.anthropic.com → API Keys. Советуем сразу установить там месячный лимит расходов.</p>
         ${has ? `<div class="ai-row"><b>Модель:</b> ${s.models.length ? `<select data-ai-model>${s.models.map((m) => `<option value="${esc(m.id)}" ${m.id === s.model ? 'selected' : ''}>${esc(m.name)}${m.img ? '' : ' (без картинок)'}</option>`).join('')}</select>` : '<span class="fl-dim">список ещё не загружен</span>'}
           <button class="ghost" data-ai="models">Проверить ключ и обновить список</button></div>
+          <div class="ai-row"><label class="ai-chk"><input type="checkbox" data-ai-cmdask ${s.cmdAuto ? '' : 'checked'}> Строка команд: перед каждой отправкой показывать, что уйдёт</label></div>
           <div class="ai-row">${s.on ? '<button data-ai="off">Выключить помощника</button>' : '<button class="pri" data-ai="on">Включить помощника</button>'}</div>` : ''}
         ${st.busy ? `<p class="fl-dim">${esc(st.busy)}</p>` : ''}${st.err ? `<p class="fl-err">${esc(st.err)}</p>` : ''}${st.ok ? `<p class="ai-ok">${esc(st.ok)}</p>` : ''}
       </div>`;
@@ -66,7 +67,11 @@ export function createAiSettings({ onChanged } = {}) {
     if (a === 'off') { setAiSettings({ on: false }); st.ok = 'Помощник выключен.'; draw(); onChanged?.(); }
     return true;
   }
-  function onChange(t) { if (t.dataset.aiModel !== undefined) { setAiSettings({ model: t.value }); draw(); return true; } return false; }
+  function onChange(t) {
+    if (t.dataset.aiModel !== undefined) { setAiSettings({ model: t.value }); draw(); return true; }
+    if (t.dataset.aiCmdask !== undefined) { setAiSettings({ cmdAuto: !t.checked }); return true; }
+    return false;
+  }
   return { mount(el) { host = el; draw(); load(); }, onClick, onChange };
 }
 

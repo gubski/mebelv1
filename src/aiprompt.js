@@ -1,15 +1,15 @@
 // i18n: prompts — тексты запросов к ИИ (по-русски, это не интерфейс; проверка переводов этот файл пропускает).
 // Здесь только то, что уходит в Anthropic: указания модели, текст запроса, сводка изделия, список каталога.
-import { PRODUCTS } from './model.js';
+import { PRODUCTS, SECTION_PRESETS, DECORS, FRONT_STYLES, HANDLES, HW_SYSTEMS, ACCESSORIES } from './model.js';
 import { cutList } from './rules.js';
 import { ROOM_TYPES, APPLIANCES } from './room.js';
 
 // ---------- сводка модели для ИИ (без цен, без данных Базиса) ----------
 const MATS = { body: 'корпус ЛДСП', front: 'фасад', back: 'задняя стенка ХДФ', box: 'ящик', top: 'столешница', trim: 'отделка', clad: 'облицовка' };
-export function modelSummary(m, built, issues = []) {
+export function modelSummary(m, built, issues = [], { parts = true, name = true } = {}) {
   const s = built.summary || {};
   const L = [];
-  L.push(`Изделие: ${PRODUCTS[m.kind]?.name || m.kind} «${m.name || ''}», тип ${m.type}.`);
+  L.push(`Изделие: ${PRODUCTS[m.kind]?.name || m.kind}${name ? ` «${m.name || ''}»` : ''}, тип ${m.type}.`);
   L.push(`Габариты Ш×В×Г: ${m.W}×${m.H}×${m.D} мм. Толщина ЛДСП ${m.rules?.t || '—'} мм.`);
   const r = m.rules || {};
   const keys = ['base', 'plinth', 'legH', 'top', 'topT', 'topOverFront', 'doors', 'backMode', 'back', 'joint'];
@@ -22,9 +22,9 @@ export function modelSummary(m, built, issues = []) {
   }
   L.push(`Итого: деталей ${s.parts ?? built.parts.length}, дверей ${s.doors ?? '—'}, ящиков ${s.drawers ?? '—'}.`);
   L.push(`Отделка: ${Object.entries(m.decor || {}).map(([k, v]) => `${k}=${String(v).split('|')[0]}`).join(', ')}.`);
-  const cl = cutList(built.parts);
-  L.push(`Детали (${cl.length} позиций; имя, длина×ширина×толщина мм, шт, материал, ключи):`);
-  cl.slice(0, 120).forEach((x) => L.push(`  ${x.name}: ${x.L}×${x.Wd}×${x.T}, ${x.qty} шт, ${MATS[x.mat] || x.mat}; ${x.keys.slice(0, 6).join(',')}${x.keys.length > 6 ? '…' : ''}`));
+  const cl = parts ? cutList(built.parts) : [];
+  if (parts) L.push(`Детали (${cl.length} позиций; имя, длина×ширина×толщина мм, шт, материал, ключи):`);
+  if (parts) cl.slice(0, 120).forEach((x) => L.push(`  ${x.name}: ${x.L}×${x.Wd}×${x.T}, ${x.qty} шт, ${MATS[x.mat] || x.mat}; ${x.keys.slice(0, 6).join(',')}${x.keys.length > 6 ? '…' : ''}`));
   if (cl.length > 120) L.push(`  … и ещё ${cl.length - 120} позиций`);
   const hw = Object.entries(built.hardware || {});
   if (hw.length) L.push(`Фурнитура: ${hw.map(([k, v]) => `${k} — ${v}`).join('; ')}.`);
@@ -95,4 +95,40 @@ seen — коротко по-русски, что за план и какой м
 
 export function planRequest({ want, H, comment } = {}) {
   return `Прочитай план и перечисли помещения.${want ? ` Пользователю нужно помещение: ${want}.` : ''}${H ? ` Высота потолка ${H} мм.` : ''}${comment ? `\nПояснение пользователя: ${comment}` : ''}`;
+}
+
+// ---------- Строка команд: свободная просьба → список действий ----------
+// Правила (rule), которые ИИ может менять, и их смысл.
+export const CMD_RULES = {
+  t: 'толщина ЛДСП корпуса, мм', tFront: 'толщина фасадов, мм', base: 'основание: plinth (цоколь), legs (опоры), none (без)',
+  plinth: 'высота цоколя, мм', legH: 'высота опор, мм', top: 'верх: panel (крышка ЛДСП) или countertop (столешница)',
+  topT: 'толщина столешницы, мм', topOverFront: 'свес столешницы спереди, мм', backMode: 'задняя стенка: nail (на гвоздях) или groove (в паз)',
+  back: 'задняя стенка: 1 есть, 0 нет', joint: 'соединение: confirmat (конфирматы) или cam (эксцентрики)', doors: 'двери: hinged (распашные) или slide (купе)',
+  hwSys: 'фурнитура: std, blum или hettich', gap: 'зазор между фасадами, мм', shelfSetback: 'отступ полок от фасада, мм',
+};
+const list = (o, f = (x) => x.name) => Object.entries(o).map(([k, v]) => `${k} (${f(v)})`).join(', ');
+export const CMD_SYSTEM = `Ты помощник в программе-конструкторе корпусной мебели. Пользователь пишет просьбу в строку команд под 3D-видом (по-русски или по-английски). Переведи её в действия над текущим изделием. Размеры в мм.
+Отвечай списком ops, действия выполняются по порядку, всё вместе — один шаг отмены. Каждое действие — объект со всеми полями; поля, которые действию не нужны: числа 0, строки "", comps [].
+Действия:
+- size: W, H, D — новые габариты (0 — не менять).
+- product: value — другой вид изделия из каталога, W/H/D — его размеры (0 — обычные для этого вида). Только если просят другое изделие. Виды: ${KINDS.map((k) => `${k} (${PRODUCTS[k].name})`).join(', ')}.
+- section: изменить секцию si (с 0, слева направо). w — ширина (0 — не менять, иначе она будет зафиксирована), leaves — число дверей 1–3 (0 — не менять), value — шаблон наполнения из списка ниже или "", comps — новые отсеки снизу вверх или [] (не менять).
+- add-section: вставить секцию на место si (больше числа секций — в конец). w, leaves, value (шаблон) или comps — как у section; если ничего не задано — копия соседней секции.
+- del-section: убрать секцию si.
+- rule: key — правило, value — новое значение строкой. Правила: ${Object.entries(CMD_RULES).map(([k, v]) => `${k} — ${v}`).join('; ')}.
+- decor: key — что красить: body (корпус), front (фасады), top (столешница), trim (отделка), clad (облицовка); value — ключ декора из списка или цвет #rrggbb. Декоры: ${list(DECORS)}.
+- style: key front (вид фасада) или handle (ручка), value — ключ. Фасады: ${list(FRONT_STYLES)}. Ручки: ${list(HANDLES)}. Цвет ручек: key handleColor, value #rrggbb.
+- open: value on / off — открыть или закрыть двери и ящики в 3D.
+- view: value front, side, top, eye (как фото) или iso.
+Отсек (comps): h — высота, fill: none (полка или пусто), rail (штанга), drawers (ящики, drawers — их число); front: door, drawer (у ящиков), open; adj — сколько переставных полок внутри (0 — нет); acc — аксессуар: "" или ${list(ACCESSORIES)}. Высоты подгонит раскладка программы, давай примерные.
+Шаблоны секций (value): ${list(SECTION_PRESETS)}.
+Не меняй того, о чём не просили. Если просьба неясна или невыполнима — ops пустой, а в reply коротко объясни или задай уточняющий вопрос.
+reply — 1–2 коротких предложения на языке пользователя: что сделано (или почему нет). Без markdown.`;
+
+export function cmdRequest(text, m, built, { sel = '', history = [] } = {}) {
+  const h = history.slice(-3).map((x) => `Пользователь: ${x.q}\nТы: ${x.a}`).join('\n');
+  return `${h ? `Предыдущие просьбы:\n${h}\n\n` : ''}Текущее изделие:\n${modelSummary(m, built, [], { parts: false, name: false })}
+Стиль: фасад ${m.style?.front || 'flat'}, ручка ${m.style?.handle || 'any'}, фурнитура ${m.rules?.hwSys || 'std'}.${sel ? `\nВыбрано: ${sel}.` : ''}
+
+Просьба: ${text}`;
 }

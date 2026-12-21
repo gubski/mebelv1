@@ -2,14 +2,15 @@
 
 Version {{VERSION}}, {{DATE}}
 
-The AI assistant is an optional feature of «Мебель 3D». It is **off** until you turn it on in the settings ("Settings → AI assistant") and enter your own key. The assistant builds a piece of furniture from a photo or sketch and a room from a photo of the room: the AI describes what it sees, and the Program assembles the model from its own catalogue by its own rules.
+The AI assistant is an optional feature of «Мебель 3D». It is **off** until you turn it on in the settings ("Settings → AI assistant") and enter your own key. The assistant builds a piece of furniture from a photo or sketch and a room from a photo of the room: the AI describes what it sees, and the Program assembles the model from its own catalogue by its own rules. In the Constructor the assistant carries out requests in your own words from the command line under the 3D view: the AI turns the request into actions (sizes, sections, finishes, hardware) and the Program carries them out as one step you can undo.
 
 ## 1. How it works
 
 1. The assistant uses Anthropic PBC's Claude models through its API. You create a key with Anthropic and pay Anthropic for use yourself, at its prices. We do not charge for this and never receive your key.
 2. The Program sends requests directly from your device to Anthropic. Nothing passes through our servers (we have none).
-3. Before each request the Program shows what data will be sent (for example your photo or sketch scaled down to 1568 pixels on the long side, known sizes, your comment and a description of the Program's catalogue). Nothing is sent without your click.
-4. Without internet the assistant does not work; the rest of the Program works as usual.
+3. Before each request the Program shows what data will be sent (for example your photo or sketch scaled down to 1568 pixels on the long side, known sizes, your comment and a description of the Program's catalogue; for the command line, your text and a description of the piece without its name and parts list). Nothing is sent without your click.
+4. In the command line you can turn this preview off with the "Don't ask again" box: the request is then sent when you press Enter or the send button. You can turn the preview back on in "Settings → AI assistant".
+5. Without internet the assistant does not work; the rest of the Program works as usual.
 
 ## 2. Your responsibilities
 

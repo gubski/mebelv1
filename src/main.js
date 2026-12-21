@@ -19,6 +19,8 @@ import { createWorkshop } from './workshop.js';
 import { createCost } from './costs.js';
 import { createDesigner, moveShelf } from './designer.js';
 import { parseCommand, findDecor, CMD_EX } from './commands.js';
+import { CMD_SCHEMA, wantsAi, applyOps } from './aicmd.js';
+import { aiSettings, setAiSettings, aiKey, ask, aiError, CMD_SYSTEM, cmdRequest } from './ai.js';
 import { createScratch } from './scratch.js';
 import { isB3D, readB3D, b3dToParts, materialColors, modelToB3D, packSide, unpackSide, toB64, fromB64 } from './basis.js';
 import { newRef, putSide, getSide } from './b3dstore.js';
@@ -1101,6 +1103,7 @@ function render() {
   $('#name').value = space === 'room' ? (RM ? RM.name : 'Новое помещение') : m.name;
   $('#wshdim').textContent = roomSide() ? '' : `${Math.round(m.W)} × ${Math.round(m.H)} × ${Math.round(m.D)}`;
   savedMark();
+  syncCmdBadge();
   renderCrumb(); updateTabs(); updateNext(); updateShell();
   $('#undo').disabled = !H().undo.length;
   $('#redo').disabled = !H().redo.length;
@@ -1406,6 +1409,10 @@ document.addEventListener('click', (e) => {
   }
   if (a === 'go-make') goWsp('make');
   if (a === 'cmd-help') cmdHelp();
+  if (a === 'cmd-ai-send') { const box = cmdBar.querySelector('[data-cmd-auto]'); if (box?.checked) setAiSettings({ cmdAuto: true }); aiCmdSend(); }
+  if (a === 'cmd-ai-no') { cmdPending = null; closeCmdHelp(); }
+  if (a === 'cmd-ai-undo') { closeCmdHelp(); $('#undo').click(); }
+  if (a === 'cmd-ai-set') { closeCmdHelp(); setTab('files'); files.openAi(); }
   if (a === 'cmd-ex') { $('#cmdin').value = el.dataset.t; closeCmdHelp(); $('#cmdin').focus(); }
   if (a === 'hw-show') { const ids = view.hwList().map((h, i) => (h.name === el.dataset.n ? `hw:${i}` : null)).filter(Boolean); sel = []; view.select(ids); if (!ids.length) showNote('Эта фурнитура в 3D не рисуется (или выключена в меню «Вид»).'); }
   if (a === 'shp-all' && sel.length === 1) {
@@ -1483,7 +1490,10 @@ function closeCmdHelp() { cmdBar.querySelector('.cmd-pop')?.remove(); }
 function cmdHelp(msg = '') {
   if (cmdBar.querySelector('.cmd-pop') && !msg) return closeCmdHelp();
   closeCmdHelp();
-  cmdBar.insertAdjacentHTML('afterbegin', `<div class="cmd-pop">${msg ? `<p class="cmd-msg">${esc(msg)}</p>` : ''}<p class="hint">Пока строка понимает такие команды — нажмите, чтобы подставить. Свободные просьбы через ИИ появятся следующим шагом.</p>
+  const on = aiSettings().on;
+  cmdBar.insertAdjacentHTML('afterbegin', `<div class="cmd-pop">${msg ? `<p class="cmd-msg">${esc(msg)}</p>` : ''}<p class="hint">Без интернета строка понимает такие команды — нажмите, чтобы подставить.
+    ${on ? 'Всё остальное пишите своими словами: просьбу поймёт ИИ-помощник (Claude).' : 'Просьбы своими словами («сделай шкаф для прихожей поуже, с ящиками внизу») понимает ИИ-помощник — он включается в настройках.'}</p>
+    ${on ? '' : '<p><button type="button" class="ghost" data-act="cmd-ai-set">Включить ИИ-помощника</button></p>'}
     <div class="cmd-ex">${CMD_EX.map((t) => `<button type="button" data-act="cmd-ex" data-t="${esc(t)}">${esc(t)}</button>`).join('')}</div></div>`);
 }
 document.addEventListener('pointerdown', (e) => { if (!e.target.closest('.cmdbar')) closeCmdHelp(); });
@@ -1492,6 +1502,7 @@ function runCmd(text) {
   const c = parseCommand(text, { shelf: k0 ? { si: +k0[1], ci: +k0[2] } : null });
   const cab = m.type === 'cabinet';
   const no = (t) => { showNote(t); return false; };
+  if (aiSettings().on && wantsAi(text, c)) { aiCmd(text); return false; }
   if (!c) { cmdHelp(`Не понял: «${text}».`); return false; }
   closeCmdHelp();
   if (c.t === 'help') return no(c.why);
@@ -1537,6 +1548,79 @@ cmdBar.addEventListener('submit', (e) => {
   const t = $('#cmdin').value.trim();
   if (t && runCmd(t)) $('#cmdin').value = '';
 });
+
+// ---------- Строка команд + ИИ (Claude по ключу пользователя) ----------
+// Что правила не поняли (или длинная просьба из нескольких частей) — уходит в Claude вместе с описанием изделия.
+// Перед первой отправкой окошко показывает, что именно уйдёт; галочка «больше не спрашивать» — в настройках ИИ.
+const cmdHist = [];
+let cmdPending = null, cmdBusy = false;
+function syncCmdBadge() {
+  const on = aiSettings().on, b = $('.cmdbar .cmd-badge');
+  if (!b) return;
+  b.classList.toggle('on', on);
+  b.title = on ? 'ИИ-помощник включён: просьбы своими словами понимает Claude' : 'ИИ-помощник выключен: строка понимает только простые команды';
+}
+function selText() {
+  const ps = selParts();
+  if (ps.length) return ps.slice(0, 6).map((p) => `${labelOf(p.key)} (${p.key}${p.sec != null ? `, секция si=${p.sec}` : ''})`).join('; ');
+  const sm = /^sec:(\d+)$/.exec(node || '');
+  return sm ? `секция ${+sm[1] + 1} (si=${sm[1]})` : '';
+}
+function cmdPop(html) { closeCmdHelp(); cmdBar.insertAdjacentHTML('afterbegin', `<div class="cmd-pop cmd-ai">${html}</div>`); }
+function cmdWait(on) {
+  cmdBusy = on; cmdBar.classList.toggle('busy', on);
+  $('#cmdin').disabled = on;
+  if (on) cmdPop('<p class="cmd-think"><span class="spin" aria-hidden="true"></span>ИИ думает над просьбой…</p>');
+}
+// где мы сейчас: если за время ответа открыли другое изделие, правки применять нельзя
+const cmdPlace = () => `${space}|${editing || ''}|${space === 'room' ? RM?.pid || '' : furn?.pid || ''}`;
+async function aiCmd(text) {
+  if (cmdBusy) return;
+  if (!(await aiKey())) { cmdPop('<p class="cmd-msg">Нет ключа ИИ-помощника.</p><p><button type="button" class="ghost" data-act="cmd-ai-set">Открыть настройки ИИ</button></p>'); return; }
+  const req = cmdRequest(text, m, built, { sel: selText(), history: cmdHist.filter((x) => x.at === cmdPlace()) });
+  cmdPending = { text, req, at: cmdPlace() };
+  if (aiSettings().cmdAuto) return aiCmdSend();
+  cmdPop(`<p class="cmd-msg">Отправить просьбу ИИ-помощнику?</p>
+    <p class="hint">В Anthropic (модель Claude, по вашему ключу) уйдут ваш текст и описание изделия: размеры, секции, отделка, фурнитура${selText() ? ' и что выбрано' : ''}, а также описание того, что умеет программа. Названия проекта, цен, данных заказчиков и файлов Базиса там нет.</p>
+    <details class="cmd-what"><summary>Показать, что уйдёт</summary><pre>${esc(req)}</pre></details>
+    <label class="cmd-auto"><input type="checkbox" data-cmd-auto> Больше не спрашивать для строки команд</label>
+    <div class="cmd-row"><button type="button" class="pri" data-act="cmd-ai-send">Отправить</button><button type="button" class="ghost" data-act="cmd-ai-no">Отмена</button></div>`);
+}
+async function aiCmdSend() {
+  const P = cmdPending; if (!P) return;
+  cmdPending = null;
+  const s = aiSettings(), key = await aiKey();
+  cmdWait(true);
+  let data;
+  try {
+    ({ data } = await ask({ key, model: s.model, system: CMD_SYSTEM, text: P.req, schema: CMD_SCHEMA, maxTokens: 6000, caps: s.models.find((x) => x.id === s.model) }));
+  } catch (e) {
+    cmdWait(false);
+    cmdPop(`<p class="cmd-msg">ИИ не ответил.</p><p class="hint">${esc(aiError(e))}</p>`);
+    return;
+  }
+  cmdWait(false);
+  if (P.at !== cmdPlace()) { cmdPop('<p class="cmd-msg">Пока ИИ думал, вы открыли другое изделие — ничего не изменено.</p>'); return; }
+  const reply = String(data?.reply || '').trim();
+  cmdHist.push({ q: P.text, a: reply, at: P.at });
+  if (cmdHist.length > 6) cmdHist.shift();
+  const ops = (data?.ops || []).filter((o) => o && o.op);
+  if (!ops.length) { cmdPop(`<p class="cmd-msg">${esc(reply || 'ИИ ничего не поменял.')}</p>`); return; }
+  let r = null;
+  const model = ops.filter((o) => o.op !== 'open' && o.op !== 'view');
+  if (model.length) {
+    commit(() => { r = applyOps(m, model, { decorAlt: (d) => [tr(d.name, true)] }); m = r.m; });
+    if (ops.some((o) => o.op === 'product')) view.reframe(m);
+  }
+  const ui = applyOps(m, ops.filter((o) => o.op === 'open' || o.op === 'view')).ui;
+  for (const u of ui) { if (u.t === 'open') view.setOpen(u.on); if (u.t === 'view') view.viewPreset(u.v); }
+  $('#cmdin').value = '';
+  const skipped = r?.skipped || [];
+  cmdPop(`<p class="cmd-msg">${esc(reply || 'Готово.')}</p>
+    ${r?.done.length ? `<p class="hint">Сделано: ${esc(r.done.join(' · '))}</p>` : ''}
+    ${skipped.length ? `<p class="hint warn">Не получилось: ${esc(skipped.join(' '))}</p>` : ''}
+    ${model.length ? '<div class="cmd-row"><button type="button" class="ghost" data-act="cmd-ai-undo">Отменить</button></div>' : ''}`);
+}
 document.querySelectorAll('[data-tab]').forEach((b) => { b.onclick = () => { if (b.dataset.sec) ws.setSec(b.dataset.sec); setTab(b.dataset.tab); }; });
 document.querySelector('.rail').addEventListener('click', (e) => { const b = e.target.closest('[data-go]'); if (b) goWsp(b.dataset.go); });
 $('#zoomr').addEventListener('input', (e) => view.setZoom(2 ** +e.target.value));
