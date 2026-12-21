@@ -237,7 +237,7 @@ export const DEFAULT_RULES = {
   gap: 3, shelfSetback: 20, runnerGap: 13, hwSys: 'std',
   doors: 'hinged', slideN: 0, slideOverlap: 30,
   edgeVisible: 2, edgeHidden: 0.4,
-  sheetL: 2800, sheetW: 2070, kerf: 4, trim: 10, offMin: 200,
+  sheetL: 2800, sheetW: 2070, kerf: 4, trim: 10, offMin: 200, cutMode: 'saw',
 };
 
 // Виды изделий. Корпусные виды отличаются только начальными параметрами.

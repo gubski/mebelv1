@@ -17,7 +17,7 @@ const SECTIONS = { cut: 'Раскрой', draw: 'Чертежи', drill: 'При
 // в «Мастерской» всего помещения — только то, что имеет смысл для набора модулей
 const ROOM_SECTIONS = ['cut', 'drill', 'labels'];
 export function createWorkshop(host, { get, commit, goto3d, setScope = () => {}, setRule = (k, v) => commit((m) => { m.rules[k] = v; }) }) {
-  const st = { sec: 'cut', asmK: 0.35, grain: false, drawView: 'front', drawFronts: true, drillRow: 0 };
+  const st = { sec: 'cut', asmK: 0.35, grain: false, cutLines: true, drawView: 'front', drawFronts: true, drillRow: 0 };
   host.innerHTML = `<nav class="ws-nav" role="tablist"><span class="ws-scope seg" hidden><button data-wsscope="item">Модуль</button><button data-wsscope="room">Всё помещение</button></span>${Object.entries(SECTIONS).map(([k, v]) => `<button role="tab" data-ws="${k}">${v}</button>`).join('')}
     <button class="ws-print" data-wsa="print" title="Напечатать или сохранить в PDF текущий раздел">Печать / PDF</button></nav><div class="ws-body"></div>`;
   const body = host.querySelector('.ws-body');
@@ -41,24 +41,31 @@ export function createWorkshop(host, { get, commit, goto3d, setScope = () => {},
     const groups = nestGroups(built.parts, m.rules, { grain: st.grain });
     const total = groups.reduce((a, g) => a + g.sheets.length, 0);
     const kerf = m.rules.kerf ?? 4, trim = m.rules.trim ?? 10, offMin = m.rules.offMin ?? 200;
+    const saw = m.rules.cutMode !== 'cnc';
     const offs = groups.reduce((a, g) => a + g.sheets.reduce((b, sh) => b + sh.offcuts.length, 0), 0);
+    const cuts = groups.reduce((a, g) => a + g.sheets.reduce((b, sh) => b + sh.cuts.length, 0), 0);
     return `<div class="ws-head"><h2>Карта раскроя</h2>
-      <label class="tog"><input type="checkbox" data-wsk="grain" ${st.grain ? 'checked' : ''}> Учитывать направление текстуры (детали не поворачиваются)</label>
       <div class="ws-set">
+        <label title="Форматно-раскроечный станок режет только насквозь, от края до края. ЧПУ вырезает детали фрезой — раскладка плотнее, но пилой её не распилить">Станок<select data-wsm="cutMode">
+          <option value="saw" ${saw ? 'selected' : ''}>Форматно-раскроечный</option>
+          <option value="cnc" ${saw ? '' : 'selected'}>ЧПУ (фрезер)</option></select></label>
         <label>Лист, длина<input type="number" min="1000" max="4000" data-wsr="sheetL" value="${m.rules.sheetL}"></label>
         <label>ширина<input type="number" min="600" max="2500" data-wsr="sheetW" value="${m.rules.sheetW}"></label>
         <label title="Ширина пропила пилы">Пропил<input type="number" min="0" max="10" step="0.1" data-wsr="kerf" value="${kerf}"></label>
         <label title="Сколько обрезается с каждого края листа (заводская кромка неровная)">Обрезка края<input type="number" min="0" max="50" data-wsr="trim" value="${trim}"></label>
         <label title="Кусок меньше этого по любой стороне — в отходы">Мин. остаток<input type="number" min="50" max="1000" step="10" data-wsr="offMin" value="${offMin}"></label>
       </div>
-      <p class="hint">Всего листов: <b>${total}</b>. Деловых остатков: <b>${offs}</b> (заштрихованы на листах, размеры — под листом).</p></div>
+      <label class="tog"><input type="checkbox" data-wsk="grain" ${st.grain ? 'checked' : ''}> Учитывать направление текстуры (детали не поворачиваются)</label>
+      ${saw ? `<label class="tog"><input type="checkbox" data-wsk="cutLines" ${st.cutLines ? 'checked' : ''}> Показывать резы и их номера на листах</label>` : ''}
+      <p class="hint">Всего листов: <b>${total}</b>. Деловых остатков: <b>${offs}</b> (заштрихованы на листах, размеры — под листом).${saw ? ` Резов: <b>${cuts}</b>, все сквозные — раскладку можно пилить на форматно-раскроечном станке. Порядок резов — под каждым листом.` : ' Раскладка для ЧПУ: детали стоят плотнее, но не все резы сквозные — пилой такой лист не распилить.'}</p></div>
       ${groups.map((g) => `<section class="ws-group">
         <h3>${esc(matName(g))} ${g.T} мм · ${esc(g.decorName)} — ${g.sheets.length} ${g.sheets.length === 1 ? 'лист' : g.sheets.length < 5 ? 'листа' : 'листов'}</h3>
         ${g.unplaced.length ? `<p class="ws-bad">Больше листа ${m.rules.sheetL} × ${m.rules.sheetW} (с обрезкой краёв): ${g.unplaced.map((u) => `${esc(u.part.name)} ${R(u.L)}×${R(u.W)}`).join(', ')}. Закажите такую деталь из плиты большего формата, сделайте её составной или уменьшите размер.</p>` : ''}
-        <div class="sheets">${g.sheets.map((sh, i) => sheetSvg(sh, g, i, m)).join('')}</div></section>`).join('')}`;
+        <div class="sheets${saw ? ' saw' : ''}">${g.sheets.map((sh, i) => sheetSvg(sh, g, i, m, saw)).join('')}</div></section>`).join('')}`;
   }
-  function sheetSvg(sh, g, i, m) {
-    const L = m.rules.sheetL, W = m.rules.sheetW;
+  function sheetSvg(sh, g, i, m, saw) {
+    const L = m.rules.sheetL, W = m.rules.sheetW, trim = m.rules.trim ?? 10;
+    const lines = saw && st.cutLines && sh.cuts.length;
     return `<figure class="sheet"><svg viewBox="-20 -20 ${L + 40} ${W + 40}" role="img" aria-label="Лист ${i + 1}">
       <rect x="0" y="0" width="${L}" height="${W}" class="sh-bg"/>
       ${sh.placed.map((p) => {
@@ -67,8 +74,25 @@ export function createWorkshop(host, { get, commit, goto3d, setScope = () => {},
         ${big ? `<text x="${p.x + p.w / 2}" y="${p.y + p.h / 2}" font-size="${fs}" text-anchor="middle" dominant-baseline="middle">${p.item.n}. ${esc(p.item.part.name)}</text>
         <text x="${p.x + p.w / 2}" y="${p.y + p.h / 2 + fs * 1.15}" font-size="${fs * 0.8}" text-anchor="middle" dominant-baseline="middle" class="sz">${R(p.item.L)} × ${R(p.item.W)}${p.rot ? ' ↻' : ''}</text>` : p.w > 60 && p.h > 40 ? `<text x="${p.x + p.w / 2}" y="${p.y + p.h / 2}" font-size="${Math.min(40, p.h / 2, p.w / 2.5)}" text-anchor="middle" dominant-baseline="middle">${p.item.n}</text>` : ''}</g>`;
       }).join('')}
-      ${sh.offcuts.map((o) => `<g class="sh-off"><rect x="${o.x}" y="${o.y}" width="${o.w}" height="${o.h}"/>${o.w > 240 && o.h > 90 ? `<text x="${o.x + o.w / 2}" y="${o.y + o.h / 2}" font-size="${Math.min(56, o.h / 3, o.w / 8)}" text-anchor="middle" dominant-baseline="middle">${o.w} × ${o.h}</text>` : ''}</g>`).join('')}</svg>
-      <figcaption>Лист ${i + 1} · деталей ${sh.placed.length} · использовано ${R(sh.util * 100)}%${sh.offcuts.length ? `<br>Остатки: ${sh.offcuts.map((o) => `${Math.max(o.w, o.h)}×${Math.min(o.w, o.h)}`).join(', ')}` : ''}</figcaption></figure>`;
+      ${sh.offcuts.map((o) => `<g class="sh-off"><rect x="${o.x}" y="${o.y}" width="${o.w}" height="${o.h}"/>${o.w > 240 && o.h > 90 ? `<text x="${o.x + o.w / 2}" y="${o.y + o.h / 2}" font-size="${Math.min(56, o.h / 3, o.w / 8)}" text-anchor="middle" dominant-baseline="middle">${o.w} × ${o.h}</text>` : ''}</g>`).join('')}
+      ${lines ? `${trim > 0 ? `<rect x="${trim}" y="${trim}" width="${L - 2 * trim}" height="${W - 2 * trim}" class="cut-trim"/>` : ''}${sh.cuts.map(cutMark).join('')}` : ''}</svg>
+      <figcaption>Лист ${i + 1} · деталей ${sh.placed.length} · использовано ${R(sh.util * 100)}%${saw && sh.cuts.length ? ` · резов ${sh.cuts.length}, ступеней ${sh.stages}` : ''}${sh.offcuts.length ? `<br>Остатки: ${sh.offcuts.map((o) => `${Math.max(o.w, o.h)}×${Math.min(o.w, o.h)}`).join(', ')}` : ''}</figcaption>
+      ${saw && sh.cuts.length ? cutTable(sh, trim, L, W) : ''}</figure>`;
+  }
+  // линия реза: первая ступень (полосы) толще; номер — в кружке у начала реза
+  function cutMark(c) {
+    const r = 44, dx = c.along ? r + 8 : 0, dy = c.along ? 0 : r + 8;
+    return `<g class="cut s${Math.min(c.stage, 3)}"><line x1="${c.x1}" y1="${c.y1}" x2="${c.x2}" y2="${c.y2}"/>
+      <circle cx="${c.x1 + dx}" cy="${c.y1 + dy}" r="${r}"/><text x="${c.x1 + dx}" y="${c.y1 + dy}" font-size="${c.n > 99 ? 38 : 50}" text-anchor="middle" dominant-baseline="central">${c.n}</text></g>`;
+  }
+  function cutTable(sh, trim, L, W) {
+    const sz = (a) => `${n1(a[0])} × ${n1(a[1])}`;
+    const piece = (c) => c.kind === 'part' ? `<b>${c.pn ?? ''}. ${esc(c.name)}</b>` : c.kind === 'strip' ? `полоса ${sz(c.piece)}` : c.kind === 'off' ? `остаток ${sz(c.piece)}` : 'отход';
+    return `<details class="cuts"><summary>Порядок резов (${sh.cuts.length})</summary>
+      ${trim > 0 ? `<p class="hint">Сначала обрежьте края листа по ${n1(trim)} мм: ${L} × ${W} → ${L - 2 * trim} × ${W - 2 * trim}. Упор — размер отрезаемого куска от края, без пропила.</p>` : '<p class="hint">Упор — размер отрезаемого куска от края, без пропила.</p>'}
+      <table class="cut-tbl"><thead><tr><th>№</th><th>Ступень</th><th>Рез</th><th>Упор, мм</th><th>Отрезаем</th><th>Остаётся</th></tr></thead><tbody>
+      ${sh.cuts.map((c) => `<tr class="st${Math.min(c.stage, 3)}"><td>${c.n}</td><td>${c.stage}</td><td>${c.along ? 'вдоль листа' : 'поперёк листа'}${c.rest <= 0 ? ', подрезка' : ''}</td><td>${n1(c.size)}</td><td>${piece(c)}</td><td>${c.rest > 0 ? sz(c.left) : '—'}</td></tr>`).join('')}
+      </tbody></table></details>`;
   }
 
   // ---------- 2. Чертежи ----------
@@ -221,13 +245,14 @@ export function createWorkshop(host, { get, commit, goto3d, setScope = () => {},
     if (b.dataset.wsv) { st.drawView = b.dataset.wsv; render(); }
     if (b.dataset.wsr) { st.drillRow = +b.dataset.wsr; render(); }
     if (b.dataset.style) commit((m) => { m.style[b.dataset.style] = b.dataset.v; });
-    if (b.dataset.wsa === 'print') { document.body.classList.add('print-ws'); window.print(); }
+    if (b.dataset.wsa === 'print') { host.querySelectorAll('details.cuts').forEach((d) => { d.open = true; }); document.body.classList.add('print-ws'); window.print(); }
     if (b.dataset.wsa === 'to3d') goto3d();
   });
   host.addEventListener('change', (e) => {
     const el = e.target;
     if (el.dataset.wsk) { st[el.dataset.wsk] = el.checked; render(); }
     if (el.dataset.wsasm) { st.asmK = +el.value; render(); }
+    if (el.dataset.wsm) setRule(el.dataset.wsm, el.value);
     if (el.dataset.wsr && el.value !== '' && Number.isFinite(+el.value) && +el.value >= 0) setRule(el.dataset.wsr, +el.value);
     if (el.dataset.room && +el.value > 0) commit((m) => { m.room = { ...roomOf(m), [el.dataset.room]: +el.value }; });
     if (el.dataset.stylec) commit((m) => { m.style[el.dataset.stylec] = el.value; });

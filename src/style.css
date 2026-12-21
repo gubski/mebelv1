@@ -1199,3 +1199,23 @@ body.simple .tools:has(.views) .zoom{display:none}
 .cardsel.sm .opt{padding:4px 2px;font-size:11px;line-height:1.15;display:grid;justify-items:center;gap:2px;min-height:0}
 .cardsel.sm .opt b{font-weight:500;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;text-align:center}
 .cardsel.sm svg{width:28px;height:38px}
+
+/* карта раскроя: резы и порядок резов (форматно-раскроечный станок) */
+.cut-trim{fill:none;stroke:#c0392b;stroke-width:3;stroke-dasharray:6 8;opacity:.7}
+.cut line{stroke:#c0392b;stroke-width:3;stroke-dasharray:22 10}
+.cut.s1 line{stroke-width:7;stroke-dasharray:none}
+.cut.s2 line{stroke-width:4}
+.cut circle{fill:#fff;stroke:#c0392b;stroke-width:4}
+.sheet .cut text{fill:#c0392b;font-weight:700}
+.sheets.saw{grid-template-columns:repeat(auto-fill,minmax(520px,1fr))}
+.sheet details.cuts{margin-top:6px;font-size:12px;overflow-x:auto}
+.sheet details.cuts summary{cursor:pointer;color:var(--acc);font-weight:600}
+.cut-tbl{width:100%;border-collapse:collapse;margin-top:4px;font-size:12px;color:#1b1f24}
+.cut-tbl th,.cut-tbl td{text-align:left;padding:3px 6px;border-bottom:1px solid #e3e5e8}
+.cut-tbl th{color:#5f6670;font-weight:600}
+.cut-tbl td:nth-child(1),.cut-tbl td:nth-child(2),.cut-tbl td:nth-child(4){font-variant-numeric:tabular-nums}
+.cut-tbl tr.st1 td{font-weight:600}
+.cut-tbl tr.st2 td:nth-child(5){padding-left:14px}
+.cut-tbl tr.st3 td:nth-child(5){padding-left:24px}
+.ws-set select{max-width:220px}
+@media (max-width:720px){.sheets.saw{grid-template-columns:1fr}}

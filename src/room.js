@@ -130,7 +130,7 @@ export function newRoom(type = 'kitchen', over = {}) {
     decor: { body: over.body || 'white', front: over.front || 'white', top: over.top || 'craft' },
     worktop: { on: !!T.worktop, T: KITCHEN.topT, over: KITCHEN.topOver },
     plinth: { on: !!T.worktop, h: KITCHEN.legH, set: KITCHEN.plinthSet },
-    rules: { sheetL: 2800, sheetW: 2070, kerf: 4, trim: 10, offMin: 200, edgeVisible: 2, edgeHidden: 0.4, t: 18 },
+    rules: { sheetL: 2800, sheetW: 2070, kerf: 4, trim: 10, offMin: 200, cutMode: 'saw', edgeVisible: 2, edgeHidden: 0.4, t: 18 },
     walls: { show: true },
   };
 }
