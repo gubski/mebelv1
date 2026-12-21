@@ -68,6 +68,17 @@ export function setThickness(m, built, key, T, from = null) {
     if (!keepHi && Math.abs(c[i] - face) < 0.6) { c[i] = to; c[3 + i] -= d; } else if (keepHi && Math.abs(c[i] + c[i + 3] - face) < 0.6) c[3 + i] -= d; else continue;
     if (c[3 + i] > 1) setPartBox(m, built, q.key, c);
   }
+  // ящики рядом с этой пластью: зазор под направляющие не меняется — короб становится уже
+  if (i === 0) for (const sd of built.parts.filter((q) => q.name === 'Бок ящика' && q.key !== key)) {
+    const gap = keepHi ? face - sd.box[0] - sd.box[3] : sd.box[0] - face, pre = sd.key.replace(/side-[lr]$/, '');
+    if (gap < -0.6 || gap > 60 || !sd.key.endsWith(keepHi ? 'side-r' : 'side-l') || [1, 2].some((a) => Math.min(sd.box[a] + sd.box[a + 3], b[a] + b[a + 3]) - Math.max(sd.box[a], b[a]) < 1)) continue;
+    for (const q of built.parts) {
+      if (!q.key.startsWith(pre) || q.name === 'Фасад ящика' || (q.name === 'Бок ящика' && q !== sd)) continue;
+      const c = [...q.box];
+      if (q === sd) c[0] += keepHi ? -d : d; else { if (!keepHi) c[0] += d; c[3] -= d; }
+      setPartBox(m, built, q.key, c);
+    }
+  }
   if (keepHi) b[i] = to;
   b[3 + i] = T;
   return setPartBox(m, built, key, b);
@@ -115,6 +126,13 @@ const axisOf = (v) => v.findIndex((x) => Math.abs(x) > 0.5);
 export function mapOp(o, axA, boxA, axB, boxB, dir) {
   const c = clone(o), hv = (ax) => [ax === 0 ? 2 : 0, ax === 1 ? 2 : 1], e = (i, s = 1) => { const v = [0, 0, 0]; v[i] = s; return v; };
   const [hA, vA] = hv(axA), [hB, vB] = hv(axB), H = dir(e(hA)), V = dir(e(vA)), N = dir(e(axA)), flat = (w) => [w[hB], w[vB]];
+  if (o.t === 'edge') { // торец: куда смотрел, вдоль чего идёт отсчёт, в какую сторону толщина
+    const k = o.s[0] === 'v' ? 1 : 0, out = dir(e(k ? vA : hA, o.s[1] === '1' ? 1 : -1)), run = dir(e(k ? hA : vA)), i = axisOf(out), r = axisOf(run), nn = dir(e(axA));
+    c.s = `${i === vB ? 'v' : 'h'}${out[i] > 0 ? 1 : 0}`;
+    if (run[r] < 0) { if (o.au === 1) c.u = -o.u; else c.au = o.au === 2 ? 0 : 2; }
+    if (nn[axB] < 0 && o.z) c.z = -o.z;
+    return c;
+  }
   const h2 = flat(H), v2 = flat(V), [HA, VA] = sizeHV(axA, boxA), [HB, VB] = sizeHV(axB, boxB);
   const [cx, cy] = opCenter(o, HA, VA), x = cx - HA / 2, y = cy - VA / 2;
   const nx = x * h2[0] + y * v2[0] + HB / 2, ny = x * h2[1] + y * v2[1] + VB / 2, swap = Math.abs(h2[0]) < 0.5;
@@ -367,6 +385,24 @@ export function setGap(m, built, key, face, v) {
   if (i === thickAx(p)) b[i] += face < 3 ? d : -d; // поперёк толщины деталь сдвигается целиком
   else if (face < 3) { b[i] += d; b[i + 3] -= d; } else b[i + 3] -= d;
   return setPartBox(m, built, key, b);
+}
+
+// Отверстие (или ряд) по щелчку в 3D: at — точка в мм изделия, f — грань коробки 0–5. q = { d, depth, n, step, dir: 'v' | 'h' }
+export function drillOps(p, { at, f }, q) {
+  const ax = thickAx(p), b = p.box, hv = [ax === 0 ? 2 : 0, ax === 1 ? 2 : 1], [H, V] = sizeHV(ax, b), n = Math.max(1, q.n | 0), out = [], T = b[3 + ax];
+  if (f % 3 === ax) {
+    const x0 = at[hv[0]] - b[hv[0]], y0 = at[hv[1]] - b[hv[1]];
+    for (let i = 0; i < n; i++) {
+      const x = x0 + (q.dir === 'h' ? i * q.step : 0), y = y0 + (q.dir === 'h' ? 0 : i * q.step);
+      if (x < 0 || y < 0 || x > H || y > V) break;
+      const o = { id: newId('o'), t: 'hole', d: q.d, depth: q.depth > 0 && q.depth < T ? q.depth : 0, x: 0, y: 0, ax: x0 > H / 2 ? 2 : 0, ay: y0 > V / 2 ? 2 : 0, side: f < 3 ? '-' : '+' };
+      setCenter(o, x, y, H, V); out.push(o);
+    }
+    return out;
+  }
+  const k = f % 3 === hv[0] ? 0 : 1, r = hv[1 - k], len = b[3 + r], u0 = at[r] - b[r], z = Math.round(at[ax] - b[ax] - T / 2);
+  for (let i = 0; i < n; i++) { const u = u0 + i * q.step; if (u > len) break; out.push({ id: newId('o'), t: 'edge', s: `${k ? 'v' : 'h'}${f < 3 ? 0 : 1}`, au: u0 > len / 2 ? 2 : 0, u: R1(u0 > len / 2 ? len - u : u), z: Math.abs(z) < 4 ? 0 : z, d: Math.min(q.d, T - 4), depth: q.depth > 0 ? q.depth : 30 }); }
+  return out;
 }
 
 // Какая деталь перекрывает другую в углу. Хранится как m.flip['end|face'] и применяется при построении (rules.js).

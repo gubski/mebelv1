@@ -129,6 +129,7 @@ const fmt = (v) => String(R1(v)).replace('.', ',');
 // Короткая подпись: «отв. Ø60», «вырез 200×100», «паз 4×8»
 export function opNote(o) {
   const dep = +o.depth > 0 ? `, глубина ${fmt(o.depth)}` : '';
+  if (o.t === 'edge') return `отв. в торце Ø${fmt(o.d)}${dep}`;
   if (o.t === 'hole') return `отв. Ø${fmt(o.d)}${dep}`;
   if (o.t === 'groove' && o.rebate) return `четверть ${fmt(o.h)}×${fmt(o.depth)}`;
   if (o.t === 'groove') return `паз ${fmt(o.h)}${+o.depth > 0 ? `×${fmt(o.depth)}` : ' насквозь'}`;
@@ -211,6 +212,15 @@ export function toPart(p, U, V) {
   return sw ? ([u, v]) => [v - ov, u - ou] : ([u, v]) => [u - ou, v - ov];
 }
 
+// ---------- Отверстие в торце ----------
+// { t: 'edge', s: 'h0' | 'h1' | 'v0' | 'v1' — какой торец (по горизонтали или вертикали детали, начало или конец),
+//   u — вдоль торца от начала (au 0), середины (1) или конца (2), z — от середины толщины, d, depth }
+export function edgePos(o, ax, box) {
+  const hv = [ax === 0 ? 2 : 0, ax === 1 ? 2 : 1], k = o.s?.[0] === 'v' ? 1 : 0, far = o.s?.[1] === '1', e = hv[k], r = hv[1 - k], len = box[3 + r];
+  const u = o.au === 2 ? len - o.u : o.au === 1 ? len / 2 + o.u : +o.u || 0, at = [0, 0, 0];
+  at[e] = box[e] + (far ? box[3 + e] : 0); at[r] = box[r] + u; at[ax] = box[ax] + box[3 + ax] / 2 + (+o.z || 0);
+  return { at, f: e + (far ? 3 : 0), run: r, len, u, ok: u >= 0 && u <= len };
+}
 // Копия операции для зеркального места: относительно вертикали детали
 export function mirrorOp(o) {
   const c = JSON.parse(JSON.stringify(o));

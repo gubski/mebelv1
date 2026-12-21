@@ -8,7 +8,7 @@ Status of every feature from the task list, judged by what the code does.
 
 | Stage | Features | Done | Partial | Missing |
 |---|---|---|---|---|
-| 1 | 76 | 9 | 52 | 15 |
+| 1 | 76 | 29 | 39 | 8 |
 | 2 | 65 | 17 | 28 | 20 |
 | 3 | 39 | 7 | 16 | 16 |
 
@@ -16,12 +16,12 @@ Status of every feature from the task list, judged by what the code does.
 
 | ID | Stage | Status | Files | What is lacking / notes |
 |---|---|---|---|---|
-| CAM-1 | 1 | partial | view3d.js | Mouse and one/two-finger touch work. No separate pencil handling, no visible pan tool. |
-| CAM-2 | 1 | partial | view3d.js viewPreset, index.html | Front, side (right), top, back, 3/4 exist. Left is missing; isometric is a perspective 3/4 view. |
-| CAM-3 | 1 | missing | view3d.js | Only "whole product" zoom exists, not zoom to the selected part. |
-| CAM-4 | 1 | missing | view3d.js | Perspective camera only. |
-| CAM-5 | 1 | partial | view3d.js setLook | Realistic / simple and a transparency slider. No wireframe, no plain solid colour. |
-| CAM-6 | 1 | missing | view3d.js, main.js | Only whole fronts can be hidden (Designer). |
+| CAM-1 | 1 | done | view3d.js | Orbit, pan, zoom to the cursor; one and two fingers. Pencil gestures come in Stage 2. |
+| CAM-2 | 1 | done | view3d.js viewPreset, index.html | Front, side, top in the bar; back, left, bottom and true isometric under "···". |
+| CAM-3 | 1 | done | view3d.js zoomTo | Button "Zoom in" and key F. |
+| CAM-4 | 1 | done | view3d.js setOrtho | "No perspective" under "···". |
+| CAM-5 | 1 | done | view3d.js applyLook, main.js setLookStyle | View → Style: realistic, plain colour, wireframe, transparent. |
+| CAM-6 | 1 | done | editui.js, view3d.js setHidden | Hide (H), only this (I), show all (Shift+H). The hidden set is not saved with the project. |
 | CAM-7 | 2 | done | view3d.js setOpen, anim.js | All at once or one by double click; video export too. |
 | CAM-8 | 2 | done | view3d.js look.explode | Slider. |
 | CAM-9 | 2 | missing | view3d.js | No section plane. |
@@ -34,26 +34,26 @@ Status of every feature from the task list, judged by what the code does.
 
 | ID | Stage | Status | Files | What is lacking / notes |
 |---|---|---|---|---|
-| EDT-1 | 1 | partial | main.js sel, view3d.js | Click and Cmd/Ctrl-click. No frame selection, no "select all". |
+| EDT-1 | 1 | done | edit3d.js, editui.js | Click, Cmd/Ctrl+click, frame (left to right = inside, right to left = touching), Ctrl+A. |
 | EDT-2 | 2 | partial | rules.js sameParts | Only used by the paint brush. |
-| EDT-3 | 1 | partial | view3d.js setMove, scratch.js | Shelves and partitions move on one axis; free models move in 2D views. No general move with a typed distance in 3D. |
-| EDT-4 | 1 | partial | rules.js tilt, scratch.js | Typed tilt around the part's own centre, free models only. No pivot, no 90° button, no live angle. |
-| EDT-5 | 1 | partial | main.js, scratch.js | Typed size for products and free parts. Rule-made parts have read-only sizes; no side dragging in 3D. |
-| EDT-6 | 1 | partial | scratch.js | Mirrored copy across the product middle, free models only. No pickable plane; hand-made holes are not mirrored. |
-| EDT-7 | 1 | partial | scratch.js | Copies through "repeat". No copy / paste, nothing between projects. |
-| EDT-8 | 1 | partial | scratch.js repeat | A row by step, free models only. No grid, circle, or `x25`. |
+| EDT-3 | 1 | done | edit3d.js, editui.js, partops.js moveParts | Arrows, free drag, Shift = one axis, typed distance right after a drag or without one. |
+| EDT-4 | 1 | done | edit3d.js, editui.js, partops.js rotateParts | Rings with a live angle, ±90°, typed angle, pivot picked on a corner or edge. |
+| EDT-5 | 1 | done | edit3d.js, editui.js, partops.js resizePart | Handles on all six sides, typed W/H/D, choice of the side that stays. |
+| EDT-6 | 1 | done | edit3d.js, partops.js mirrorParts | Draggable plane on X/Y/Z or typed position, with or without the original; holes are mirrored. |
+| EDT-7 | 1 | done | editui.js, partops.js toClip | Ctrl+C / X / V / D, also between projects on this computer. |
+| EDT-8 | 1 | done | editui.js, partops.js arrayGrid, arrayCircle | Row, grid, circle; `x25` and `/4` after a copy. |
 | EDT-9 | 3 | missing | - |  |
-| EDT-10 | 1 | partial | scratch.js, designer.js | Grid and edges in 2D views. No midpoints, corners, or snapping in 3D. |
-| EDT-11 | 1 | missing | - |  |
-| EDT-12 | 1 | partial | designer.js | Only "equal shelves" inside a section. |
-| EDT-13 | 1 | missing | - |  |
+| EDT-10 | 1 | done | edit3d.js | Corners, edges, midpoints, faces, grid 1–100 mm with a hint; Ctrl turns it off. |
+| EDT-11 | 1 | done | editui.js, partops.js alignParts | All three axes, by the part selected first. |
+| EDT-12 | 1 | done | editui.js, partops.js distributeParts | "Equal gaps" in Align. |
+| EDT-13 | 1 | done | editui.js, partops.js groupParts | Ctrl+G; double-click edits inside, Esc leaves. |
 | EDT-14 | 2 | missing | - |  |
 | EDT-15 | 2 | missing | - |  |
-| EDT-16 | 1 | missing | - |  |
+| EDT-16 | 1 | done | edit3d.js, partops.js measure | Distance with X/Y/Z, then angle, area and path. |
 | EDT-17 | 2 | missing | - |  |
-| EDT-18 | 1 | done | main.js pushUndo | 100 steps, separate for product and room. |
-| EDT-19 | 1 | partial | scratch.js | Free parts can be deleted, their holes follow. Rule-made parts cannot be deleted one by one. |
-| EDT-20 | 1 | missing | - | Plain number fields only. |
+| EDT-18 | 1 | done | main.js pushUndo | 300 steps, separate for product and room. |
+| EDT-19 | 1 | done | partops.js deleteParts | Any part; its fasteners and holes in neighbours go with it. |
+| EDT-20 | 1 | done | editui.js openPad | For any size field, mm/cm/m and simple sums. Opens by itself on touch screens. |
 
 ## PNL: panels and shapes
 

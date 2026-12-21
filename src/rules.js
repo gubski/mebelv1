@@ -5,7 +5,7 @@
 import { DECORS, TEXTURES, HANDLES, FRONT_STYLES, GOLA, ACCESSORIES, hwName, hwSysOf, runGap, BOT_RECESS, INNER_SLOT, DOOR_MECH, PRODUCTS, splitFinish, effTex, texName } from './model.js';
 import { baseH, topH } from './layout.js';
 import { bentProfile, flatProfile, slabOutline, halfDisc, rectPts, bbox, arcLen, panelOutline, faceAxes } from './shape.js';
-import { machineFace, opNote, opRings, toPart, sizeHV, SIDES, DRILL_MAX } from './machine.js';
+import { edgePos, machineFace, opNote, opRings, toPart, sizeHV, SIDES, DRILL_MAX } from './machine.js';
 import { FITS, fitName, fitOps } from './fittings.js';
 import { jointsOf, jointHardware, thickAx, contact, pair } from './joints.js';
 import { applyEdits, relBox, setBox } from './edits.js';
@@ -133,11 +133,26 @@ export const TILT_AX = { x: 'вокруг оси X (вперёд-назад)', y
 // поставленную вручную (m.fit, fittings.js), идут тем же путём: контур → 3D, раскрой, чертежи, DXF.
 //   p.face = { ax, pts, holes, layers } — для 3D; p.outline / outlineHoles / outlineCirc — сквозной контур в системе детали;
 //   p.drills — сверление (до Ø40) в карту присадки; p.mill — глухая фрезеровка: { pts, depth, face, note }.
+// Отверстия в торцах, поставленные вручную: в карту присадки (E1–E4), в 3D (p.edgeHoles) и в подпись детали.
+function edgeDrills(p, ax, ops, notes) {
+  const [ua, va] = faceAxes(ax), loc = toPart(p, p.box[3 + ua], p.box[3 + va]), R1 = (v) => Math.round(v * 10) / 10;
+  p.edgeHoles = []; p.drills ||= [];
+  for (const o of ops) {
+    const q = edgePos(o, ax, p.box);
+    if (!q.ok || !(o.d > 0)) { p.opsOff = (p.opsOff || 0) + 1; continue; }
+    const uv = [q.at[ua] - p.box[ua], q.at[va] - p.box[va]], [x, y] = loc(uv), n = q.f < 3 ? 1 : -1, st = [0, 0]; st[q.f % 3 === ua ? 0 : 1] = n;
+    const inn = loc([uv[0] + st[0], uv[1] + st[1]]), e = inn[0] > x + 0.5 ? 0 : inn[0] < x - 0.5 ? 1 : inn[1] > y + 0.5 ? 2 : 3;
+    p.drills.push({ x: R1(x), y: R1(y), d: o.d, depth: +o.depth || 30, face: `E${e + 1}`, side: `торец ${SIDES[q.f % 3][q.f < 3 ? '-' : '+']}`, note: 'по заказу', op: o.id, ...(o.z ? { z: o.z } : {}) });
+    p.edgeHoles.push({ at: q.at, f: q.f, d: +o.d, id: o.id });
+  }
+  const n = p.edgeHoles.length; if (n) notes.push(`отв. в торцах: ${n}`);
+  p.edgeSig = JSON.stringify(ops.map(({ id, note, ...o }) => o)); p.shapeSig = (p.shapeSig || '') + p.edgeSig;
+}
 function applyShape(m, p, c) {
   const sh = m.shape?.[p.key] || {}, fits = (m.fit || []).filter((f) => f.key === p.key && FITS[f.k]);
   for (const f of fits) c.hw(fitName(f), 1);
   if (p.prism) return;
-  const ax = thickAx(p), ops = [...(p.auto || []), ...(m.ops?.[p.key] || []), ...fits.flatMap((f) => fitOps(f, ax, p.box, p.box[3 + ax]))];
+  const ax = thickAx(p), side = (m.ops?.[p.key] || []).filter((o) => o.t === 'edge'), ops = [...(p.auto || []), ...(m.ops?.[p.key] || []).filter((o) => o.t !== 'edge'), ...fits.flatMap((f) => fitOps(f, ax, p.box, p.box[3 + ax]))];
   const notes = [], shaped = sh.c?.some((k) => k && k.a > 0);
   if (shaped || ops.length) {
     const [ua, va] = faceAxes(ax), U = p.box[3 + ua], V = p.box[3 + va], T = p.box[3 + ax], loc = toPart(p, U, V);
@@ -188,6 +203,7 @@ function applyShape(m, p, c) {
     p.shapeSig = JSON.stringify(corners.map((k) => k && [k.t, Math.round(k.a), Math.round(k.b)])) + (p.opsSig || '');
     if (!p.opsSig && !shaped) delete p.shapeSig;
   }
+  if (side.length) edgeDrills(p, ax, side, notes);
   // наклон: своя деталь может стоять под любым углом (q — поворот вокруг произвольной оси)
   const deg = +sh.tilt?.deg || 0;
   if ((deg || sh.tilt?.q) && (m.type === 'free' || p.hand || (m.free || []).some((f) => f.id === p.key))) {

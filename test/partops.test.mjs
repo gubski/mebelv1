@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { newProduct, freePart, toFree, migrate } from '../src/model.js';
+import { newProduct, freePart, toFree, migrate, exampleWardrobe } from '../src/model.js';
 import { solve } from '../src/layout.js';
 import { build } from '../src/rules.js';
 import { drillMap } from '../src/drill.js';
@@ -108,4 +108,23 @@ test('измерение: расстояние, угол, площадь; отс
 });
 test('прилипание к краю соседа и сетке', () => {
   const r = P.snapDelta([[0, 0, 0, 18, 100, 100]], [95, 0, 0], [[118, 0, 0, 18, 100, 100]], { axes: [0] }); assert.equal(r.d[0], 100); assert.equal(r.hints[0].kind, 'край');
+});
+const ex = () => { const m = migrate(exampleWardrobe()); solve(m); return m; };
+test('толщина одной боковины: полки и короба ящиков рядом становятся уже, зазор под направляющие прежний', () => {
+  const m = ex(), b = build(m);
+  P.setThickness(m, b, 'side-l', 22);
+  const b2 = build(m), g = (x, k) => x.parts.find((p) => p.key === k).box;
+  const sd = b.parts.find((p) => p.name === 'Бок ящика' && p.key.startsWith('s0-') && p.key.endsWith('side-l')).key;
+  assert.equal(g(b2, sd)[0] - 22, g(b, sd)[0] - 18);
+  assert.equal(g(b2, 's0-shelf0')[0], 22);
+});
+
+test('щелчок по торцу — отверстие в торце; зеркало переносит его на другую сторону', () => {
+  const m = ex(), b = build(m), p = b.parts.find((q) => q.key === 'side-r'), B = p.box;
+  m.ops = { 'side-r': P.drillOps(p, { at: [B[0] + 9, 700, B[2] + B[5]], f: 5 }, { d: 8, depth: 30, n: 3, step: 32 }) };
+  const b2 = build(m), e = drillMap(m, b2).get('side-r').filter((h) => h.own);
+  assert.equal(e.length, 3); assert.ok(e.every((h) => /^E\d$/.test(h.face) && h.depth === 30));
+  P.mirrorParts(m, b2, ['side-r'], 0, m.W / 2, true);
+  const l = drillMap(m, build(m)).get('side-l').filter((h) => h.own);
+  assert.deepEqual(l.map((h) => h.x), e.map((h) => h.x));
 });

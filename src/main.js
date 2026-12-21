@@ -24,6 +24,8 @@ import { applyRoomCmd, findItem } from './roomops.js';
 import { parseCommand, findDecor, CMD_EX } from './commands.js';
 import { CMD_SCHEMA, wantsAi, applyOps } from './aicmd.js';
 import { aiSettings, setAiSettings, aiKey, ask, aiError, CMD_SYSTEM, cmdRequest } from './ai.js';
+import { createEditUI, ED_TOOLS } from './editui.js';
+import { openingAt, parseLen, drillOps } from './partops.js';
 import { createScratch } from './scratch.js';
 import { isB3D, readB3D, b3dToParts, materialColors, modelToB3D, packSide, unpackSide, toB64, fromB64 } from './basis.js';
 import { newRef, putSide, getSide } from './b3dstore.js';
@@ -115,7 +117,7 @@ function restore(str) {
     if (it?.m) m = it.m; else { editing = null; m = furn; }
   } else { furn = migrate(d); m = furn; }
 }
-function pushUndo() { const h = H(); h.undo.push(snap()); if (h.undo.length > 100) h.undo.shift(); h.redo.length = 0; }
+function pushUndo() { const h = H(); h.undo.push(snap()); if (h.undo.length > 300) h.undo.shift(); h.redo.length = 0; }
 // правка помещения: fn(RM) может вернуть { replace: новое помещение }
 function commitRoom(fn) {
   if (space !== 'room') setSpace('room', null);
@@ -146,10 +148,10 @@ function commit(fn) {
   else if (!issues.some((x) => x.level === 'error')) hideToast();
   knownErr = new Set(issues.filter((x) => x.level === 'error').map((x) => x.id));
 }
-function step(dir) {
+function step(dir, quiet = false) {
   const h = H(), from = dir < 0 ? h.undo : h.redo, to = dir < 0 ? h.redo : h.undo;
   if (!from.length) return;
-  to.push(snap());
+  if (!quiet) to.push(snap());
   restore(from.pop());
   recompute();
   render();
@@ -163,7 +165,31 @@ const view = createView($('#view'), {
     if (kind === 'shelf') { const cs = m.sections[si].comps; cs[ci].h += d; cs[ci + 1].h -= d; cs[ci].fixed = true; m.sections[si].preset = 'custom'; }
     else { m.sections[si - 1].w += d; m.sections[si].w -= d; m.sections[si - 1].fixed = true; }
   }),
+  onEdit: (e) => EU.onEdit(e), onLive: (e) => EU.onLive(e), onDbl: (p) => !!p.key && !p.hw && EU.dbl(p.key),
+  // панель в проём: где встанет и какого размера будет
+  panelAt: (pt) => {
+    const op = openingAt(m, built, pt); if (!op) return null;
+    const q = EU.S.panel, t = q.t ? parseLen(q.t, EU.S.unit) || m.rules.t : m.rules.t || 18, i = q.kind === 'v' ? 0 : q.kind === 'h' ? 1 : 2, b = [...op];
+    b[3 + i] = t; if (i === 2) b[2] = op[2] + op[5] - t; else { b[i] = Math.max(op[i], Math.min(op[i] + op[3 + i] - t, pt[i] - t / 2)); if (+q.setback > 0 && op[5] > +q.setback + 50) b[5] -= +q.setback; }
+    const o = [0, 1, 2].filter((x) => x !== i);
+    return { op, box: b, text: `${Math.round(b[3 + o[0]])} × ${Math.round(b[3 + o[1]])} × ${t} мм` };
+  },
 });
+$('.ed-tools').innerHTML = ED_TOOLS.map((t) => (t ? `<button class="tb-ic" data-edt="${t[0]}" aria-pressed="${t[0] === 'sel'}" title="${esc(t[1])}" aria-label="${esc(t[2])}"><svg viewBox="0 0 24 24" aria-hidden="true">${t[3]}</svg></button>` : '<span class="tb-sep" aria-hidden="true"></span>')).join('');
+const EU = createEditUI({
+  view, bar: $('#valbar'), setSel: (k) => setSel(k), commit: (fn) => commit(fn), stepBack: () => step(-1, true), note: (t) => showNote(t),
+  get: () => ({ m, built, sel, active: tab === 'asm' && !objIt() && !document.body.classList.contains('pres') && !view.isHolo() && modal.hidden && !paint.on }),
+  onDrill: (e, q) => drillHere(e, q),
+  afterTool: (t) => { if (t && t !== 'sel' && paint.on) { paint.on = false; paint.open = paint.pip = false; renderPaintBar(); } if (t) setMoveMode(t === 'move'); syncTools(); },
+});
+$('.ed-tools').addEventListener('click', (e) => { const b = e.target.closest('[data-edt]'); if (b) { if (b.dataset.edt === 'sel' && paint.on) { paint.on = false; renderPaintBar(); } EU.setTool(b.dataset.edt); } });
+// отверстие (или ряд) щелчком в 3D
+function drillHere(e, q) {
+  const p = built.parts.find((x) => x.key === e.key); if (!p) return;
+  const ops = drillOps(p, e, q);
+  commit((m) => { ((m.ops ||= {})[e.key] ||= []).push(...ops); });
+  setSel([e.key]);
+}
 const pview = createPartView($('#pview'));
 const dz = createDesigner($('#design'), {
   get: () => ({ m, built }),
@@ -280,7 +306,7 @@ function setLight(v) {
   try { localStorage.setItem('mebel3d.light', v); } catch (e) { /* нет хранилища */ }
 }
 try { const l = localStorage.getItem('mebel3d.light'); if (l) setTimeout(() => setLight(l), 0); } catch (e) { /* нет хранилища */ }
-try { if (localStorage.getItem('mebel3d.real') === '0') { view.setLook({ real: false }); rview.setLook({ real: false }); const c = document.querySelector('[data-look="real"]'); if (c) c.checked = false; } } catch (e) { /* нет хранилища */ }
+try { if (localStorage.getItem('mebel3d.real') === '0') { view.setLook({ real: false }); rview.setLook({ real: false }); const c = document.querySelector('[data-look="real"]'); if (c) c.checked = false; document.querySelectorAll('[data-act="look-style"]').forEach((x) => { x.value = 'solid'; }); } } catch (e) { /* нет хранилища */ }
 roomUI.setView(rview);
 // Выбранный на плане модуль становится открытым модулем помещения: на вкладках «Модуль», «Дизайнер»,
 // «Мастерская» этого рабочего места — он. Отдельное изделие («Изделие» вверху) при этом не меняется.
@@ -365,11 +391,12 @@ function onPick(p, o = {}) {
   }
   if (p?.hw) { sel = []; node = null; hwSel = p.hw; view.select(p.id); renderPanel(); renderSpecs(); return; }
   if (!p) { if (!o.add) setSel([]); return; }
-  if (o.add) setSel(sel.includes(p.key) ? sel.filter((k) => k !== p.key) : [...sel, p.key]);
-  else setSel(sel.length === 1 && sel[0] === p.key ? [] : [p.key]);
+  const ks = p.key ? EU.pickKeys(p.key) : [p.key], all = ks.every((k) => sel.includes(k));
+  if (o.add) setSel(all ? sel.filter((k) => !ks.includes(k)) : [...new Set([...sel, ...ks])]);
+  else setSel(all && sel.length === ks.length && EU.S.tool === 'sel' ? [] : ks);
 }
 const selParts = () => sel.map((k) => built.parts.find((p) => p.key === k)).filter(Boolean);
-function setSel(keys) { sel = keys; hwSel = null; node = null; view.select(hiIds()); renderPanel(); renderSpecs(); }
+function setSel(keys) { sel = keys; hwSel = null; node = null; view.select(hiIds()); EU.sync(); renderPanel(); renderSpecs(); }
 
 // ---------- Левая панель ----------
 const JOINTS = Object.fromEntries(Object.entries(JOINT_NAMES).filter(([k]) => k !== 'none'));
@@ -634,14 +661,14 @@ function renderIssueBadge() {
 }
 const toast = $('#toast');
 function showToast(x) {
-  toast.innerHTML = `<b>Похоже на ошибку:</b> ${esc(x.text)}<div class="fx">${x.fixes[0] ? `<button class="pri" data-act="iss-fix" data-i="${issues.indexOf(x)}" data-f="0">${esc(x.fixes[0].label)}</button>` : ''}<button data-act="iss-steps">Разобрать по шагам</button><button class="x" data-act="toast-close" aria-label="Закрыть">×</button></div>`;
+  toast.classList.remove('note');   toast.innerHTML = `<b>Похоже на ошибку:</b> ${esc(x.text)}<div class="fx">${x.fixes[0] ? `<button class="pri" data-act="iss-fix" data-i="${issues.indexOf(x)}" data-f="0">${esc(x.fixes[0].label)}</button>` : ''}<button data-act="iss-steps">Разобрать по шагам</button><button class="x" data-act="toast-close" aria-label="Закрыть">×</button></div>`;
   toast.hidden = false;
 }
-function hideToast() { toast.hidden = true; }
+function hideToast() { toast.hidden = true; toast.classList.remove('note'); }
 let noteT = 0;
 function showNote(t) {
   toast.innerHTML = `${esc(t)}<div class="fx"><button class="x" data-act="toast-close" aria-label="Закрыть">×</button></div>`;
-  toast.hidden = false;
+  toast.classList.add('note'); toast.hidden = false;
   clearTimeout(noteT); noteT = setTimeout(hideToast, 5000);
 }
 let stepAt = 0;
@@ -692,7 +719,7 @@ document.addEventListener('click', (e) => {
   if (a === 'lang') { setLang(lang === 'en' ? 'ru' : 'en'); langLabels(); }
   if (a === 'photo') photo.open();
   if (a === 'video') video.open();
-  if (a === 'look-reset') { view.setLook({ explode: 0, ghost: 0, dims: false, hw: true }); document.querySelectorAll('[data-look]').forEach((x) => { if (x.type === 'checkbox') { if (x.dataset.look !== 'real') x.checked = x.dataset.look === 'hw'; } else if (x.tagName !== 'SELECT') x.value = 0; }); }
+  if (a === 'look-reset') { setLookStyle('real'); view.setLook({ explode: 0, ghost: 0, dims: false, hw: true }); document.querySelectorAll('[data-look]').forEach((x) => { if (x.type === 'checkbox') { if (x.dataset.look !== 'real') x.checked = x.dataset.look === 'hw'; } else if (x.tagName !== 'SELECT') x.value = 0; }); }
   if (a === 'step-prev') openSteps(stepAt - 1);
   if (a === 'step-next') { if (stepAt < issues.length - 1) openSteps(stepAt + 1); else { closeModal(); view.select(null); } }
 });
@@ -901,11 +928,10 @@ function selHtml() {
     ? `<label class="ins-v ed"><span>Высота от пола</span><input type="number" step="1" data-act="shelf-y" data-s="${sh[1]}" data-c="${sh[2]}" value="${y}" title="Полка встанет на эту высоту, отсеки пересчитаются"></label>`
     : valBox('Высота от пола', y);
   return `${cap('Выбрано')}<h2 class="ins-h">${esc(labelOf(one.key))}</h2><p class="ins-sub">${esc(where)}</p>
-    <div class="ins-grid2">${valBox('Длина', n1(one.L))}${valBox('Ширина', n1(one.Wd))}${yBox}${valBox('Толщина', one.T)}</div>
+    ${EU.partHtml(one)}${sh && m.type === 'cabinet' ? `<div class="ins-grid2">${yBox}</div>` : ''}
     ${cap('Материал')}
     <details class="more ins-mat"><summary><span class="ins-sw" style="background:${one.color}"></span><span class="ins-mn"><b>${esc(one.decorName)}</b><small>${esc(matName(one))} · ${one.T} мм${one.painted ? ' · покрашена отдельно' : ''}</small></span></summary><div class="more-in sel-paint">${pal}</div></details>
-    <div class="ins-rows"><div class="ins-row"><span>Кромка</span><b>${one.edges.map((e) => (e ? mm(e) : '–')).join(' / ')}</b></div>
-      ${one.note ? `<div class="ins-row"><span>Примечание</span><b>${esc(one.note)}</b></div>` : ''}</div>
+    <div class="ins-rows">${one.note ? `<div class="ins-row"><span>Примечание</span><b>${esc(one.note)}</b></div>` : ''}</div>
     ${doorHtml(ps)}${shapeHtml(one)}
     <div class="row2">${simple() ? '' : `<button data-act="show-part" data-k="${esc(one.key)}">Во вкладке «Детали»</button>`}<button data-act="sel-clear">Снять выделение</button></div>`;
 }
@@ -1039,6 +1065,23 @@ function finishEvent(el, isChange) {
   setFinish(target, joinFinish(hex, cur.t));
   return true;
 }
+// стиль показа: реалистичный, простой цвет, каркас, прозрачный
+function setLookStyle(v) {
+  const real = v === 'real', c = document.querySelector('[data-look="real"]'), g = $('#asm [data-look="ghost"]');
+  if (c) c.checked = real; if (g) g.value = v === 'ghost' ? 0.7 : 0;
+  view.setLook({ real, wire: v === 'wire', ghost: v === 'ghost' ? 0.7 : 0 }); rview.setLook({ real });
+  document.querySelectorAll('[data-act="look-style"]').forEach((x) => { x.value = v; });
+  try { localStorage.setItem('mebel3d.real', real ? '1' : '0'); } catch (e2) { /* нет хранилища */ }
+}
+const syncOrtho = () => { const c = document.querySelector('[data-act="ortho"]'); if (c) c.checked = view.isOrtho(); };
+document.addEventListener('change', (e) => {
+  const t = e.target;
+  if (t.dataset?.act === 'look-style') setLookStyle(t.value);
+  if (t.dataset?.act === 'ortho') view.setOrtho(t.checked);
+  if (t.closest?.('#specs')) EU.specsChange(t);
+});
+document.addEventListener('keydown', (e) => { if (e.key === 'Enter' && e.target.dataset?.pf) { e.preventDefault(); e.target.blur(); } });
+document.addEventListener('click', (e) => { const b = e.target.closest?.('[data-ed2]'); if (b) EU.specsClick(b.dataset.ed2); });
 function rerenderFinish(target) {
   if (target === 'pick') renderPaintBar(); else if (target === 'row') renderParts(); else { renderPanel(); renderSpecs(); }
 }
@@ -1083,7 +1126,9 @@ function renderPaintBar() {
     ${paint.open ? `<div class="brushpop" role="dialog" aria-label="Цвет кисти"><div class="bphead"><b>Кисть</b><button data-act="paint-open" aria-label="Закрыть">✕</button></div>${finishPicker('pick')}</div>` : ''}`;
 }
 
+let editPid = null; // другое изделие — спрятанное, группа и инструмент начинаются заново
 function render() {
+  if (editPid !== (m.pid || '')) { editPid = m.pid || ''; EU.reset(); }
   issues = check(m, built, layoutWarnings);
   sel = sel.filter((k) => built.parts.some((p) => p.key === k));
   if (node && !treeModel().groups.some((g) => g.id === node)) node = null;
@@ -1094,7 +1139,7 @@ function render() {
   const oi = objIt();
   if (oi) showObj3d(oi); else view.update(m, built);
   sel = sel.filter((k) => built.parts.some((p) => p.key === k));
-  if (!oi) view.select(hiIds());
+  if (!oi) { view.select(hiIds()); EU.sync(); }
   showObjPane(tab, oi);
   if (tab === 'parts' && !oi) renderParts();
   if (tab === 'ws') ws.render();
@@ -1458,7 +1503,8 @@ document.addEventListener('click', (e) => {
   if (a === 'to-slide') commit((m) => { m.rules.doors = 'slide'; });
   if (a === 'to-hinged') commit((m) => { m.rules.doors = 'hinged'; });
   if (a === 'slide-n') commit((m) => { m.rules.slideN = +el.dataset.v; });
-  if (a === 'view-preset') view.viewPreset(el.dataset.v);
+  if (a === 'view-preset') { view.viewPreset(el.dataset.v); syncOrtho(); }
+  if (a === 'zoom-sel') view.zoomTo(sel);
   if (a === 'add-sec-b') addSection();
 });
 // новая секция справа — копия последней (габарит растёт, если размеры не связаны)
@@ -1474,30 +1520,23 @@ function addSection() {
 $('#doorsbtn').onclick = () => view.setOpen(!view.isOpen());
 view.onOpenChange((on) => { const b = $('#doorsbtn'); b.setAttribute('aria-pressed', on); b.setAttribute('aria-label', on ? 'Закрыть двери' : 'Открыть двери'); });
 // плавающая панель инструментов: выбор / двигать / покраска / размеры (одна кнопка «нажата»)
-const moveOn = () => $('#movebtn').getAttribute('aria-pressed') === 'true';
 const dimsBox = () => $('#asm [data-look="dims"]');
 function syncTools() {
-  $('[data-tool="sel"]').setAttribute('aria-pressed', String(!paint.on && !moveOn()));
+  document.querySelectorAll('[data-edt]').forEach((b) => b.setAttribute('aria-pressed', String(!paint.on && b.dataset.edt === EU.S.tool)));
   $('[data-tool="dims"]').setAttribute('aria-pressed', String(!!dimsBox()?.checked));
 }
-$('[data-tool="sel"]').onclick = () => {
-  if (paint.on) { paint.on = false; paint.open = paint.pip = false; renderPaintBar(); }
-  if (moveOn()) $('#movebtn').click();
-  syncTools();
-};
 $('[data-tool="dims"]').onclick = () => { const c = dimsBox(); c.checked = !c.checked; view.setLook({ dims: c.checked }); syncTools(); };
 dimsBox().addEventListener('change', syncTools);
-$('#paintbtn').onclick = () => { paint.on = !paint.on; paint.open = paint.pip = false; if (paint.on) setSel([]); renderPaintBar(); };
-$('#movebtn').onclick = (e) => {
-  const on = e.currentTarget.getAttribute('aria-pressed') !== 'true';
-  e.currentTarget.setAttribute('aria-pressed', on);
-  view.setMove(on);
-  // фасады на время перемещения — прозрачные, чтобы было видно полки
+$('#paintbtn').onclick = () => { paint.on = !paint.on; paint.open = paint.pip = false; if (paint.on) { if (EU.S.tool !== 'sel') EU.setTool('sel'); paint.on = true; setSel([]); } renderPaintBar(); };
+// режим «Двигать»: фасады на это время прозрачные, чтобы было видно и можно было взять полки
+let moveMode = false;
+function setMoveMode(on) {
+  if (on === moveMode) return;
+  moveMode = on; view.setMove(on);
   const fv = $('[data-act="fronts-view"]').value;
   view.setFronts(on && fv === 'solid' ? 'ghost' : fv);
-  view.update(m, built);
-  syncTools();
-};
+  view.update(m, built); view.select(hiIds()); EU.sync();
+}
 
 // ---------- Строка команд под 3D ----------
 const cmdBar = $('.cmdbar');
@@ -1902,6 +1941,7 @@ document.addEventListener('change', (e) => {
 $('#undo').onclick = () => step(-1);
 $('#redo').onclick = () => step(1);
 document.addEventListener('keydown', (e) => {
+  if (modal.hidden && EU.key(e)) return;
   if (e.key === 'Escape' && !modal.hidden) closeModal();
   if (e.key === 'Escape' && !$('#start').hidden) closeStart();
   if (e.key === 'Escape' && modal.hidden && sel.length && !view.isHolo()) setSel([]);

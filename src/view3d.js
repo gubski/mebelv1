@@ -20,10 +20,11 @@ import { FRONT_STYLES, HANDLES, GOLA } from './model.js';
 import { flatProfile } from './shape.js';
 import { roomProps } from './props.js';
 import { hardwarePlace, fitPlace } from './hardware.js';
+import { createEdit3d } from './edit3d.js';
 
 const S = 0.001; // мм → метры
 
-export function createView(host, { onPick, onHolo = () => {}, onMove = () => {}, roomDrag = null }) {
+export function createView(host, { onPick, onHolo = () => {}, onMove = () => {}, roomDrag = null, onEdit = null, onLive = () => {}, panelAt = () => null, onDbl = () => false }) {
   const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
   renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
   renderer.shadowMap.enabled = true;
@@ -176,7 +177,7 @@ export function createView(host, { onPick, onHolo = () => {}, onMove = () => {},
   const edgeMat = new THREE.LineBasicMaterial({ color: '#2b2f36', transparent: true, opacity: 0.55 });
   applyQuality();
   const selMat = new THREE.MeshStandardMaterial({ color: '#79a588', roughness: 0.55, emissive: '#1d3324', emissiveIntensity: 0.25 });
-  let meshes = [], selected = null, fronts = 'solid', framed = false, lastSize = null;
+  let meshes = [], selected = null, fronts = 'solid', framed = false, lastSize = [0, 0, 0];
 
   // Материал детали: общий набор карт (цвет, рельеф, блеск) на материал; развёртку в мм делает addBox.
   const matFor = (p) => {
@@ -343,6 +344,12 @@ export function createView(host, { onPick, onHolo = () => {}, onMove = () => {},
       else frontStyled(pp, style, addBox);
       // наклонная деталь («С нуля»): поворот вокруг своего центра
       if (mesh && p.tilt) { if (p.tilt.q) mesh.quaternion.set(...p.tilt.q); else mesh.rotation[p.tilt.ax] = (p.tilt.deg * Math.PI) / 180; }
+      // отверстия в торцах: тёмный кружок на торце
+      if (p.edgeHoles && mesh) for (const h of p.edgeHoles) {
+        const c = new THREE.Mesh(new THREE.CylinderGeometry((h.d / 2) * S, (h.d / 2) * S, 0.8 * S, 20), HWM.dark), n = new THREE.Vector3(); n.setComponent(h.f % 3, h.f < 3 ? -1 : 1);
+        c.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), n);
+        c.position.copy(P(...h.at)).sub(P(p.box[0] + p.box[3] / 2, p.box[1] + p.box[4] / 2, p.box[2] + p.box[5] / 2)); mesh.add(c);
+      }
       if (p.mirror) addBox(pp, [p.box[0] + 40, p.box[1] + 60, p.box[2] + p.box[5], p.box[3] - 80, p.box[4] - 120, 2], mirrorMat, false);
       if (isFrontPanel && fronts !== 'hidden') addHandle(m, p, target);
     }
@@ -401,6 +408,7 @@ export function createView(host, { onPick, onHolo = () => {}, onMove = () => {},
         g.add(mesh); meshes.push(mesh);
       }
       (h.key && byKey.get(h.key) || root).add(g);
+      g.userData.hw = h;
       if (!h.fit) hwGroups.push(g);
     });
   }
@@ -424,8 +432,9 @@ export function createView(host, { onPick, onHolo = () => {}, onMove = () => {},
     Object.assign(sun.shadow.camera, { left: -3, right: 3, top: 3, bottom: -3 }); sun.shadow.camera.updateProjectionMatrix();
     applyLight();
     buildDims(m);
-    const size = `${m.W}|${m.H}|${m.D}`;
-    if (!framed || size !== lastSize) { frame(m); framed = true; lastSize = size; }
+    // камеру заново ставим только при заметном изменении габаритов: правка одной детали не должна сбивать вид
+    const size = [m.W, m.H, m.D], k = m.type === 'free' ? 1.6 : 1.02;
+    if (!framed || size.some((v, i) => Math.max(v, 1) / Math.max(+lastSize[i] || 1, 1) > k || Math.max(+lastSize[i] || 1, 1) / Math.max(v, 1) > k)) { frame(m); framed = true; lastSize = size; }
     settle();
   }
 
@@ -1065,7 +1074,7 @@ export function createView(host, { onPick, onHolo = () => {}, onMove = () => {},
   }
 
   // ---------- Вид: разлёт деталей и прозрачность (ползунки) ----------
-  const look = { explode: 0, ghost: 0, dims: false, hw: true };
+  const look = { explode: 0, ghost: 0, dims: false, hw: true, wire: false };
   function applyLook() {
     dimsG.visible = !!look.dims && !roomMode && !holo.on && !look.explode;
     const k = look.explode;
@@ -1075,10 +1084,18 @@ export function createView(host, { onPick, onHolo = () => {}, onMove = () => {},
       if (!k) { u.outer.position.set(0, 0, 0); continue; }
       u.outer.position.copy(u.center.clone().sub(c).multiplyScalar(1.2 * k));
     }
-    for (const g of hwGroups) g.visible = look.hw !== false && !look.explode; // при разлёте крепёж висел бы в воздухе
+    const hid = edit ? edit.st.hidden : new Set();
+    for (const u of units) u.outer.visible = u.p.key ? !hid.has(u.p.key) : !edit?.st.only;
+    for (const g of hwGroups) { // при разлёте крепёж висел бы в воздухе; у спрятанных деталей крепёж тоже не виден
+      const h = g.userData.hw;
+      g.visible = look.hw !== false && !look.explode && (!hid.size || (h?.joint ? h.joint.split('|').every((k) => !hid.has(k)) : !!h?.key));
+    }
+    edgeMat.opacity = look.wire ? 0.9 : 0.55;
     for (const mesh of meshes) {
       const mt = mesh.userData.base || mesh.material;
-      if (!mt || mt === selMat || mt === holoMat || mt.userData.keep) continue; // фурнитура при прозрачности остаётся видна
+      if (!mt || mt === selMat || mt === holoMat) continue;
+      mt.visible = !look.wire || !!mesh.userData.hw;
+      if (mt.userData.keep) continue; // фурнитура при прозрачности остаётся видна
       if (look.ghost > 0) {
         if (mt.userData.op0 === undefined) mt.userData.op0 = mt.opacity;
         mt.transparent = true; mt.opacity = Math.min(mt.userData.op0, 1 - 0.85 * look.ghost); mt.depthWrite = look.ghost < 0.3;
@@ -1087,11 +1104,43 @@ export function createView(host, { onPick, onHolo = () => {}, onMove = () => {},
   }
 
   let baseDist = 1, onZoom = () => {};
+  // Параллельная проекция: очень узкий угол с очень далёкой точки — линии остаются параллельными (сходимость < 0,1 %),
+  // а управление, стрелки, тени и снимки работают как обычно.
+  let ortho = false;
+  const F0 = 35, FO = 0.6, FK = Math.tan((F0 * Math.PI) / 360) / Math.tan((FO * Math.PI) / 360);
+  function lens() { // угол и пределы видимости под текущий режим
+    camera.fov = ortho ? FO : F0;
+    const d = camera.position.distanceTo(controls.target);
+    camera.near = ortho ? Math.max(0.5, d - 40) : 0.05; camera.far = ortho ? d + 120 : 100;
+    camera.updateProjectionMatrix();
+    if (scene.fog) { scene.fog.near = 14 + (ortho ? d : 0); scene.fog.far = 38 + (ortho ? d : 0); }
+    gtao.enabled = !ortho;
+  }
+  function setOrtho(on) {
+    if (!!on === ortho) return;
+    const off = camera.position.clone().sub(controls.target).multiplyScalar(on ? FK : 1 / FK);
+    ortho = !!on; baseDist *= on ? FK : 1 / FK;
+    camera.position.copy(controls.target).add(off); lens(); controls.update();
+  }
+  controls.addEventListener('change', () => { if (ortho) lens(); });
+  // приблизить к выбранным деталям (без выбора — всё изделие)
+  function zoomTo(keys) {
+    const bs = units.filter((u) => keys.includes(u.p.key) && u.p.box).map((u) => u.p.box);
+    if (!bs.length || roomMode) return roomMode ? null : frame(curM);
+    const b = new THREE.Box3();
+    for (const q of bs) { b.expandByPoint(new THREE.Vector3((q[0] - curM.W / 2) * S, q[1] * S, (q[2] - curM.D / 2) * S)); b.expandByPoint(new THREE.Vector3((q[0] + q[3] - curM.W / 2) * S, (q[1] + q[4]) * S, (q[2] + q[5] - curM.D / 2) * S)); }
+    const c = b.getCenter(new THREE.Vector3()), r = Math.max(0.12, b.getSize(new THREE.Vector3()).length() / 2);
+    const dir = camera.position.clone().sub(controls.target).normalize(), vf = (camera.fov * Math.PI) / 360;
+    controls.target.copy(c); camera.position.copy(c).addScaledVector(dir, (r * 1.25) / Math.sin(Math.min(vf, Math.atan(Math.tan(vf) * camera.aspect))));
+    controls.update(); onZoom(zoom());
+  }
   function frame(m) {
-    if (camera.fov !== 35) { camera.fov = 35; camera.updateProjectionMatrix(); }
+    camera.fov = F0; camera.near = 0.05; camera.far = 100; camera.updateProjectionMatrix();
     const r = Math.max(m.W, m.H, m.D) * S;
     controls.target.set(0, m.H * S * 0.5, 0);
     camera.position.set(r * 0.9, m.H * S * 0.62, r * 1.9 + m.D * S);
+    if (ortho) { camera.position.sub(controls.target).multiplyScalar(FK).add(controls.target); }
+    lens();
     controls.update();
     baseDist = camera.position.distanceTo(controls.target);
     onZoom(1);
@@ -1123,15 +1172,20 @@ export function createView(host, { onPick, onHolo = () => {}, onMove = () => {},
   }
 
   const ray = new THREE.Raycaster(), ptr = new THREE.Vector2();
-  let down = null;
+  let down = null, edit = null;
+  // спрятанные детали щелчком не выбираются
+  const shown = () => (edit?.st.hidden.size ? meshes.filter((q) => { const p = q.userData.part, h = p.hw; return h ? q.parent?.visible !== false : !edit.st.hidden.has(p.key); }) : meshes);
   renderer.domElement.addEventListener('pointerdown', (e) => { down = [e.clientX, e.clientY]; });
   renderer.domElement.addEventListener('pointerup', (e) => {
     if (!down || Math.hypot(e.clientX - down[0], e.clientY - down[1]) > 4) return;
+    if (e.button !== 0 && e.pointerType === 'mouse') return;
+    if (edit?.clickTool()) { edit.click(e); return; }
+    if (edit?.busy()) return;
     if ((!roomMode && countClick(e.clientX, e.clientY)) || holo.on) return;
     const rect = renderer.domElement.getBoundingClientRect();
     ptr.set(((e.clientX - rect.left) / rect.width) * 2 - 1, -((e.clientY - rect.top) / rect.height) * 2 + 1);
     ray.setFromCamera(ptr, camera);
-    const hit = ray.intersectObjects(meshes, false)[0];
+    const hit = ray.intersectObjects(shown(), false)[0];
     const p = hit?.object.userData.part || null;
     onPick(p, { add: e.metaKey || e.ctrlKey }); // Cmd (Mac) / Ctrl (Windows) — добавить к выделению
   });
@@ -1139,13 +1193,14 @@ export function createView(host, { onPick, onHolo = () => {}, onMove = () => {},
   // Двойной щелчок: открыть/закрыть одну дверь или ящик.
   // По полке, стенке или внутреннему ящику — открывается дверь, за которой это стоит.
   renderer.domElement.addEventListener('dblclick', (e) => {
-    if (holo.on) return;
+    if (holo.on || edit?.clickTool()) return;
     const rect = renderer.domElement.getBoundingClientRect();
     ptr.set(((e.clientX - rect.left) / rect.width) * 2 - 1, -((e.clientY - rect.top) / rect.height) * 2 + 1);
     ray.setFromCamera(ptr, camera);
     const hit = ray.intersectObjects(meshes, false)[0];
     const p = hit?.object.userData.part;
     if (!p) return;
+    if (!roomMode && onDbl(p)) return;
     select(null); onPick(null);
     const u = units.find((x) => x.p === p || (p.item && x.pre + x.p.key === p.id));
     if (u?.okey) return toggle([u.okey]);
@@ -1197,7 +1252,7 @@ export function createView(host, { onPick, onHolo = () => {}, onMove = () => {},
     return { d: na - a, text: `Секция слева: ${r(na)} мм · справа: ${r(tot - na)} мм` };
   }
   host.addEventListener('pointerdown', (e) => {
-    if (!moveOn || holo.on || e.button !== 0) return;
+    if (!moveOn || holo.on || e.button !== 0 || edit?.busy()) return;
     const hit = hitAt(e), p = hit?.object.userData.part, mvx = movable(p);
     if (!mvx) return;
     controls.enabled = false; // не вращать камеру, пока тянем деталь
@@ -1314,6 +1369,8 @@ export function createView(host, { onPick, onHolo = () => {}, onMove = () => {},
     gizmoPt.position.set((h.c[0] - RW / 2) * S, (h.y0 + h.hh) * S, (h.c[1] - RD / 2) * S);
     gizmo.attach(gizmoPt); gizmoHelper.visible = !holo.on;
   }
+  // правка деталей мышью: сдвиг, поворот, размер, зеркало, рамка, измерения, панели, отверстия (edit3d.js)
+  if (onEdit) edit = createEdit3d({ host, renderer, scene, camera, controls, S, tip, get: () => ({ m: curM, units, meshes, room: roomMode, holo: holo.on }), onEdit, onLive, panelAt, own: (p) => moveOn && !!movable(p) });
   // курсор «рука» над модулями в помещении
   renderer.domElement.addEventListener('pointermove', (e) => {
     if (!roomMode || !roomDrag || rd || moveOn || holo.on || e.buttons) return;
@@ -1345,14 +1402,18 @@ export function createView(host, { onPick, onHolo = () => {}, onMove = () => {},
   }
   function viewPreset(v) {
     if (!curM) return;
-    if (v === 'eye') return eyeView();
-    if (camera.fov !== 35) { camera.fov = 35; camera.updateProjectionMatrix(); }
+    if (v === 'eye') { if (ortho) setOrtho(false); return eyeView(); }
+    if (v === 'isom') setOrtho(true);
+    if (camera.fov !== (ortho ? FO : F0)) lens();
     const t = new THREE.Vector3(0, curM.H * S * (roomMode ? 0.35 : 0.5), 0), dist = baseDist;
     controls.target.copy(t);
     if (v === 'front') camera.position.set(0, t.y, dist);
     else if (v === 'side') camera.position.set(dist, t.y, 0);
     else if (v === 'top') camera.position.set(0, t.y + dist, 0.001);
     else if (v === 'back') camera.position.set(0, t.y, -dist);
+    else if (v === 'left') camera.position.set(-dist, t.y, 0);
+    else if (v === 'bottom') camera.position.set(0, t.y - dist, 0.001);
+    else if (v === 'isom') camera.position.copy(t).add(new THREE.Vector3(1, Math.SQRT2 * Math.tan((35.2644 * Math.PI) / 180), 1).normalize().multiplyScalar(dist)); // равные углы ко всем трём осям
     else return roomMode ? frameRoom({ room: curM }) : frame(curM);
     controls.update();
   }
@@ -1399,6 +1460,7 @@ export function createView(host, { onPick, onHolo = () => {}, onMove = () => {},
   // Анимация записывается по кадрам (каждый кадр — ключ), поэтому в Blender движение точно такое же, как в программе.
   async function exportAnim(o) {
     if (holo.on) throw new Error('выйдите из голограммы');
+    setOrtho(false);
     const n = o.frames, fps = o.fps || 30, tgt = controls.target.clone();
     const cam0 = camera.position.clone(), open0 = new Map(openState), look0 = { ...look };
     const sph0 = new THREE.Spherical().setFromVector3(cam0.clone().sub(tgt));
@@ -1546,12 +1608,12 @@ export function createView(host, { onPick, onHolo = () => {}, onMove = () => {},
     update,
     updateRoom,
     setLook(o) {
-      if ('real' in o && !!o.real !== real) { real = !!o.real; applyQuality(); lastDraw?.(); }
+      if ('real' in o && !!o.real !== real) { real = !!o.real; applyQuality(); lastDraw?.(); lens(); }
       if ('light' in o && o.light !== light) { light = ['day', 'evening'].includes(o.light) ? o.light : 'studio'; applyLight(); }
       Object.assign(look, o); applyLook();
     },
     // тёмная тема: тёмный фон сцены (голограмма потом вернётся к этому же фону)
-    setDark(on) { bgDay.set(on ? '#2A2D31' : '#ECE6DD'); if (!holo.on && holo.t === 0) scene.background.copy(bgDay); applyQuality(); },
+    setDark(on) { bgDay.set(on ? '#2A2D31' : '#ECE6DD'); if (!holo.on && holo.t === 0) scene.background.copy(bgDay); applyQuality(); lens(); },
     look: () => ({ ...look }),
     isRoom: () => roomMode,
     hwList: () => hwItems,
@@ -1583,7 +1645,8 @@ export function createView(host, { onPick, onHolo = () => {}, onMove = () => {},
     setOpen: setOpenAll,
     toggleDoors: toggle,
     setMove(v) { moveOn = v; if (!v) renderer.domElement.style.cursor = ''; },
-    viewPreset,
+    viewPreset, setOrtho, isOrtho: () => ortho, zoomTo,
+    edit, setHidden(keys) { if (edit) { edit.st.hidden = new Set(keys); applyLook(); } },
     isOpen: anyOpen,
     onOpenChange(fn) { onOpenChange = fn; },
     setHolo, isHolo: () => holo.on,

@@ -243,7 +243,7 @@ button.big{min-height:42px;padding:0 28px;font-size:15px}
 .issbtn.error{background:#fde4e1;border-color:#f1b8b2;color:#b3261e}
 .issbtn.warn{background:var(--warnbg);border-color:#f0d7a8;color:var(--warn)}
 .issbtn[hidden]{display:none}
-.toast{position:fixed;left:50%;top:64px;transform:translateX(-50%);z-index:30;width:min(560px,calc(100% - 24px));background:var(--panel);border:1px solid #f1b8b2;border-left:5px solid #b3261e;border-radius:12px;padding:12px 14px;box-shadow:0 14px 40px -14px rgba(20,30,50,.45);font-size:13.5px}
+.toast{position:fixed;left:50%;top:64px;transform:translateX(-50%);z-index:30;width:min(560px,calc(100% - 24px));background:var(--panel);border:1px solid var(--line);border-left:5px solid var(--tc,#b3261e);border-radius:12px;padding:12px 14px;box-shadow:0 14px 40px -14px rgba(20,30,50,.45);font-size:13.5px}
 .toast[hidden]{display:none}
 .toast .x{margin-left:auto}
 .stepn{margin:0 0 8px;color:var(--mut);font-size:12.5px}
@@ -641,7 +641,7 @@ body.dark button.pri{color:#0d1520}
 body.dark .cost-t td.n,body.dark .as-tab td:first-child{color:var(--ink)}
 body.dark .sheet,body.dark .drawing,body.dark .part-svg,body.dark .label,body.dark .room-views figure,body.dark .as-fig{color:#1b1f24}
 body.dark .ws-bad{color:#ff8a80}
-body.dark .toast{border-color:#5a2a26}
+.toast.note{--tc:var(--acc);display:flex;align-items:center;gap:10px}.toast.note[hidden]{display:none}.toast.note .fx{margin:0 0 0 auto}
 .langbtn{min-width:34px;padding:0 8px;font-size:12px;font-weight:600;letter-spacing:.04em}
 .themebtn{min-width:34px;padding:0 8px;display:inline-flex;align-items:center;justify-content:center}
 @media print{body.dark{--panel:#fff;--ink:#000;--bg:#fff;--line:#ccc;--mut:#555}}
@@ -1669,3 +1669,53 @@ body.pres .rcard{border:0;border-radius:0}
   .top .go-make,.top .wsh-dim{display:none!important}
   #name.pname{max-width:130px}
 }
+
+/* ---------- Правка в 3D: полоса инструментов слева, строка значений снизу, цифровая клавиатура ---------- */
+#asm .tb-v{position:absolute;left:0;top:0;flex-direction:column;padding:4px;gap:1px;max-height:calc(100dvh - 170px);overflow-y:auto;scrollbar-width:none}
+#asm .tb-v .ed-tools{display:flex;flex-direction:column;align-items:center;gap:1px}
+#asm .tb-v .tb-ic{width:36px;height:34px}
+#asm .tb-v .tb-sep{width:20px;height:1px;margin:3px auto}
+.vmore>summary{display:grid;place-items:center;min-width:34px;height:32px;padding:0 6px;border:0;background:none;font-weight:700;letter-spacing:1px;cursor:pointer;list-style:none;border-radius:9px}
+.vmore>summary::-webkit-details-marker{display:none}
+.vmore .ddm button{justify-content:flex-start;width:100%}
+.valbar{position:absolute;left:50%;bottom:78px;transform:translateX(-50%);z-index:6;width:max-content;max-width:calc(100% - 120px);padding:6px;border-radius:14px;background:color-mix(in srgb,var(--paper) 97%,transparent);border:1px solid var(--line);box-shadow:0 1px 2px rgba(46,42,37,.06),0 10px 28px -12px rgba(46,42,37,.35)}
+.valbar[hidden]{display:none}
+.vb-row{display:flex;align-items:center;flex-wrap:wrap;gap:6px;justify-content:center}
+.vb-row>i{width:1px;height:20px;background:var(--line)}
+.valbar button{min-height:32px;padding:0 10px;font-size:13px;border-radius:9px;white-space:nowrap}
+.valbar button:active{transform:none}
+.valbar button.on{background:var(--acc2);color:var(--acc-t);border-color:transparent}
+.valbar button.danger{color:var(--warn)}
+.valbar button.primary{background:var(--acc);color:var(--on-acc);border-color:var(--acc)}
+.valbar .vb-pad{padding:0 7px}.valbar .vb-pad svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round}
+.vb-l{display:inline-flex;align-items:center;gap:6px;margin:0;font-size:12.5px;color:var(--ink2);white-space:nowrap}
+.valbar .vb-in{height:32px;min-height:32px;padding:0 8px;font:500 13px/1 'IBM Plex Mono',monospace;border-radius:9px;margin:0}
+.valbar select{height:32px;min-height:32px;width:auto;font-size:12.5px;margin:0}
+.valbar .tog{font-size:12.5px;margin:0;white-space:nowrap}
+.vb-t{font-size:13px;color:var(--ink2);padding:0 6px}
+.vb-m{font-size:13.5px;padding:0 6px}.vb-m b{font-family:'IBM Plex Mono',monospace}.vb-m small{color:var(--mut)}
+.vb-sub{padding:6px 6px 10px;margin-bottom:6px;border-bottom:1px solid var(--line);display:grid;gap:8px;justify-items:start}
+.vb-grid{display:grid;grid-template-columns:auto auto auto;gap:5px 10px;align-items:center;font-size:12.5px}
+.vb-grid.al{grid-template-columns:auto repeat(4,auto)}
+.vb-sub .hint{margin:0;max-width:360px}
+.vb-ax button{min-width:32px;padding:0 8px}
+.ed-frame{position:absolute;z-index:7;border:1.5px solid var(--acc);background:color-mix(in srgb,var(--acc) 12%,transparent);pointer-events:none;border-radius:3px}
+.ed-frame.cross{border-style:dashed}
+.npad{position:fixed;z-index:200;width:236px;padding:10px;border-radius:16px;background:var(--paper);border:1px solid var(--line);box-shadow:0 18px 50px -16px rgba(46,42,37,.45)}
+.np-d{display:flex;align-items:baseline;justify-content:space-between;gap:8px;padding:4px 6px 8px}
+.np-d b{font:500 22px/1.2 'IBM Plex Mono',monospace;overflow:hidden;text-overflow:ellipsis}.np-d small{color:var(--mut);white-space:nowrap}
+.np-u{margin-bottom:8px}.np-u button{flex:1}
+.np-g{display:grid;grid-template-columns:repeat(4,1fr);gap:6px}
+.np-g button{min-height:46px;font-size:18px;padding:0;border-radius:11px}
+.np-f{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-top:8px}.np-f button{min-height:44px}
+.np-f .primary{background:var(--acc);color:var(--on-acc);border-color:var(--acc)}
+.pf-name{display:block;margin:0 0 10px}.pf-name .cap{display:block;margin:0 0 4px}
+.ins-grid3.pf{margin-bottom:8px;gap:8px}
+.pf-edges{display:grid;grid-template-columns:1fr 1fr;gap:6px 8px;margin:12px 0}.pf-edges .cap{grid-column:1/-1;margin:0}
+.pf-edges label{display:grid;gap:3px;margin:0;font-size:12px;color:var(--ink2)}.pf-edges select{margin:0}.pf-edges button{grid-column:1/-1}
+body.pres .valbar{display:none}
+@media (max-width:720px){#asm .tb-v{top:46px}.valbar{bottom:70px;width:calc(100% - 16px)}.vb-row{flex-wrap:nowrap;overflow-x:auto;justify-content:flex-start}}
+.vmore>summary::after{display:none!important}
+.pf-edges label,.valbar .tog,.vb-l{font-weight:400}
+.valbar{padding-right:46px!important}.valbar .vb-pad{position:absolute;right:7px;bottom:6px}
+.ins-row{gap:14px}.ins-row>span{flex:none}
