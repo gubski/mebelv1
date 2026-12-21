@@ -8,6 +8,7 @@
 //  • 'cnc' — для ЧПУ: «максимальные прямоугольники», плотнее, но резы не обязательно сквозные.
 // Пропил учитывается увеличением детали и листа на его ширину: деталь занимает L+пропил × W+пропил,
 // лист без обрезки краёв — на пропил больше (последнему резу у края пропил не нужен).
+import { toOrder, hasGrain, grainAcross } from './materials.js';
 
 const EPS = 1e-6;
 
@@ -362,15 +363,18 @@ export function offcuts(free, kerf = 4, min = 200) {
 }
 
 // Группы для раскроя: одна группа — один материал, толщина и декор (детали из разных плит на один лист не кладутся).
+// Размеры — пильные (чистовой минус кромка). grain: true — не поворачивать ничего; иначе не поворачиваются только детали с волокнами
+// (дерево, шлифованный металл, фото): волокна листа идут вдоль его длины, у детали — вдоль или поперёк (p.grain).
 export function nestGroups(parts, rules, { grain = false } = {}) {
   const groups = new Map();
   parts.forEach((p, idx) => {
-    if (p.mat === 'top' || p.mat === 'glass' || p.buy) return; // стекло режут в стекольной мастерской, столешница покупается готовой длиной, покупные фасады — готовыми
-    const k = `${p.mat}|${p.T}|${p.decor || ''}|${p.sheet || ''}`;
-    if (!groups.has(k)) groups.set(k, { mat: p.mat, T: p.T, decor: p.decor, decorName: p.decorName, ...(p.sheet ? { sheet: p.sheet } : {}), items: [] });
-    // длина детали всегда вдоль листа, если учитываем направление текстуры
-    groups.get(k).items.push({ L: p.L, W: p.Wd, grain: grain && !!p.decor && p.mat !== 'back', part: p, n: idx + 1 });
+    if ((p.mat === 'top' && !p.mk) || toOrder(p) || p.buy) return; // стекло режут в стекольной мастерской, столешница покупается готовой длиной, покупные фасады — готовыми
+    const k = p.mk ? `${p.mk}|${p.T}|${p.decor || ''}|` : `${p.mat}|${p.T}|${p.decor || ''}|${p.sheet || ''}`;
+    if (!groups.has(k)) groups.set(k, { mat: p.mat, T: p.T, decor: p.decor, decorName: p.decorName, ...(p.sheet ? { sheet: p.sheet } : {}), ...(p.mk ? { mk: p.mk, mkName: p.mkName } : {}), size: rules.sheets?.[p.mk || ''] || (p.sheetL ? [p.sheetL, p.sheetW] : [rules.sheetL, rules.sheetW]), items: [] });
+    const L = p.cutL ?? p.L, W = p.cutWd ?? p.Wd, dir = p.mat !== 'back' && !!p.decor && rules.grain !== false && hasGrain(p), hold = dir || ((grain || rules.grainAll) && !!p.decor && p.mat !== 'back');
+    const w = hold && grainAcross(p); // волокна поперёк детали — на лист она ложится боком
+    groups.get(k).items.push({ L: w ? W : L, W: w ? L : W, grain: hold, ...(w ? { across: true } : {}), part: p, n: idx + 1 });
   });
   const mode = rules.cutMode === 'cnc' ? 'cnc' : 'saw';
-  return [...groups.values()].map((g) => ({ ...g, ...packSheets(g.items, { sheetL: rules.sheetL, sheetW: rules.sheetW, kerf: rules.kerf ?? 4, trim: rules.trim ?? 10, offMin: rules.offMin ?? 200, mode }) }));
+  return [...groups.values()].map((g) => ({ ...g, ...packSheets(g.items, { sheetL: g.size[0], sheetW: g.size[1], kerf: rules.kerf ?? 4, trim: rules.trim ?? 10, offMin: rules.offMin ?? 200, mode }) }));
 }

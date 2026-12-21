@@ -33,7 +33,7 @@ export function contact(a, b, eps = 0.6) {
 }
 
 const isFront = (p) => p.name === 'Дверь' || p.name === 'Фасад ящика' || p.name === 'Дверь-купе' || p.role === 'door';
-const joinable = (p) => !p.prism && !p.tilt && !p.adjustable && !p.buy && p.mat !== 'back' && p.mat !== 'glass' && !isFront(p) && p.box[3 + thickAx(p)] >= 10;
+const joinable = (p) => !p.prism && !p.tilt && !p.adjustable && !p.buy && !p.order && p.mat !== 'back' && p.mat !== 'glass' && !isFront(p) && p.box[3 + thickAx(p)] >= 10;
 const seen = (p) => p.name === 'Столешница' || p.name === 'Фасад внутр. ящика' || p.mat === 'front' || p.mat === 'top' || p.mat === 'clad';
 
 // Точки крепежа вдоль стыка длиной len: отступ от краёв и число по шагу.

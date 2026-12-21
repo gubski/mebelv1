@@ -291,6 +291,7 @@ export function createEdit3d({ host, renderer, scene, camera, controls, S, tip, 
   dom.addEventListener('pointerleave', () => { if (!drag && !tc.dragging) { showTip(null, ''); wipe(hintG); } });
   return {
     st, refresh, click,
+    partAt: (x, y) => { const r = dom.getBoundingClientRect(); return x < r.left || x > r.right || y < r.top || y > r.bottom ? null : hitPart({ clientX: x, clientY: y }, true)?.object.userData.part || null; },
     busy: () => !!drag || tc.dragging || !!tc.axis,
     clickTool: () => active() && (st.pickPivot || ['measure', 'panel', 'drill'].includes(st.tool)),
     dragging: () => !!drag || tc.dragging,

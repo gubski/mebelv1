@@ -8,7 +8,7 @@ Status of every feature from the task list, judged by what the code does.
 
 | Stage | Features | Done | Partial | Missing |
 |---|---|---|---|---|
-| 1 | 76 | 52 | 17 | 7 |
+| 1 | 76 | 65 | 7 | 4 |
 | 2 | 65 | 17 | 28 | 20 |
 | 3 | 39 | 7 | 16 | 16 |
 
@@ -61,9 +61,9 @@ Status of every feature from the task list, judged by what the code does.
 |---|---|---|---|---|
 | PNL-1 | 1 | done | editui.js, partops.js addPanel | Panel tool (P): vertical, horizontal, front, in any cabinet. |
 | PNL-2 | 1 | done | partops.js openingAt, edit3d.js | Tap an opening: the panel fills it; thickness and front setback are typed. |
-| PNL-3 | 1 | partial | rules.js | Rule-made cabinets rebuild. In free models neighbours do not adjust. |
-| PNL-4 | 1 | missing | rules.js | Sides always stand outside, top and bottom between them. |
-| PNL-5 | 1 | partial | rules.js | Shelf setback, plinth setback and gaps for a whole product, not per panel. |
+| PNL-3 | 1 | done | editui.js, partops.js setThickness, main.js constrHtml | 16 / 18 / 22 or any value, for one panel (neighbours follow) or for the whole carcass, fronts, drawers. |
+| PNL-4 | 1 | done | joints.js, partops.js flipJoint, main.js jointsHtml | Every corner of the selected part has a swap button: which panel overlaps, which butts. |
+| PNL-5 | 1 | done | partops.js setGap, editui.js | Exact gap to each neighbour, any panel. |
 | PNL-6 | 2 | partial | rules.js splitPart | Only automatic splitting of parts longer than the sheet. |
 | PNL-7 | 2 | missing | - |  |
 | PNL-8 | 2 | done | rules.js applyShape, main.js shapeHtml | Each corner on its own. |
@@ -75,7 +75,7 @@ Status of every feature from the task list, judged by what the code does.
 | PNL-14 | 3 | partial | hardware.js, fittings.js | Legs as hardware only. |
 | PNL-15 | 3 | partial | machine.js | Subtract inside a panel plane only. |
 | PNL-16 | 3 | partial | rules.js | Fluted island cladding and fluted fronts. |
-| PNL-17 | 1 | partial | main.js labelOf, rules.js cutList | Numbered automatically. Only free parts can be renamed. |
+| PNL-17 | 1 | done | edits.js, main.js labelOf, rules.js cutList | Any part can be renamed; the rest are numbered automatically. |
 
 ## DRL: drilling, grooves and cutouts
 
@@ -139,7 +139,7 @@ Status of every feature from the task list, judged by what the code does.
 | FIL-10 | 1 | done | rules.js drawerHeights, main.js | Equal, or own front heights with the rest shared. |
 | FIL-11 | 3 | done | rules.js inner |  |
 | FIL-12 | 1 | done | rules.js, main.js secHtml | Fixed, adjustable, glass (glass is ordered separately, not nested on boards). |
-| FIL-13 | 1 | partial | layout.js, designer.js | By size or stretching. No typed share. |
+| FIL-13 | 1 | done | divide.js, layout.js, main.js | Number of parts, shares (1:2:1) or sizes (600; *), for sections and for shelves. |
 | FIL-14 | 1 | done | rules.js backMode | Nailed, groove, rebate. |
 | FIL-15 | 2 | partial | rules.js | Plinth only. |
 | FIL-16 | 2 | partial | rules.js, room.js | Worktop with overhang and hob cutout; no joints. |
@@ -148,17 +148,17 @@ Status of every feature from the task list, judged by what the code does.
 
 | ID | Stage | Status | Files | What is lacking / notes |
 |---|---|---|---|---|
-| MAT-1 | 1 | partial | model.js DECORS, textures.js | Chipboard decors, wood, marble, metal, fabric looks. Material type is not stored, so plywood, solid wood, glass do not get their own sheets. |
-| MAT-2 | 1 | partial | main.js paint | Brush by click. No dragging. |
-| MAT-3 | 1 | partial | main.js | Body / front as a whole. No "replace A with B". |
+| MAT-1 | 1 | done | materials.js, nesting.js, costs.js | Chipboard, MDF, plywood, solid wood with own sheets; glass, mirror, metal, stone ordered by size. |
+| MAT-2 | 1 | done | matui.js, main.js paint | Brush by click; drag a sample onto a part in 3D or a row in the tree (Alt = all like it). |
+| MAT-3 | 1 | done | matui.js, materials.js replaceMaterial | Piece or whole room; colour and material kind. |
 | MAT-4 | 2 | missing | - |  |
-| MAT-5 | 1 | missing | view3d.js, nesting.js | Grain always runs along the long side; cutting has one switch for all. |
+| MAT-5 | 1 | done | editui.js, nesting.js, materials.js | Along / across per part, one switch for fronts; wood is never rotated on the sheet. |
 | MAT-6 | 3 | done | view3d.js boxUV | In the 3D picture. |
-| MAT-7 | 1 | partial | library.js, prices.js | Photo with real size, price by sheet. Sheet size and thickness are common for the product. |
+| MAT-7 | 1 | done | matui.js, materials.js | Name, photo with real size, sheet, thickness, price. Copied into the project. |
 | MAT-8 | 2 | partial | textures.js | Built in per texture, not editable. |
-| MAT-9 | 1 | partial | rules.js, scratch.js | Two values (visible / hidden) for cabinets; each edge only in free models. |
+| MAT-9 | 1 | done | editui.js | 0 / 0.4 / 1 / 2 or any value for each edge, or all at once. |
 | MAT-10 | 2 | partial | rules.js | By rule, no one-click action. |
-| MAT-11 | 1 | missing | rules.js cutList, nesting.js | The list shows one size and does not subtract banding. |
+| MAT-11 | 1 | done | materials.js cutSize, rules.js, nesting.js | Cutting uses the cut size; both sizes are shown in the list, CSV, labels and the part panel. |
 | MAT-12 | 3 | missing | - |  |
 | MAT-13 | 2 | missing | - |  |
 
@@ -215,7 +215,7 @@ Status of every feature from the task list, judged by what the code does.
 | ID | Stage | Status | Files | What is lacking / notes |
 |---|---|---|---|---|
 | OUT-1 | 1 | partial | view3d.js dims | Overall size only. No inner or manual dimensions. |
-| OUT-2 | 1 | partial | export.js, rules.js cutList | Everything except the separate cut size. |
+| OUT-2 | 1 | done | export.js, main.js | Finished and cut size, material, banding, grain, quantity. |
 | OUT-3 | 1 | done | export.js, costs.js |  |
 | OUT-4 | 1 | partial | workshop.js drawingSvg, partHolesSvg | Holes and dimensions; hand-made cutouts, grooves and banding are not drawn yet. |
 | OUT-5 | 2 | partial | workshop.js, assembly.js | Front / side views and numbered exploded view; no sections. |

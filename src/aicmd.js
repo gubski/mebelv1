@@ -3,6 +3,7 @@
 // Сам запрос и показ «что уйдёт» — в main.js; тексты указаний модели — в aiprompt.js.
 import { PRODUCTS, SECTION_PRESETS, DECORS, FRONT_STYLES, HANDLES, ACCESSORIES, compartment, section, presetSection, newProduct, newId } from './model.js';
 import { KINDS, CMD_RULES } from './aiprompt.js';
+import { spliceSections } from './divide.js';
 import { findDecor } from './commands.js';
 
 const str = { type: 'string' }, int = { type: 'integer' };
@@ -87,12 +88,12 @@ export function applyOps(m, ops, { decorAlt } = {}) {
       s.id = newId('s'); s.comps.forEach((c) => { c.id = newId('c'); }); s.fixed = false;
       fillSection(s, o, 'door');
       if (!m.linked) m.W += s.w + m.rules.t;
-      m.sections.splice(at, 0, s);
+      spliceSections(m, at, 0, s);
       done.push(`Новая секция ${at + 1}`);
     } else if (o.op === 'del-section') {
       if (m.sections.length < 2) { skip('Последнюю секцию убрать нельзя.'); continue; }
       if (!m.sections[o.si]) { skip(`Секции ${o.si + 1} нет.`); continue; }
-      m.sections.splice(o.si, 1);
+      spliceSections(m, o.si, 1);
       done.push(`Убрана секция ${o.si + 1}`);
     } else if (o.op === 'rule') {
       const k = o.key, v = String(o.value ?? '').trim();

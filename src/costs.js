@@ -1,6 +1,7 @@
 // «Стоимость»: что и сколько купить (листы, кромка, столешница, фурнитура) и почём.
 // Цены — прайс мастерской (prices.js), расчёт чистый, без DOM.
 import { nestGroups } from './nesting.js';
+import { toOrder } from './materials.js';
 import { MAT_NAMES, matName } from './export.js';
 import { WORK, estimate, money, loadPrices, savePrices, normPrices, supplierText, quoteHtml } from './prices.js';
 
@@ -22,8 +23,8 @@ export function billOfMaterials(parts, hardware, rules, opts = {}) {
     return {
       name: `${matName(g)} ${g.T} мм${g.decorName && g.decorName !== MAT_NAMES[g.mat] ? ' · ' + g.decorName : ''}`,
       qty: g.sheets.length + g.unplaced.length, unit: 'лист',
-      note: `${rules.sheetL} × ${rules.sheetW} мм; деталей ${ru(r2(area))} м², заполнение ${Math.round(util * 100)}%${g.unplaced.length ? `; ${g.unplaced.length} дет. больше листа` : ''}`,
-      key: `sheet|${g.sheet ? 'mdf' : g.mat}|${g.T}|${g.decor || ''}`, area,
+      note: `${g.size[0]} × ${g.size[1]} мм; деталей ${ru(r2(area))} м², заполнение ${Math.round(util * 100)}%${g.unplaced.length ? `; ${g.unplaced.length} дет. больше листа` : ''}`,
+      key: `sheet|${g.mk || (g.sheet ? 'mdf' : g.mat)}|${g.T}|${g.decor || ''}`, area,
     };
   });
   if (sheets.length) out.push({ group: 'Плитные материалы', rows: sheets });
@@ -32,6 +33,14 @@ export function billOfMaterials(parts, hardware, rules, opts = {}) {
   const gl = new Map();
   for (const p of parts) if (p.mat === 'glass') { const q = gl.get(p.T) || { a: 0, n: 0 }; q.a += (p.L * p.Wd) / 1e6; q.n++; gl.set(p.T, q); }
   if (gl.size) out.push({ group: 'Стекло', rows: [...gl].map(([T, q]) => ({ name: `Стекло закалённое ${T} мм`, qty: r2(q.a), unit: 'м²', note: `${q.n} шт в размер, края полированные`, key: `glass|${T}` })) });
+
+  // зеркало, металл, камень и стекло как материал детали: тоже в размер, по площади
+  const or = new Map();
+  for (const p of parts) if (p.order && p.mat !== 'glass') {
+    const k = `${p.mk}|${p.T}|${p.decor || ''}`, q = or.get(k) || { k, p, a: 0, n: 0 };
+    q.a += (p.L * p.Wd) / 1e6; q.n++; or.set(k, q);
+  }
+  if (or.size) out.push({ group: 'Заказ в размер', rows: [...or.values()].map(({ k, p, a, n }) => ({ name: `${p.mkName} ${p.T} мм${p.decor ? ' · ' + p.decorName : ''}`, qty: r2(a), unit: 'м²', note: `${n} шт в размер`, key: `order|${k}` })) });
 
   // покупные фасады (алюминиевая рамка): штуками по размерам
   const bought = parts.filter((p) => p.buy);
@@ -42,7 +51,7 @@ export function billOfMaterials(parts, hardware, rules, opts = {}) {
   }
 
   // столешница: готовая длина, не из листа
-  const tops = parts.filter((p) => p.mat === 'top');
+  const tops = parts.filter((p) => p.mat === 'top' && !p.mk);
   if (tops.length) {
     const byT = new Map();
     for (const p of tops) { const k = `${p.T}|${p.Wd}`; const x = byT.get(k) || { T: p.T, Wd: p.Wd, L: [], name: p.decorName }; x.L.push(Math.round(p.L)); byT.set(k, x); }

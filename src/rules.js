@@ -9,6 +9,7 @@ import { edgePos, machineFace, opNote, opRings, toPart, sizeHV, SIDES, DRILL_MAX
 import { FITS, fitName, fitOps } from './fittings.js';
 import { jointsOf, jointHardware, thickAx, contact, pair } from './joints.js';
 import { applyEdits, relBox, setBox } from './edits.js';
+import { matFields, cutSize, toOrder, hasGrain, grainAcross } from './materials.js';
 
 export { thickAx, contact };
 
@@ -49,6 +50,7 @@ function applyFronts(m, c) {
   if (!st.mdf && !st.alu) return;
   let glassA = 0, seal = 0;
   for (const p of fronts) {
+    if (p.order) continue; // стеклянный, зеркальный или металлический фасад не фрезеруют
     const door = p.name === 'Дверь', glass = !!st.glass && door;
     p.edges = [0, 0, 0, 0];
     p.style = m.style.front;
@@ -60,8 +62,9 @@ function applyFronts(m, c) {
       p.buy = true;
       p.note = [p.note, `покупной фасад: алюминиевый профиль ${st.frame} мм, ${glass ? `стекло ${st.glass}` : `вставка ${p.decorName}`}`].join('; ').replace(/^; /, '');
     } else {
-      p.sheet = 'МДФ';
-      p.note = [p.note, `МДФ, фрезеровка «${st.mdf}»${glass ? `, под стекло ${st.glass}` : ''}; покраска или плёнка: ${p.decorName}`].filter(Boolean).join('; ');
+      const own = p.mk && p.mkKind !== 'chip';
+      if (!own) p.sheet = 'МДФ';
+      p.note = [p.note, `${own ? p.mkName : 'МДФ'}, фрезеровка «${st.mdf}»${glass ? `, под стекло ${st.glass}` : ''}; покраска или плёнка: ${p.decorName}`].filter(Boolean).join('; ');
     }
   }
   if (glassA) c.hw(`Стекло ${st.glass} 4 мм для фасадов, м²`, Math.round(glassA * 100) / 100);
@@ -115,7 +118,7 @@ function collector(m) {
     const def = o.mat === 'front' ? m.decor.front : o.mat === 'body' ? m.decor.body : o.mat === 'top' ? m.decor.top || m.decor.body : o.mat === 'trim' ? m.decor.trim || m.decor.front : o.mat === 'clad' ? m.decor.clad || m.decor.front : null;
     const d = decorInfo(m.paint?.[o.key]) || decorInfo(def);
     const painted = !!m.paint?.[o.key];
-    parts.push({ id: o.key, ...o, decor: d?.key || null, decorName: d?.name || (o.mat === 'back' ? 'ХДФ' : 'Белый'), color: d?.color || MAT_COLORS[o.mat] || '#eeeeee', texture: d?.texture || null, painted });
+    parts.push({ id: o.key, ...o, decor: d?.key || null, decorName: d?.name || (o.mat === 'back' ? 'ХДФ' : 'Белый'), color: d?.color || MAT_COLORS[o.mat] || '#eeeeee', texture: d?.texture || null, painted, ...matFields(m, o) });
   };
   return { parts, hardware, warnings, extras, hw, part, owned };
 }
@@ -262,12 +265,15 @@ function finish(m, c) {
   if (m.type !== 'free' && m.free?.length) handParts(m, c);
   applyEdits(m, c);
   if (m.flip) applyFlips(m, c);
+  // волокна на фасадах: вертикально / горизонтально на всех, если так выбрано (своя настройка детали важнее)
+  const fg = { v: 1, h: 0 }[r.frontGrain];
+  if (fg != null) for (const p of c.parts) if (p.mat === 'front' && p.grain == null && thickAx(p) === 2) p.grain = fg;
   if (m.style && m.type === 'cabinet') applyFronts(m, c);
   if (groovesOf(c) || m.shape || m.fit?.length || Object.keys(m.ops || {}).length) for (const p of c.parts.slice()) applyShape(m, p, c);
-  const maxL = r.sheetL - 2 * trim, maxW = r.sheetW - 2 * trim;
   const out = [];
   for (const p of c.parts) {
-    const fits = p.mat === 'back' || p.mat === 'top' || !!p.prism || (p.L <= maxL && p.Wd <= maxW) || (p.L <= maxW && p.Wd <= maxL);
+    const sL = p.sheetL || r.sheetL, sW = p.sheetW || r.sheetW, maxL = sL - 2 * trim, maxW = sW - 2 * trim;
+    const fits = toOrder(p) || p.mat === 'back' || p.mat === 'top' || !!p.prism || (p.L <= maxL && p.Wd <= maxW) || (p.L <= maxW && p.Wd <= maxL);
     const only = p.auto && !m.ops?.[p.key]?.length && !m.shape?.[p.key]; // только паз под стенку — резать можно, паз останется в примечании
     const pieces = !fits && r.splitBig && (!p.face || only) ? splitPart(only ? { ...p, face: undefined, outline: undefined, outlineHoles: undefined, mill: undefined } : p, maxL, maxW) : null;
     if (pieces) {
@@ -275,9 +281,11 @@ function finish(m, c) {
       c.hw('Шкант 8×30', (pieces.length - 1) * Math.max(2, Math.ceil(p.Wd / 150)));
     } else {
       out.push(p);
-      if (!fits) c.warnings.push(`«${p.name}» ${Math.round(p.L)}×${Math.round(p.Wd)} не помещается на лист ${r.sheetL}×${r.sheetW}.`);
+      if (!fits) c.warnings.push(`«${p.name}» ${Math.round(p.L)}×${Math.round(p.Wd)} не помещается на лист ${sL}×${sW}.`);
     }
   }
+  // пильный размер — чистовой минус кромка: по нему раскрой, список деталей и бирки
+  for (const p of out) { const q = cutSize(p); p.cutL = q.L; p.cutWd = q.W; }
   c.parts.splice(0, c.parts.length, ...out);
   // стыки: крепёж считается по самим деталям (joints.js) — тот же список сверлит и рисует фурнитуру
   const joints = jointsOf(m, c.parts);
@@ -834,8 +842,8 @@ export function cutList(parts) {
   const map = new Map();
   for (const p of parts) {
     const L = Math.round(p.L * 10) / 10, Wd = Math.round(p.Wd * 10) / 10;
-    const nm = p.label || p.name, key = [nm, p.grain || '', p.mat, p.sheet || '', p.buy ? 1 : 0, p.decorName, L, Wd, p.T, p.edges.join('/'), p.shapeSig || ''].join('|');
-    const row = map.get(key) || { name: nm, ...(p.grain ? { grain: p.grain } : {}), group: p.group, mat: p.mat, ...(p.sheet ? { sheet: p.sheet } : {}), ...(p.buy ? { buy: true } : {}), decorName: p.decorName, L, Wd, T: p.T, edges: p.edges, note: p.note || '', qty: 0, keys: [], ...(p.outline ? { outline: p.outline, outlineHoles: p.outlineHoles || [], ...(p.outlineCirc ? { outlineCirc: p.outlineCirc } : {}), ...(p.mill?.length ? { mill: p.mill } : {}) } : {}) };
+    const nm = p.label || p.name, key = [nm, p.grain || '', p.mat, p.mk || '', p.sheet || '', p.buy ? 1 : 0, p.decorName, L, Wd, p.T, p.edges.join('/'), p.shapeSig || ''].join('|');
+    const row = map.get(key) || { name: nm, ...(p.grain ? { grain: p.grain } : {}), group: p.group, mat: p.mat, cutL: p.cutL ?? L, cutWd: p.cutWd ?? Wd, ...(hasGrain(p) ? { grained: true, across: grainAcross(p) } : {}), ...(p.mk ? { mk: p.mk, mkName: p.mkName, mkKind: p.mkKind } : {}), ...(p.order ? { order: true } : {}), ...(p.sheet ? { sheet: p.sheet } : {}), ...(p.buy ? { buy: true } : {}), decorName: p.decorName, L, Wd, T: p.T, edges: p.edges, note: p.note || '', qty: 0, keys: [], ...(p.outline ? { outline: p.outline, outlineHoles: p.outlineHoles || [], ...(p.outlineCirc ? { outlineCirc: p.outlineCirc } : {}), ...(p.mill?.length ? { mill: p.mill } : {}) } : {}) };
     row.qty++;
     row.keys.push(p.key);
     map.set(key, row);

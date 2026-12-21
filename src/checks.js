@@ -4,6 +4,7 @@
 
 import { PRODUCTS, ACCESSORIES, INNER_SLOT, newId } from './model.js';
 import { baseH, topH, cabW } from './layout.js';
+import { spliceSections, spliceComps } from './divide.js';
 import { slideCount, contact, overlap } from './rules.js';
 
 // Обычные размеры изделий, мм: [мин, макс]. Вне их — предупреждение, а не запрет.
@@ -118,7 +119,7 @@ function checkCabinet(m, add, keysOf, partList) {
     }
     if (s.w < 100) {
       add({ id: `sec-narrow-${si}`, level: 'error', text: `${S}: ширина ${R(s.w)} мм — внутрь ничего не поместится.`, keys: keysOf(inSec),
-        fixes: [...(n > 1 ? [{ label: `Убрать секцию ${si + 1}`, apply: (m) => { m.sections.splice(si, 1); } }] : []), { label: 'Разрешить тянуться', apply: unfixAll }] });
+        fixes: [...(n > 1 ? [{ label: `Убрать секцию ${si + 1}`, apply: (m) => { spliceSections(m, si, 1); } }] : []), { label: 'Разрешить тянуться', apply: unfixAll }] });
     } else if (s.w < 250) {
       add({ id: `sec-narrow-${si}`, text: `${S}: ширина ${R(s.w)} мм — очень узкая.`, keys: keysOf(inSec) });
     }
@@ -151,7 +152,7 @@ function checkCabinet(m, add, keysOf, partList) {
     s.comps.forEach((c, ci) => {
       const C = `${S}, отсек ${ci + 1}`;
       const ck = keysOf((p) => p.key.startsWith(`${sk}c${ci}-`));
-      if (c.h < 60) add({ id: `comp-low-${si}-${ci}`, level: 'error', text: `${C}: высота ${R(c.h)} мм — слишком низко.`, keys: ck, fixes: s.comps.length > 1 ? [{ label: 'Убрать отсек', apply: (m) => { m.sections[si].comps.splice(ci, 1); m.sections[si].preset = 'custom'; } }] : [] });
+      if (c.h < 60) add({ id: `comp-low-${si}-${ci}`, level: 'error', text: `${C}: высота ${R(c.h)} мм — слишком низко.`, keys: ck, fixes: s.comps.length > 1 ? [{ label: 'Убрать отсек', apply: (m) => { spliceComps(m, si, ci, 1); m.sections[si].preset = 'custom'; } }] : [] });
       if (c.fill === 'drawers' && c.drawers > 0) {
         const hF = c.h / c.drawers;
         const fit = Math.max(1, Math.floor(c.h / 140));
@@ -304,5 +305,5 @@ export function splitSection(m, si) {
   copy.id = newId('s'); copy.comps.forEach((c) => { c.id = newId('c'); });
   s.w = copy.w = (s.w - m.rules.t) / 2;
   s.leaves = copy.leaves = Math.max(1, Math.ceil(s.leaves / 2));
-  m.sections.splice(si + 1, 0, copy);
+  spliceSections(m, si + 1, 0, copy);
 }

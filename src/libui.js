@@ -179,6 +179,14 @@ export function createLibrary(host, { onNew, onTexture, onChanged, swatch }) {
     if (errs.length) st.err = errs.some((x) => x.includes(NO_MODELS)) ? NO_MODELS : `Не получилось прочитать: ${errs.join('; ')}.`;
     st.busy = ''; st.side = 'rest'; render();
   }
+  // одна картинка из другого окна («Свой материал»): peek — только посмотреть размер и уменьшенный вид
+  async function addImage(blob, peek = false, o = {}) {
+    const im = await imageInfo(blob), nm = blob.name || 'texture.jpg', tm = texMeta(nm, im.w, im.h);
+    if (peek) return { thumb: im.thumb, tile: tm.tile };
+    const e = newEntry({ kind: 'texture', name: o.name || tm.name, cat: 'Декор', files: [{ name: nm, blob }], size: blob.size, thumb: im.thumb, tile: o.tile || tm.tile, src: tm.src, avg: im.avg });
+    await libPut(e); list.push(e); onChanged(list);
+    return e;
+  }
   async function save(e) {
     await libPut(e); onChanged(list); render();
   }
@@ -217,5 +225,5 @@ export function createLibrary(host, { onNew, onTexture, onChanged, swatch }) {
   host.addEventListener('dragleave', () => host.querySelector('[data-ldrop]')?.classList.remove('over'));
   host.addEventListener('drop', (ev) => { ev.preventDefault(); importFiles(ev.dataTransfer.files); });
 
-  return { render, ready, list: () => list, st, importFiles, reload: load };
+  return { render, ready, list: () => list, st, importFiles, addImage, reload: load };
 }

@@ -181,7 +181,8 @@ export function createView(host, { onPick, onHolo = () => {}, onMove = () => {},
 
   // Материал детали: общий набор карт (цвет, рельеф, блеск) на материал; развёртку в мм делает addBox.
   const matFor = (p) => {
-    if (p.mat === 'glass') return new THREE.MeshPhysicalMaterial({ color: p.color, roughness: 0.04, transmission: real ? 0.92 : 0, transparent: !real, opacity: real ? 1 : 0.35, thickness: p.T * S, ior: 1.5 });
+    if (p.look === 'mirror') return new THREE.MeshStandardMaterial({ color: p.color, roughness: real ? 0.03 : 0.3, metalness: real ? 1 : 0.2 });
+    if (p.mat === 'glass' || p.look === 'glass') return new THREE.MeshPhysicalMaterial({ color: p.color, roughness: 0.04, transmission: real ? 0.92 : 0, transparent: !real, opacity: real ? 1 : 0.35, thickness: p.T * S, ior: 1.5 });
     const isFront = p.mat === 'front';
     const ghost = isFront && fronts === 'ghost';
     // без выбранной текстуры в реалистичном виде — едва заметная структура плиты (ЛДСП не бывает «заливкой»)

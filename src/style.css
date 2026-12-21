@@ -1790,3 +1790,38 @@ body.pres .valbar{display:none}
 #specs .tog input{flex:none}
 #panel:has(.tr)>*{flex-shrink:0}
 .pu-hint{bottom:auto;top:66px}
+
+/* ---------- материалы, толщины, деление (этап 1, часть 4) ---------- */
+.mk{margin:2px 0 10px}
+.mk-row{display:flex;flex-wrap:wrap;gap:5px;margin-top:5px}
+.mk-row button{min-height:28px;padding:0 10px;border:1px solid var(--line);border-radius:8px;background:var(--paper);color:var(--ink2);font-size:12.5px;display:inline-flex;align-items:center;gap:6px}
+.mk-row button[aria-pressed=true]{background:var(--acc2);border-color:var(--acc);color:var(--ink);font-weight:600}
+.mk-row .mk-add{border-style:dashed;color:var(--mut)}
+.mk-own{display:inline-flex}.mk-own button:first-child{border-radius:8px 0 0 8px}.mk-own .mk-ed{border-radius:0 8px 8px 0;border-left:0;padding:0 7px;color:var(--mut)}
+.mk-own i{width:14px;height:14px;border-radius:4px;border:1px solid rgba(0,0,0,.12)}
+.thks{display:grid;gap:6px;margin-bottom:10px}
+.thk{display:grid;grid-template-columns:1fr auto 58px;gap:8px;align-items:center;font-size:13px}
+.thk .seg,.pf-all .seg{margin:0;padding:2px}
+.thk .seg button,.pf-all .seg button{min-height:26px;padding:0 9px;font-size:12.5px}
+.thk input{width:58px;min-height:30px;padding:0 8px}
+.pf-all{display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:12.5px;color:var(--mut);margin:6px 0;grid-column:1/-1}
+.pf-cut{font-size:12.5px;color:var(--mut);margin:8px 0;line-height:1.55}.pf-cut b{color:var(--ink);font-family:var(--mono,inherit);font-weight:600}
+.dvd{border-top:1px solid var(--line);margin-top:12px;padding-top:12px;display:grid;gap:7px}
+.dvd-r{display:flex;gap:6px}.dvd-r input{flex:1;min-width:0}.dvd-r button{flex:none}
+.hint.bad{color:var(--warn)}
+.jn-list{display:grid;gap:4px}
+.jn{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:6px 0;border-bottom:1px solid var(--line)}
+.jn b,.jn small{display:block}.jn b{font-size:13px;font-weight:600}.jn small{font-size:11.5px;color:var(--mut)}
+.jn button{flex:none;width:32px;min-height:32px;padding:0}
+.mat-form,.rep{display:grid;gap:12px;min-width:min(520px,86vw)}
+.mf-3{display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:10px}
+.mf-look{display:flex;gap:12px;align-items:center}.mf-look .ins-sw{width:56px;height:56px}
+.mf-btns{display:flex;gap:6px;margin-top:6px;flex-wrap:wrap}
+.rep-list{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:6px}
+.rep-list button{display:flex;gap:10px;align-items:center;text-align:left;padding:7px;border:1px solid var(--line);border-radius:10px;background:var(--paper)}
+.rep-list button[aria-checked=true]{border-color:var(--acc);background:var(--acc2)}
+.rep-list b,.rep-list small{display:block}.rep-list b{font-size:13px;font-weight:600}.rep-list small{font-size:11.5px;color:var(--mut)}
+.rep-to{display:flex;gap:10px;align-items:center;font-size:13px}
+.sw-ghost{position:fixed;left:-18px;top:-18px;width:36px;height:36px;border-radius:9px;border:2px solid #fff;box-shadow:0 4px 14px rgba(40,30,20,.35);z-index:999;pointer-events:none}
+.sw-drag,.sw-drag *{cursor:grabbing!important;user-select:none!important}
+.label .lc{font-size:10.5px;color:#666}

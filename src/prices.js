@@ -52,9 +52,9 @@ export function normPrices(p) {
 // Цена строки: точный ключ, для плит — ещё «тот же материал и толщина, любой декор».
 export function priceOf(prices, key) {
   if (key in prices.items) return { v: prices.items[key], exact: true };
-  if (key.startsWith('sheet|')) {
-    const [, mat, T] = key.split('|');
-    const k2 = `sheet|${mat}|${T}|`;
+  if (/^(sheet|order)\|/.test(key)) {
+    const [t0, mat, T] = key.split('|');
+    const k2 = `${t0}|${mat}|${T}|`;
     if (k2 in prices.items) return { v: prices.items[k2], exact: false };
   }
   return null;

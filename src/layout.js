@@ -13,6 +13,8 @@ export function distribute(total, items, key, pinnedId = null) {
   }
   const fixedSum = items.filter((it) => !stretch.includes(it)).reduce((s, it) => s + it[key], 0);
   const free = total - fixedSum;
+  // уже сходится (например, секции разделены на точные доли) — ничего не округляем
+  if (Math.abs(free - stretch.reduce((s, it) => s + it[key], 0)) < 0.06 && stretch.every((it) => it[key] >= MIN_SIZE)) return warnings;
   if (free < MIN_SIZE * stretch.length) warnings.push(`Не хватает места: ${Math.round(free)} мм на ${stretch.length} тянущихся элемент(а).`);
   // делим пропорционально; кто получил меньше минимума — встаёт на минимум, остальным делим заново
   let rest = stretch.slice(), left = free;

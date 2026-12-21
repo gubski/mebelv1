@@ -4,7 +4,7 @@ import { tr, trText } from './i18n.js';
 
 export const MAT_NAMES = { body: 'ЛДСП корпус', front: 'ЛДСП фасад', box: 'ЛДСП ящики', back: 'ХДФ', top: 'Столешница', glass: 'Стекло' };
 // материал детали / строки раскроя / группы листов: фасады из МДФ и покупные — отдельно
-export const matName = (p) => (p.sheet ? `${p.sheet} фасад` : p.buy ? 'Фасад покупной' : MAT_NAMES[p.mat] || p.mat);
+export const matName = (p) => (p.mkName ? p.mkName : p.sheet ? `${p.sheet} фасад` : p.buy ? 'Фасад покупной' : MAT_NAMES[p.mat] || p.mat);
 const fmt = (v) => String(Math.round(v * 10) / 10).replace('.', ',');
 const edgeText = (e) => e.map((v) => (v ? String(v).replace('.', ',') : '-')).join(' / ');
 
@@ -42,11 +42,11 @@ export async function download(name, data, type = 'text/plain') {
 
 // Карта раскроя для Excel: разделитель «;», BOM для кириллицы.
 export function toCSV(m, built) {
-  const rows = [['№', 'Деталь', 'Группа', 'Материал', 'Декор', 'Толщина', 'Длина', 'Ширина', 'Кол-во', 'Кромка Д1/Д2/Ш1/Ш2', 'Примечание']];
-  cutList(built.parts).forEach((r, i) => rows.push([i + 1, r.name, r.group, matName(r), r.decorName, r.T, fmt(r.L), fmt(r.Wd), r.qty, edgeText(r.edges), r.note || '']));
+  const rows = [['№', 'Деталь', 'Группа', 'Материал', 'Декор', 'Толщина', 'Длина чистовая', 'Ширина чистовая', 'Длина пильная', 'Ширина пильная', 'Кол-во', 'Кромка Д1/Д2/Ш1/Ш2', 'Волокна', 'Примечание']];
+  cutList(built.parts).forEach((r, i) => rows.push([i + 1, r.name, r.group, matName(r), r.decorName, r.T, fmt(r.L), fmt(r.Wd), fmt(r.cutL), fmt(r.cutWd), r.qty, edgeText(r.edges), r.grained ? (r.across ? 'поперёк длины' : 'вдоль длины') : '', r.note || '']));
   rows.push([]);
   rows.push(['Фурнитура']);
-  for (const [k, v] of Object.entries(built.hardware)) rows.push(['', k, '', '', '', '', '', '', v]);
+  for (const [k, v] of Object.entries(built.hardware)) rows.push(['', k, '', '', '', '', '', '', '', '', v]);
   return '﻿' + rows.map((r) => r.map((c) => `"${String(c ?? '').replace(/"/g, '""')}"`).join(';')).join('\r\n');
 }
 

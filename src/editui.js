@@ -1,5 +1,6 @@
 // Инструменты правки в «Конструкторе»: полоса инструментов, строка значений под 3D, действия с выбранным,
 // клавиши, буфер обмена, группы, цифровая клавиатура и точные поля детали справа. Жесты — edit3d.js, изменения — partops.js.
+import { noEdgeMat, grainAcross, hasGrain } from './materials.js';
 import * as P from './partops.js';
 import { thickAx } from './joints.js';
 import { newId } from './model.js';
@@ -303,12 +304,16 @@ export function createEditUI({ view, bar, get, setSel, commit, stepBack, note, o
     const { m, built } = get(), t = thickAx(p), ax = [0, 1, 2].filter((i) => i !== t), la = Math.abs(p.box[3 + ax[0]] - p.L) <= Math.abs(p.box[3 + ax[1]] - p.L) ? ax[0] : ax[1], wa = ax.find((i) => i !== la), lock = !!p.prism;
     const f = (l, id, v, title = '') => (lock ? `<div class="ins-v"><span>${l}</span><b>${n1(v)}</b></div>` : `<label class="ins-v ed"><span>${l}</span><input type="text" inputmode="decimal" autocomplete="off" data-pf="${id}" value="${n1(v)}" title="${esc(title)}"></label>`);
     const g = lock ? null : P.gapsOf(m, built, p.key), GN = ['Слева', 'Снизу', 'Сзади', 'Справа', 'Сверху', 'Спереди'];
-    const ed4 = lock || p.mat === 'back' || p.mat === 'glass' ? '' : `<div class="pf-edges"><span class="cap">Кромка</span>${['спереди / сверху', 'сзади / снизу', 'начало', 'конец'].map((_, i) => { const v = +p.edges[i] || 0, own = !EDGE.includes(v); return `<label title="${esc(edgeName(p, i))}"><span>${esc(edgeName(p, i))}</span><select data-pe="${i}">${EDGE.map((q) => `<option value="${q}" ${q === v ? 'selected' : ''}>${q ? `${n1(q)} мм` : 'нет'}</option>`).join('')}<option value="own" ${own ? 'selected' : ''}>${own ? `${n1(v)} мм` : 'своя…'}</option></select></label>`; }).join('')}<button data-ed2="edges-all" title="Одна и та же кромка на все стороны">На все стороны</button></div>`;
+    const ed4 = lock || noEdgeMat(p) || p.sheet ? '' : `<div class="pf-edges"><span class="cap">Кромка</span>${[0, 1, 2, 3].map((i) => { const v = +p.edges[i] || 0, own = !EDGE.includes(v); return `<label title="${esc(edgeName(p, i))}"><span>${esc(edgeName(p, i))}</span><select data-pe="${i}">${EDGE.map((q) => `<option value="${q}" ${q === v ? 'selected' : ''}>${q ? `${n1(q)} мм` : 'нет'}</option>`).join('')}${own ? `<option value="${v}" selected>${n1(v)} мм</option>` : ''}<option value="own">своя…</option></select></label>`; }).join('')}
+      <div class="pf-all"><span>Все стороны</span><span class="seg">${EDGE.map((q) => `<button data-ed2="edges-${q}" aria-pressed="${[0, 1, 2, 3].every((i) => (+p.edges[i] || 0) === q)}">${q ? n1(q) : 'нет'}</button>`).join('')}</span></div></div>`;
+    const thk = lock ? '' : `<div class="pf-all pf-t"><span>Толщина</span><span class="seg">${[16, 18, 22].map((q) => `<button data-ed2="t-${q}" aria-pressed="${Math.abs(p.box[3 + t] - q) < 0.05}">${q}</button>`).join('')}</span></div>`;
+    const across = grainAcross(p), gr = lock || p.mat === 'back' || !p.decor ? '' : `<div class="pf-all"><span>${hasGrain(p) ? 'Волокна' : 'Рисунок'}</span><span class="seg"><button data-ed2="grain-l" aria-pressed="${!across}">вдоль длины</button><button data-ed2="grain-w" aria-pressed="${across}">поперёк</button></span></div>`;
+    const cut = p.cutL != null && !p.order && p.mat !== 'back' ? `<p class="pf-cut">Чистовой <b>${n1(p.L)} × ${n1(p.Wd)}</b><br>Пильный <b>${n1(p.cutL)} × ${n1(p.cutWd)}</b>${p.cutL !== p.L || p.cutWd !== p.Wd ? ' — за вычетом кромки' : ''}</p>` : '';
     return `<label class="pf-name"><span class="cap">Название</span><input type="text" data-pf="name" value="${esc(p.label || ((get().m.free || []).some((x) => x.id === p.key) ? p.name : ''))}" placeholder="${esc(labelOf ? labelOf(p.key) : p.name)}" maxlength="60"></label>
-      <div class="ins-grid3 pf">${f('Длина', `s${la}`, p.box[3 + la])}${f('Ширина', `s${wa}`, p.box[3 + wa])}${f('Толщина', `s${t}`, p.box[3 + t], 'Соседние детали подгонятся')}</div>
+      <div class="ins-grid3 pf">${f('Длина', `s${la}`, p.box[3 + la])}${f('Ширина', `s${wa}`, p.box[3 + wa])}${f('Толщина', `s${t}`, p.box[3 + t], 'Соседние детали подгонятся')}</div>${thk}
       <div class="ins-grid3 pf">${f('X — слева', 'x0', p.box[0])}${f('Y — от пола', 'x1', p.box[1])}${f('Z — сзади', 'x2', p.box[2])}</div>
       ${g ? `<details class="more pf-g" data-open="gaps"><summary>Отступы до соседей</summary><div class="more-in"><div class="ins-grid2">${[0, 3, 1, 4, 2, 5].map((i) => f(GN[i], `g${i}`, g[i].d, 'Точный зазор: сдвинется только эта сторона')).join('')}</div></div></details>` : ''}
-      ${ed4}`;
+      ${ed4}${gr}${cut}`;
   }
   // кромка по сторонам детали: человеческое имя стороны в изделии
   function edgeName(p, i) {
@@ -327,8 +332,9 @@ export function createEditUI({ view, bar, get, setSel, commit, stepBack, note, o
       return true;
     }
     if (t.dataset.pe != null) {
-      let v = t.value; if (v === 'own') { v = P.parseLen(prompt('Толщина кромки, мм', '0,8') || ''); if (v == null || v < 0 || v > 20) { setSel(k); return true; } }
-      setEdges(k, +t.dataset.pe, +v); return true;
+      if (t.value === 'own') { const i = document.createElement('input'); i.type = 'text'; i.inputMode = 'decimal'; i.dataset.pe = t.dataset.pe; i.placeholder = 'мм'; i.setAttribute('aria-label', 'Толщина кромки, мм'); t.replaceWith(i); i.focus(); return true; }
+      const v = P.parseLen(t.value); if (v == null || v < 0 || v > 20) { note('Кромка — от 0 до 20 мм.'); setSel(k); return true; }
+      setEdges(k, +t.dataset.pe, v); return true;
     }
     return false;
   }
@@ -336,7 +342,10 @@ export function createEditUI({ view, bar, get, setSel, commit, stepBack, note, o
     act((m, b) => { for (const q of keys) { const p = P.partOf(b, q), fp = (m.free || []).find((x) => x.id === q); if (!p) continue; if (fp) { fp.edges = [0, 1, 2, 3].map((i) => (side === 'all' || i === side ? v : +fp.edges?.[i] || 0)); continue; } const e = ((m.edit ||= {})[q] ||= {}); e.edges = [0, 1, 2, 3].map((i) => (side === 'all' || i === side ? v : e.edges?.[i] ?? null)); } });
   }
   function specsClick(a) {
-    if (a === 'edges-all') { const p = ps()[0], v = Math.max(...p.edges.map((x) => +x || 0)) || 2; setEdges(keysNow(), 'all', v); return true; }
+    const k = keysNow(), q = a.split('-');
+    if (q[0] === 'edges') { setEdges(k, 'all', +q[1]); return true; }
+    if (q[0] === 't') { act((m, b) => { for (const x of k) P.setThickness(m, b, x, +q[1]); }); return true; }
+    if (q[0] === 'grain') { act((m) => { for (const x of k) { const fp = (m.free || []).find((y) => y.id === x), e = fp || ((m.edit ||= {})[x] ||= {}); if (q[1] === 'w') e.grain = 'w'; else delete e.grain; } }); return true; }
     return false;
   }
   return {
