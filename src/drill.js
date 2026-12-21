@@ -1,50 +1,31 @@
 // Карта присадки: отверстия на каждой детали по типовым правилам.
 // Координаты в системе детали: x — вдоль длины (L), y — вдоль ширины (Wd), мм.
-// face: 'A' — пласть (рисуется сплошным кругом), 'B' — внутренняя сторона фасада (пунктир), 'E1'/'E2' — торцы; side — понятное название стороны.
+// face: 'A' — пласть (рисуется сплошным кругом), 'B' — внутренняя сторона фасада (пунктир), 'E1'…'E4' — торцы (x = 0, x = L, y = 0, y = Wd); side — понятное название стороны.
 // Правила упрощённые (система 32): конфирмат Ø7/Ø5, чашка петли Ø35, планка петли и направляющие Ø5.
 
 import { HANDLES, runGap, hwSysOf } from './model.js';
+import { hingeAt } from './rules.js';
+import { pointHoles, thickAx, uvOf } from './joints.js';
+import { SIDES, toPart } from './machine.js';
+import { faceAxes } from './shape.js';
 
-const EPS = 1.5;
+const R1 = (v) => Math.round(v * 10) / 10;
 const thinAxis = (b) => { const [, , , w, h, d] = b; return w <= h && w <= d ? 'x' : h <= d ? 'y' : 'z'; };
-const along = (D) => (D > 600 ? [50, D / 2, D - 50] : [50, D - 50]);
 
 export function drillMap(m, built) {
   const parts = built.parts, holes = new Map(parts.map((p) => [p.key, []]));
   const add = (p, h) => holes.get(p.key).push(h);
   const vert = parts.filter((p) => (p.group === 'Корпус') && thinAxis(p.box) === 'x');
-  const horiz = parts.filter((p) => p.group === 'Корпус' && thinAxis(p.box) === 'y' && p.key !== 'countertop' && !p.adjustable);
-  const t = m.rules.t;
 
-  // 1. Конфирматы: горизонтальная деталь упирается торцом в вертикальную.
-  for (const hp of horiz) {
-    const [hx, hy, hz, hw, , hd] = hp.box;
-    for (const vp of vert) {
-      const [vx, vy, vz, vw, vh] = vp.box;
-      const touchL = Math.abs(hx - (vx + vw)) < EPS, touchR = Math.abs(hx + hw - vx) < EPS;
-      if (!touchL && !touchR) continue;
-      if (hy + t / 2 < vy - EPS || hy + t / 2 > vy + vh + EPS) continue;
-      if (m.rules.joint === 'cam') {
-        // эксцентрик (минификс) + шкант рядом: шток Ø5 и шкант Ø8 в пласти вертикальной,
-        // корпус эксцентрика Ø15 в пласти горизонтальной в 34 мм от торца, канал Ø8 и шкант Ø8 в торце
-        const side = touchL ? 'правая сторона' : 'левая сторона', end = touchL ? 'левый торец' : 'правый торец';
-        for (const z of along(hd)) {
-          const zd = z + (z < hd / 2 ? 32 : -32);
-          add(vp, { x: hy + t / 2 - vy, y: z + hz - vz, d: 5, depth: 11, face: 'A', side, note: `шток стяжки → ${hp.name.toLowerCase()}` });
-          add(vp, { x: hy + t / 2 - vy, y: zd + hz - vz, d: 8, depth: 12, face: 'A', side, note: `шкант → ${hp.name.toLowerCase()}` });
-          add(hp, { x: touchL ? 34 : hp.L - 34, y: z, d: 15, depth: 12.5, face: 'A', side: 'пласть', note: 'корпус эксцентрика' });
-          add(hp, { x: touchL ? 0 : hp.L, y: z, d: 8, depth: 34, face: touchL ? 'E1' : 'E2', side: end, note: 'канал штока' });
-          add(hp, { x: touchL ? 0 : hp.L, y: zd, d: 8, depth: 30, face: touchL ? 'E1' : 'E2', side: end, note: 'шкант' });
-        }
-        continue;
-      }
-      for (const z of along(hd)) {
-        // в вертикальной: сквозное Ø7 с той пласти, к которой примыкает полка
-        add(vp, { x: hy + t / 2 - vy, y: z + hz - vz, d: 7, depth: 'сквозное', face: 'A', side: touchL ? 'правая сторона' : 'левая сторона', note: `конфирмат → ${hp.name.toLowerCase()}` });
-        // в горизонтальной: в торец Ø5×50
-        add(hp, { x: touchL ? 0 : hp.L, y: z, d: 5, depth: 50, face: touchL ? 'E1' : 'E2', side: touchL ? 'левый торец' : 'правый торец', note: `конфирмат ← ${vp.name.toLowerCase()}` });
-      }
-    }
+  // 1. Крепёж стыков: отверстия в обеих деталях каждого стыка (joints.js)
+  for (const j of built.joints || []) for (const q of j.pts) for (const h of pointHoles(j, q, m.H)) {
+    const p = h.p, ax = thickAx(p), [ua, va] = faceAxes(ax), loc = toPart(p, p.box[3 + ua], p.box[3 + va]);
+    const uv = uvOf(p, h.at), [x, y] = loc(uv), o = { x: R1(x), y: R1(y), d: h.d, depth: h.depth, note: h.note, by: h.by };
+    if (h.on !== 'end') { add(p, { ...o, face: 'A', side: SIDES[ax][h.n > 0 ? '+' : '-'] }); continue; }
+    // торец: по какой стороне детали стык
+    const step = [0, 0]; step[j.ax === ua ? 0 : 1] = -h.n; // внутрь детали
+    const inn = loc([uv[0] + step[0], uv[1] + step[1]]), e = inn[0] > x + 0.5 ? 0 : inn[0] < x - 0.5 ? 1 : inn[1] > y + 0.5 ? 2 : 3;
+    add(p, { ...o, ...(e === 0 ? { x: 0 } : e === 1 ? { x: p.L } : e === 2 ? { y: 0 } : { y: p.Wd }), face: `E${e + 1}`, side: `торец ${SIDES[j.ax][h.n > 0 ? '+' : '-']}` });
   }
 
   // 2. Двери: чашки петель Ø35 на двери, ответные планки Ø5 на боковине/перегородке.
@@ -58,7 +39,7 @@ export function drillMap(m, built) {
       handleHoles(m, dp, add, 'door');
       continue;
     }
-    const ys = Array.from({ length: n }, (_, i) => (n === 1 ? dh / 2 : 100 + ((dh - 200) * i) / (n - 1)));
+    const ys = hingeAt(dp, dh);
     const edgeX = dp.hinge === 'r' ? dx + dw : dx;
     for (const yy of ys) add(dp, { x: yy, y: dp.hinge === 'r' ? dw - 22.5 : 22.5, d: 35, depth: 12, face: 'B', side: 'внутренняя сторона', note: 'чашка петли' });
     // стойка, на которой висит дверь: ближайшая к кромке петель (боковина или перегородка; перегородка
@@ -95,8 +76,13 @@ export function drillMap(m, built) {
     }
   }
 
+  // 5. Обработка вручную и присадка под свою фурнитуру (rules.js кладёт готовое сверление в p.drills)
+  for (const p of parts) for (const h of p.drills || []) add(p, { ...h, own: true });
+
   return holes;
 }
+// сколько сверлений (перфорация — одна запись на много отверстий)
+export const holeCount = (hs) => hs.reduce((a, h) => a + (h.all ? h.all.length : 1), 0);
 
 // Высота ручки на двери (от низа двери): у высоких — около 1000 мм от пола, у навесных — внизу, иначе по центру.
 function handleX(m, p) {

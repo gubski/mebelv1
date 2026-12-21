@@ -1,4 +1,6 @@
-import { TIP_HW } from './rules.js';
+import { TIP_HW, hingeAt, thickAx } from './rules.js';
+import { FITS, fitFrame, fitName, fitPrims } from './fittings.js';
+import { pointHardware } from './joints.js';
 import { hwName, hwSysOf, runGap } from './model.js';
 // Фурнитура: где каждая штука стоит в изделии (для 3D) и что это такое (справка).
 // Координаты — мм в системе изделия (x слева направо, y вверх, z от задней стенки к фасаду).
@@ -9,49 +11,35 @@ import { hwName, hwSysOf, runGap } from './model.js';
 //   (дверь, ящик) или null (стоит на корпусе), mat — steel | nickel | zinc | wood | plastic | dark | cap | screw; у примитива может быть свой m.
 //   Примитив rbox — скруглённый брусок {box, r}.
 
-const EPS = 1.5;
 const thinAxis = (b) => { const [, , , w, h, d] = b; return w <= h && w <= d ? 'x' : h <= d ? 'y' : 'z'; };
-const along = (D) => (D > 600 ? [50, D / 2, D - 50] : [50, D - 50]);
 const lc = (s) => String(s || '').toLowerCase();
 
+// Фурнитура, поставленная вручную (m.fit): примитивы в местных координатах + frame (место и направления в изделии)
+export function fitPlace(m, built) {
+  return (m.fit || []).flatMap((f) => {
+    const p = FITS[f.k] && built.parts.find((x) => x.key === f.key);
+    if (!p || p.prism) return [];
+    const ax = thickAx(p), nm = hwName(m, fitName(f));
+    return [{ name: nm, label: f.k === 'own' && f.name ? f.name : FITS[f.k].name, key: p.key, where: lc(p.name), mat: f.col || FITS[f.k].col, fit: f.id, frame: fitFrame(f, ax, p.box), prims: fitPrims(f, p.box[3 + ax]) }];
+  });
+}
 export function hardwarePlace(m, built) {
-  if (!built?.parts || m.type === 'free') return [];
+  return built?.parts ? [...autoPlace(m, built), ...fitPlace(m, built)] : [];
+}
+function autoPlace(m, built) {
   const parts = built.parts, out = [], r = m.rules, t = r.t;
   const put = (o) => { out.push(o); return o; };
   const cyl = (a, b, rr) => ({ t: 'cyl', a, b, r: rr });
   const bx = (box) => ({ t: 'box', box });
   const vert = parts.filter((p) => p.group === 'Корпус' && thinAxis(p.box) === 'x');
-  const horiz = parts.filter((p) => p.group === 'Корпус' && thinAxis(p.box) === 'y' && p.key !== 'countertop' && !p.adjustable);
 
-  // 1. Соединения корпуса: конфирматы или эксцентрик + шкант (там же, где drill.js сверлит)
-  for (const hp of horiz) {
-    const [hx, hy, hz, hw, , hd] = hp.box;
-    for (const vp of vert) {
-      const [vx, vy, vz, vw, vh] = vp.box;
-      const touchL = Math.abs(hx - (vx + vw)) < EPS, touchR = Math.abs(hx + hw - vx) < EPS;
-      if (!touchL && !touchR) continue;
-      if (hy + t / 2 < vy - EPS || hy + t / 2 > vy + vh + EPS) continue;
-      const y = hy + t / 2, joint = touchL ? vx + vw : vx, dir = touchL ? 1 : -1, where = `${hp.name} ↔ ${lc(vp.name)}`;
-      if (r.joint === 'cam') {
-        // корпус эксцентрика — с внутренней (невидимой) пласти горизонтальной детали
-        const up = hy > m.H / 2 ? -1 : 1, face = up > 0 ? hy + t : hy;
-        for (const z0 of along(hd)) {
-          const z = hz + z0, zd = z + (z0 < hd / 2 ? 32 : -32), cx = joint + dir * 34;
-          put({ name: 'Эксцентриковая стяжка (минификс)', label: 'Эксцентрик', key: null, where, mat: 'zinc',
-            prims: [cyl([cx, face - up * 12.5, z], [cx, face + up * 0.6, z], 7.5), cyl([joint - dir * 11, y, z], [cx, y, z], 3)] });
-          put({ name: 'Шкант 8×30', label: 'Шкант', key: null, where, mat: 'wood', prims: [cyl([joint - dir * 12, y, zd], [joint + dir * 18, y, zd], 4)] });
-        }
-        continue;
-      }
-      // конфирмат 7×50: головка на наружной пласти вертикальной детали, стержень уходит в торец горизонтальной
-      const outer = touchL ? vx : vx + vw;
-      for (const z0 of along(hd)) {
-        const z = hz + z0;
-        put({ name: 'Конфирмат', label: 'Конфирмат 7×50', key: null, where, mat: 'zinc',
-          prims: [cyl([outer - dir * 0.8, y, z], [outer + dir * 1, y, z], 5), cyl([outer, y, z], [outer + dir * 50, y, z], 3.5)] });
-      }
-    }
+  // 1. Крепёж стыков — те же точки, по которым сверлит drill.js
+  for (const j of built.joints || []) for (const q of j.pts) for (const h of pointHardware(j, q, m.H)) {
+    // стяжки внутри ящика едут вместе с ним
+    const kd = /-(?:d|i)\d+-/.test(j.end.key) && /-(?:d|i)\d+-/.test(j.face.key) ? j.end.key : null;
+    put({ ...h, key: kd, where: `${j.end.label || j.end.name} ↔ ${lc(j.face.label || j.face.name)}` });
   }
+  if (m.basisHw) return out;
 
   // 2. Петли — свои упрощённые модели типовых петель (не CAD производителя). Чашка Ø35 с крыльями и винтами
   // едет с дверью; плечо с регулировочными винтами и крестовая планка стоят на боковине.
@@ -108,7 +96,7 @@ export function hardwarePlace(m, built) {
       }
       continue;
     }
-    const ys = Array.from({ length: n }, (_, i) => (n === 1 ? dh / 2 : 100 + ((dh - 200) * i) / (n - 1)));
+    const ys = hingeAt(dp, dh);
     const rgt = dp.hinge === 'r', edgeX = rgt ? dx + dw : dx, cupX = rgt ? dx + dw - 22.5 : dx + 22.5;
     // стойка, на которой висит дверь: ближайшая к кромке петель (боковина или перегородка; перегородка
     // может быть чуть ниже двери — дверь накладывается на крышу), не дальше 60 мм от кромки

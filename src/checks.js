@@ -254,7 +254,7 @@ function checkFree(m, add) {
   const fs = m.free || [];
   const nm = (p) => `«${p.name || 'Панель'}»`;
   const idx = (m, id) => m.free.findIndex((x) => x.id === id);
-  const tilted = (p) => !!+m.shape?.[p.id]?.tilt?.deg;
+  const tilted = (p) => !!(+m.shape?.[p.id]?.tilt?.deg || m.shape?.[p.id]?.tilt?.q);
   if (!fs.length) add({ id: 'free-empty', text: 'В изделии пока нет ни одной детали.', why: 'Добавьте панели во вкладке «С нуля».' });
   fs.forEach((p) => {
     if (p.box.slice(3).some((v) => !(v >= 1))) add({ id: `free-zero-${p.id}`, level: 'error', text: `${nm(p)}: один из размеров меньше 1 мм.`, keys: [p.id], fixes: [{ label: 'Удалить деталь', apply: (m) => { m.free.splice(idx(m, p.id), 1); } }] });

@@ -74,7 +74,10 @@ export function toDXF(m, built, holes = null) {
   const f = (v) => (+v).toFixed(2);
   const rows = cutList(built.parts);
   const mats = [...new Set(rows.map((r) => `CONTOUR_${String(r.mat).toUpperCase()}`))];
-  const layers = { ...Object.fromEntries(mats.map((k) => [k, 7])), ...DXF_LAYERS };
+  // глухая фрезеровка (пазы, карманы): слой с глубиной в имени — POCKET_A_8 (лицо), POCKET_B_8 (обратная сторона), глубина 8 мм
+  const pocket = (q) => `POCKET_${q.face === 'B' || /слева|снизу|сзади/.test(q.side) ? 'B' : 'A'}_${String(Math.round(q.depth * 10) / 10).replace('.', '-')}`;
+  const pockets = [...new Set(rows.flatMap((r) => (r.mill || []).map(pocket)))];
+  const layers = { ...Object.fromEntries(mats.map((k) => [k, 7])), ...DXF_LAYERS, ...Object.fromEntries(pockets.map((k) => [k, 6])) };
   add(0, 'SECTION', 2, 'HEADER', 9, '$ACADVER', 1, 'AC1009', 9, '$INSUNITS', 70, 4, 0, 'ENDSEC');
   add(0, 'SECTION', 2, 'TABLES', 0, 'TABLE', 2, 'LAYER', 70, Object.keys(layers).length);
   for (const [k, c] of Object.entries(layers)) add(0, 'LAYER', 2, k, 70, 0, 62, c, 6, 'CONTINUOUS');
@@ -90,16 +93,21 @@ export function toDXF(m, built, holes = null) {
     const w = r.L, h = r.Wd, lay = `CONTOUR_${String(r.mat).toUpperCase()}`;
     if (x + w > maxW) { x = 0; y -= rowH + 200; rowH = 0; }
     // фигурная деталь (ЧПУ): настоящий контур и вырезы; иначе прямоугольник
-    const poly = (pts) => pts.forEach(([u, v], k) => { const [u2, v2] = pts[(k + 1) % pts.length]; line(lay, x + u, y + v, x + u2, y + v2); });
-    if (r.outline) { poly(r.outline); (r.outlineHoles || []).forEach(poly); }
+    const poly = (pts, la = lay) => pts.forEach(([u, v], k) => { const [u2, v2] = pts[(k + 1) % pts.length]; line(la, x + u, y + v, x + u2, y + v2); });
+    if (r.outline) {
+      poly(r.outline);
+      // круглые вырезы — кругом; сверление (до Ø40) нарисует слой присадки
+      (r.outlineHoles || []).forEach((pts, k) => { const q = r.outlineCirc?.[k]; if (q?.drill && holes) return; if (q) circle(lay, x + q.x, y + q.y, q.d / 2); else poly(pts); });
+      for (const q of r.mill || []) if (q.c) circle(pocket(q), x + q.c[0], y + q.c[1], q.c[2] / 2); else poly(q.pts, pocket(q));
+    }
     else { line(lay, x, y, x + w, y); line(lay, x + w, y, x + w, y + h); line(lay, x + w, y + h, x, y + h); line(lay, x, y + h, x, y); }
     text(x + 20, y + h / 2, Math.min(40, h / 4), `${i + 1}. ${r.name} ${fmt(r.L)}x${fmt(r.Wd)}x${r.T} - ${r.qty} шт`);
     for (const hl of (holes && holes.get(r.keys[0])) || []) {
-      if (hl.face === 'E1' || hl.face === 'E2') {
-        const ex = hl.face === 'E1' ? x : x + w, dir = hl.face === 'E1' ? 1 : -1, dep = typeof hl.depth === 'number' ? hl.depth : 0;
-        circle('DRILL_EDGE', ex, y + hl.y, hl.d / 2);
-        if (dep) line('DRILL_EDGE', ex, y + hl.y, ex + dir * dep, y + hl.y);
-      } else circle(hl.face === 'B' ? 'DRILL_B' : 'DRILL_A', x + hl.x, y + hl.y, hl.d / 2);
+      if (hl.face[0] === 'E') {
+        const [dx, dy] = { E1: [1, 0], E2: [-1, 0], E3: [0, 1], E4: [0, -1] }[hl.face], dep = typeof hl.depth === 'number' ? hl.depth : 0;
+        circle('DRILL_EDGE', x + hl.x, y + hl.y, hl.d / 2);
+        if (dep) line('DRILL_EDGE', x + hl.x, y + hl.y, x + hl.x + dx * dep, y + hl.y + dy * dep);
+      } else for (const [hx, hy] of hl.all || [[hl.x, hl.y]]) circle(hl.face === 'B' ? 'DRILL_B' : 'DRILL_A', x + hx, y + hy, hl.d / 2);
     }
     x += w + 200;
     rowH = Math.max(rowH, h);

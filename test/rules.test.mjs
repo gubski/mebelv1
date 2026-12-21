@@ -156,13 +156,15 @@ test('крепёж: эксцентрик + шкант вместо конфир�
   const { drillMap } = await import('../src/drill.js');
   const m = fresh(); m.rules.joint = 'cam'; const b = build(m);
   assert.ok(!b.hardware['Конфирмат']);
-  const conf = build(fresh()).hardware['Конфирмат'];
-  assert.equal(b.hardware['Эксцентриковая стяжка (минификс)'], conf);
-  assert.equal(b.hardware['Шкант 8×30'], conf);
+  // столько же точек крепления, сколько было: где раньше стоял конфирмат — теперь стяжка + шкант
+  const b0 = build(fresh()), pts = (x) => x.joints.reduce((s, j) => s + j.pts.length, 0);
+  assert.equal(pts(b), pts(b0));
+  assert.equal(b.hardware['Эксцентриковая стяжка (минификс)'], pts(b));
+  assert.equal(b.hardware['Шкант 8×30'], pts(b));
   const h = drillMap(m, b);
   const bottom = h.get('bottom');
-  assert.ok(bottom.some((x) => x.d === 15 && x.note === 'корпус эксцентрика'));
-  assert.ok(bottom.some((x) => x.d === 8 && x.note === 'шкант'));
+  assert.ok(bottom.some((x) => x.d === 15 && /^корпус эксцентрика/.test(x.note)));
+  assert.ok(bottom.some((x) => x.d === 8 && /^шкант/.test(x.note)));
   assert.ok(!bottom.some((x) => /конфирмат/.test(x.note)));
 });
 

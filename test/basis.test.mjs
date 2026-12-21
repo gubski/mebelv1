@@ -61,7 +61,7 @@ test('базис: из Базиса в «своё» и обратно — мат
   assert.deepEqual(sortBoxes(r2.parts.map((p) => p.box)), sortBoxes(r1.parts.map((p) => p.box)));
   assert.deepEqual(r2.parts.map((p) => p.art).sort(), r1.parts.map((p) => p.art).sort());
   assert.deepEqual(r2.parts.map((p) => p.edges.join()).sort(), r1.parts.map((p) => p.edges.join()).sort());
-  assert.equal(b1.hardware['Конфирмат (по стыкам)'], undefined, 'фурнитура из файла не задваивается');
+  assert.equal(b1.hardware['Конфирмат'], undefined, 'фурнитура из файла не задваивается');
 });
 
 test('базис: не тот файл — понятная ошибка', () => {

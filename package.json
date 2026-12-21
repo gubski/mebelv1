@@ -23,6 +23,7 @@
     "fflate": "^0.8.4",
     "mp4-muxer": "^5.2.2",
     "pdfjs-dist": "^3.11.174",
+    "polygon-clipping": "^0.15.7",
     "three": "^0.187.0",
     "three-gpu-pathtracer": "^0.0.28",
     "three-mesh-bvh": "^0.9.18"

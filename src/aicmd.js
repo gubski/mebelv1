@@ -35,7 +35,7 @@ export function wantsAi(text, parsed) {
 const clamp = (v, a, b) => Math.max(a, Math.min(b, Math.round(+v)));
 const HEX = /^#[0-9a-f]{6}$/i;
 const NUMR = { t: [8, 40], tFront: [8, 40], plinth: [0, 300], legH: [0, 400], topT: [10, 80], topOverFront: [0, 400], gap: [1, 10], shelfSetback: [0, 200] };
-const ENUMR = { base: ['plinth', 'legs', 'none'], top: ['panel', 'countertop'], backMode: ['nail', 'groove'], back: ['0', '1'], joint: ['confirmat', 'cam'], doors: ['hinged', 'slide'], hwSys: ['std', 'blum', 'hettich'] };
+const ENUMR = { base: ['plinth', 'legs', 'none'], top: ['panel', 'countertop'], backMode: ['nail', 'groove', 'rebate'], back: ['0', '1'], joint: ['confirmat', 'cam', 'dowel', 'mix', 'corner', 'screw'], doors: ['hinged', 'slide'], hwSys: ['std', 'blum', 'hettich'] };
 
 function compFrom(c) {
   const fill = ['none', 'rail', 'drawers'].includes(c.fill) ? c.fill : 'none';

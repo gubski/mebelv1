@@ -1,0 +1,253 @@
+# Features
+
+Status of every feature from the task list, judged by what the code does.
+
+`missing` = not there, `partial` = works in part, `done` = works as described. File names are in `src/` unless a folder is given.
+
+## Summary
+
+| Stage | Features | Done | Partial | Missing |
+|---|---|---|---|---|
+| 1 | 76 | 9 | 52 | 15 |
+| 2 | 65 | 17 | 28 | 20 |
+| 3 | 39 | 7 | 16 | 16 |
+
+## CAM: camera and view
+
+| ID | Stage | Status | Files | What is lacking / notes |
+|---|---|---|---|---|
+| CAM-1 | 1 | partial | view3d.js | Mouse and one/two-finger touch work. No separate pencil handling, no visible pan tool. |
+| CAM-2 | 1 | partial | view3d.js viewPreset, index.html | Front, side (right), top, back, 3/4 exist. Left is missing; isometric is a perspective 3/4 view. |
+| CAM-3 | 1 | missing | view3d.js | Only "whole product" zoom exists, not zoom to the selected part. |
+| CAM-4 | 1 | missing | view3d.js | Perspective camera only. |
+| CAM-5 | 1 | partial | view3d.js setLook | Realistic / simple and a transparency slider. No wireframe, no plain solid colour. |
+| CAM-6 | 1 | missing | view3d.js, main.js | Only whole fronts can be hidden (Designer). |
+| CAM-7 | 2 | done | view3d.js setOpen, anim.js | All at once or one by double click; video export too. |
+| CAM-8 | 2 | done | view3d.js look.explode | Slider. |
+| CAM-9 | 2 | missing | view3d.js | No section plane. |
+| CAM-10 | 2 | partial | view3d.js setLook | Dimensions and hardware can be toggled. Holes and banding cannot. |
+| CAM-11 | 2 | missing | - | No saved cameras. |
+| CAM-12 | 3 | partial | view3d.js eyeView | Eye-level view, no walking. |
+| CAM-13 | 3 | missing | - | Needs a phone app or a public web link. |
+
+## EDT: select, move, rotate, copy
+
+| ID | Stage | Status | Files | What is lacking / notes |
+|---|---|---|---|---|
+| EDT-1 | 1 | partial | main.js sel, view3d.js | Click and Cmd/Ctrl-click. No frame selection, no "select all". |
+| EDT-2 | 2 | partial | rules.js sameParts | Only used by the paint brush. |
+| EDT-3 | 1 | partial | view3d.js setMove, scratch.js | Shelves and partitions move on one axis; free models move in 2D views. No general move with a typed distance in 3D. |
+| EDT-4 | 1 | partial | rules.js tilt, scratch.js | Typed tilt around the part's own centre, free models only. No pivot, no 90° button, no live angle. |
+| EDT-5 | 1 | partial | main.js, scratch.js | Typed size for products and free parts. Rule-made parts have read-only sizes; no side dragging in 3D. |
+| EDT-6 | 1 | partial | scratch.js | Mirrored copy across the product middle, free models only. No pickable plane; hand-made holes are not mirrored. |
+| EDT-7 | 1 | partial | scratch.js | Copies through "repeat". No copy / paste, nothing between projects. |
+| EDT-8 | 1 | partial | scratch.js repeat | A row by step, free models only. No grid, circle, or `x25`. |
+| EDT-9 | 3 | missing | - |  |
+| EDT-10 | 1 | partial | scratch.js, designer.js | Grid and edges in 2D views. No midpoints, corners, or snapping in 3D. |
+| EDT-11 | 1 | missing | - |  |
+| EDT-12 | 1 | partial | designer.js | Only "equal shelves" inside a section. |
+| EDT-13 | 1 | missing | - |  |
+| EDT-14 | 2 | missing | - |  |
+| EDT-15 | 2 | missing | - |  |
+| EDT-16 | 1 | missing | - |  |
+| EDT-17 | 2 | missing | - |  |
+| EDT-18 | 1 | done | main.js pushUndo | 100 steps, separate for product and room. |
+| EDT-19 | 1 | partial | scratch.js | Free parts can be deleted, their holes follow. Rule-made parts cannot be deleted one by one. |
+| EDT-20 | 1 | missing | - | Plain number fields only. |
+
+## PNL: panels and shapes
+
+| ID | Stage | Status | Files | What is lacking / notes |
+|---|---|---|---|---|
+| PNL-1 | 1 | partial | scratch.js | Side / shelf / back / door in free models only, not inside a rule-made cabinet. |
+| PNL-2 | 1 | partial | designer.js | Splitting a compartment adds a shelf; no tap-to-fit in 3D, no vertical panel inside a compartment. |
+| PNL-3 | 1 | partial | rules.js | Rule-made cabinets rebuild. In free models neighbours do not adjust. |
+| PNL-4 | 1 | missing | rules.js | Sides always stand outside, top and bottom between them. |
+| PNL-5 | 1 | partial | rules.js | Shelf setback, plinth setback and gaps for a whole product, not per panel. |
+| PNL-6 | 2 | partial | rules.js splitPart | Only automatic splitting of parts longer than the sheet. |
+| PNL-7 | 2 | missing | - |  |
+| PNL-8 | 2 | done | rules.js applyShape, main.js shapeHtml | Each corner on its own. |
+| PNL-9 | 2 | partial | machine.js, designer | Rounded and cut corners and ready outlines. No free drawing of lines and arcs. |
+| PNL-10 | 2 | missing | - | Edge angle is not stored. |
+| PNL-11 | 3 | partial | shape.js, rules.js buildIsland | Only on the kitchen island. |
+| PNL-12 | 2 | missing | - |  |
+| PNL-13 | 2 | partial | rules.js | Plinth and Gola profile. No cornice, no profile along any edge. |
+| PNL-14 | 3 | partial | hardware.js, fittings.js | Legs as hardware only. |
+| PNL-15 | 3 | partial | machine.js | Subtract inside a panel plane only. |
+| PNL-16 | 3 | partial | rules.js | Fluted island cladding and fluted fronts. |
+| PNL-17 | 1 | partial | main.js labelOf, rules.js cutList | Numbered automatically. Only free parts can be renamed. |
+
+## DRL: drilling, grooves and cutouts
+
+| ID | Stage | Status | Files | What is lacking / notes |
+|---|---|---|---|---|
+| DRL-1 | 1 | partial | machine.js, rules.js | Engine and data exist (unfinished work), no screen for it yet. |
+| DRL-2 | 1 | partial | machine.js | Same: engine only. |
+| DRL-3 | 1 | partial | machine.js | Same: engine only. |
+| DRL-4 | 1 | partial | machine.js | Same: engine only. |
+| DRL-5 | 1 | partial | drill.js, machine.js | Automatic 5 / 32 mm rows for adjustable shelves. Rows by hand: engine only. |
+| DRL-6 | 1 | partial | drill.js | Automatic fasteners drill both parts. Hardware added by hand drills only its own part. |
+| DRL-7 | 2 | partial | machine.js mirrorOp | Engine only. |
+| DRL-8 | 2 | missing | - |  |
+| DRL-9 | 3 | missing | - |  |
+| DRL-10 | 1 | partial | rules.js backMode, machine.js | Automatic back groove changes sizes but is not drawn as a groove on the panels. By hand: engine only. |
+| DRL-11 | 2 | missing | - |  |
+| DRL-12 | 1 | partial | machine.js | Engine only. |
+| DRL-13 | 2 | partial | machine.js, rules.js | Hob in the island. Others: engine only. |
+| DRL-14 | 2 | partial | rules.js applyShape | Straight corner cut; no rectangular notch. |
+| DRL-15 | 3 | partial | machine.js | Own outline with depth: engine only. |
+| DRL-16 | 3 | missing | - |  |
+| DRL-17 | 3 | partial | machine.js | A groove can hold it; no ready channel. |
+| DRL-18 | 2 | missing | - |  |
+
+## HRD: hardware and joints
+
+| ID | Stage | Status | Files | What is lacking / notes |
+|---|---|---|---|---|
+| HRD-1 | 1 | partial | libui.js, model.js | A list of hardware with descriptions. No search by type, brand, size, price together. |
+| HRD-2 | 1 | partial | rules.js, drill.js, hardware.js | Confirmat or cam + dowel for the whole product. No plain dowels, no corner brackets, none by joint. |
+| HRD-3 | 1 | partial | rules.js | Fixed 4 per part. Count does not depend on joint length. |
+| HRD-4 | 1 | partial | rules.js joint | All at once only, not one. |
+| HRD-5 | 1 | partial | drill.js | Works for the whole-product switch. |
+| HRD-6 | 2 | missing | - |  |
+| HRD-7 | 1 | partial | rules.js hingeAt, drill.js | Overlay hinge only, count by height. Heights can be stored, no input yet. |
+| HRD-8 | 1 | partial | model.js HW_SYSTEMS | Ball-bearing and concealed, length by depth. No roller slides. |
+| HRD-9 | 1 | partial | model.js HANDLES, drill.js | Many handles, vertical / horizontal, colour. Position and hole spacing are fixed. |
+| HRD-10 | 2 | partial | model.js | Push handle type and soft-close names; no choice per door. |
+| HRD-11 | 2 | done | model.js, hardware.js | Lift doors with Blum / Hettich lifts. |
+| HRD-12 | 1 | partial | rules.js | Legs. No castors on products, no plinth clips. |
+| HRD-13 | 1 | partial | drill.js | Shelf pins. No glass holders, no hidden brackets. |
+| HRD-14 | 2 | partial | fittings.js, rules.js | Anti-tip brackets; wall rail only by hand (engine). |
+| HRD-15 | 2 | done | model.js ACCESSORIES | Rail, trouser rack, baskets, pantograph. |
+| HRD-16 | 3 | partial | model.js, fittings.js | LED strip in hardware list; no drivers. |
+| HRD-17 | 2 | partial | fittings.js | Own item with name and sizes. No 3D file (you asked to drop model import; question for Stage 2). |
+| HRD-18 | 3 | missing | - | Needs supplier files. |
+
+## FIL: doors, drawers and interior parts
+
+| ID | Stage | Status | Files | What is lacking / notes |
+|---|---|---|---|---|
+| FIL-1 | 1 | done | designer.js, rules.js | 1 to 3 leaves per section. |
+| FIL-2 | 1 | done | model.js DOOR_MECH, main.js doorHtml | Left, right, up, down. |
+| FIL-3 | 1 | missing | rules.js | Overlay only. |
+| FIL-4 | 1 | done | rules.js gap | One value for all fronts. |
+| FIL-5 | 2 | done | rules.js slidingDoors | Count, overlap, tracks. |
+| FIL-6 | 3 | partial | rules.js | Folding yes; corner doors no. |
+| FIL-7 | 2 | done | model.js FRONT_STYLES | Glass, reeded glass, aluminium, panel; mirror on door. |
+| FIL-8 | 3 | done | model.js FRONT_STYLES | Shaker, frame, fluted, grooves. |
+| FIL-9 | 1 | done | rules.js | Box, bottom, front, slides. |
+| FIL-10 | 1 | partial | rules.js, designer.js | Equal drawers by count. No own heights. |
+| FIL-11 | 3 | done | rules.js inner |  |
+| FIL-12 | 1 | partial | rules.js | Fixed and adjustable. No glass shelves. |
+| FIL-13 | 1 | partial | layout.js, designer.js | By size or stretching. No typed share. |
+| FIL-14 | 1 | partial | rules.js backMode | Nailed and groove. No rebate. |
+| FIL-15 | 2 | partial | rules.js | Plinth only. |
+| FIL-16 | 2 | partial | rules.js, room.js | Worktop with overhang and hob cutout; no joints. |
+
+## MAT: materials and edge banding
+
+| ID | Stage | Status | Files | What is lacking / notes |
+|---|---|---|---|---|
+| MAT-1 | 1 | partial | model.js DECORS, textures.js | Chipboard decors, wood, marble, metal, fabric looks. Material type is not stored, so plywood, solid wood, glass do not get their own sheets. |
+| MAT-2 | 1 | partial | main.js paint | Brush by click. No dragging. |
+| MAT-3 | 1 | partial | main.js | Body / front as a whole. No "replace A with B". |
+| MAT-4 | 2 | missing | - |  |
+| MAT-5 | 1 | missing | view3d.js, nesting.js | Grain always runs along the long side; cutting has one switch for all. |
+| MAT-6 | 3 | done | view3d.js boxUV | In the 3D picture. |
+| MAT-7 | 1 | partial | library.js, prices.js | Photo with real size, price by sheet. Sheet size and thickness are common for the product. |
+| MAT-8 | 2 | partial | textures.js | Built in per texture, not editable. |
+| MAT-9 | 1 | partial | rules.js, scratch.js | Two values (visible / hidden) for cabinets; each edge only in free models. |
+| MAT-10 | 2 | partial | rules.js | By rule, no one-click action. |
+| MAT-11 | 1 | missing | rules.js cutList, nesting.js | The list shows one size and does not subtract banding. |
+| MAT-12 | 3 | missing | - |  |
+| MAT-13 | 2 | missing | - |  |
+
+## ROM: room and placement
+
+| ID | Stage | Status | Files | What is lacking / notes |
+|---|---|---|---|---|
+| ROM-1 | 2 | partial | room.js | Rectangular rooms only. |
+| ROM-2 | 2 | partial | room.js | Windows, doors, openings. No niches or columns. |
+| ROM-3 | 2 | missing | - |  |
+| ROM-4 | 2 | done | room.js moveItem | Walls, floor, tops, neighbours, collisions. |
+| ROM-5 | 3 | missing | - |  |
+| ROM-6 | 2 | done | room.js APPLIANCES |  |
+| ROM-7 | 3 | partial | packs.js | 60 models, grouped; search in the catalog. Desktop only. |
+| ROM-8 | 3 | partial | ai.js planToRoom | Image / PDF through AI with your key. No tracing by hand, no DWG. |
+| ROM-9 | 3 | missing | - | Needs an iPhone app or RoomPlan export. |
+| ROM-10 | 3 | partial | view3d.js | Studio / day / evening. Lamps cannot be placed. |
+| ROM-11 | 2 | done | view3d.js photo |  |
+| ROM-12 | 3 | partial | anim.js, videoui.js | Video yes; 360° no. |
+
+## TPL: templates and automatic rules
+
+| ID | Stage | Status | Files | What is lacking / notes |
+|---|---|---|---|---|
+| TPL-1 | 1 | done | model.js PRODUCTS | 112 ready products. |
+| TPL-2 | 1 | done | rules.js, layout.js | Everything rebuilds. |
+| TPL-3 | 2 | partial | main.js openWizard | One form. |
+| TPL-4 | 2 | missing | - |  |
+| TPL-5 | 2 | done | layout.js | Fixed / stretch per section. |
+| TPL-6 | 2 | missing | - | Rules live in each project only. |
+| TPL-7 | 1 | missing | - |  |
+| TPL-8 | 2 | partial | designer.js | Section and compartment presets. |
+| TPL-9 | 3 | partial | ai.js, aicmd.js | Works with your own AI key. |
+| TPL-10 | 3 | missing | - |  |
+
+## CHK: error checks
+
+| ID | Stage | Status | Files | What is lacking / notes |
+|---|---|---|---|---|
+| CHK-1 | 1 | partial | checks.js checkFree | Free models only, tilted parts skipped. |
+| CHK-2 | 1 | done | rules.js, checks.js | With a fix. |
+| CHK-3 | 1 | missing | - |  |
+| CHK-4 | 1 | missing | - |  |
+| CHK-5 | 1 | missing | - |  |
+| CHK-6 | 2 | partial | room.js | Passages in a room; not door against door. |
+| CHK-7 | 2 | partial | checks.js | Drawer depth, width, height. |
+| CHK-8 | 2 | partial | rules.js hinges | Count follows height, not weight. |
+| CHK-9 | 3 | done | checks.js sag |  |
+| CHK-10 | 3 | done | rules.js tipBrackets, room.js |  |
+| CHK-11 | 2 | done | checks.js, main.js | List, highlight, fixes. |
+
+## OUT: drawings, cutting, CNC and price
+
+| ID | Stage | Status | Files | What is lacking / notes |
+|---|---|---|---|---|
+| OUT-1 | 1 | partial | view3d.js dims | Overall size only. No inner or manual dimensions. |
+| OUT-2 | 1 | partial | export.js, rules.js cutList | Everything except the separate cut size. |
+| OUT-3 | 1 | done | export.js, costs.js |  |
+| OUT-4 | 1 | partial | workshop.js drawingSvg, partHolesSvg | Holes and dimensions; hand-made cutouts, grooves and banding are not drawn yet. |
+| OUT-5 | 2 | partial | workshop.js, assembly.js | Front / side views and numbered exploded view; no sections. |
+| OUT-6 | 3 | done | assembly.js |  |
+| OUT-7 | 2 | done | nesting.js |  |
+| OUT-8 | 2 | done | workshop.js |  |
+| OUT-9 | 3 | missing | - |  |
+| OUT-10 | 3 | missing | - | Curved parts are nested as rectangles. |
+| OUT-11 | 3 | partial | export.js | DXF R12 with drill layers. |
+| OUT-12 | 3 | missing | - |  |
+| OUT-13 | 2 | done | barcode.js |  |
+| OUT-14 | 2 | done | costs.js, prices.js |  |
+| OUT-15 | 2 | done | prices.js quoteHtml |  |
+| OUT-16 | 2 | partial | prices.js supplierText | One supplier text, not grouped by supplier. |
+| OUT-17 | 3 | missing | - |  |
+
+## PRJ: project, files and sharing
+
+| ID | Stage | Status | Files | What is lacking / notes |
+|---|---|---|---|---|
+| PRJ-1 | 1 | partial | projects.js, main.js | Autosave 1.5 s after each change. Not verified after a crash; undo history is lost on reload. |
+| PRJ-2 | 2 | missing | - |  |
+| PRJ-3 | 1 | partial | main.js treeModel | Select only. No rename, no hide. |
+| PRJ-4 | 1 | partial | main.js selHtml | Shelf height, material, doors, shape are editable; size, position, edges are read-only for rule-made parts. |
+| PRJ-5 | 2 | partial | basis.js | Basis .b3d only. Other formats were dropped on your decision. |
+| PRJ-6 | 2 | partial | export.js, prices.js | PNG, CSV, DXF, SVG, print to PDF, glTF for Blender. No XLSX, STEP. |
+| PRJ-7 | 2 | missing | - | Needs hosting. |
+| PRJ-8 | 3 | missing | - |  |
+| PRJ-9 | 3 | partial | syncfs.cjs | Shared folder with conflict protection, not simultaneous editing. |
+| PRJ-10 | 3 | missing | - |  |
+| PRJ-11 | 2 | missing | - | Phone layout only. |
+| PRJ-12 | 2 | partial | main.js | Undo, delete, Esc. No list. |
+| PRJ-13 | 3 | missing | - |  |
+| PRJ-14 | 2 | partial | i18n.js | Russian and English; mm only. |
+| PRJ-15 | 3 | done | build | Works without internet. |

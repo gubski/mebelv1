@@ -102,8 +102,8 @@ export function planRequest({ want, H, comment } = {}) {
 export const CMD_RULES = {
   t: 'толщина ЛДСП корпуса, мм', tFront: 'толщина фасадов, мм', base: 'основание: plinth (цоколь), legs (опоры), none (без)',
   plinth: 'высота цоколя, мм', legH: 'высота опор, мм', top: 'верх: panel (крышка ЛДСП) или countertop (столешница)',
-  topT: 'толщина столешницы, мм', topOverFront: 'свес столешницы спереди, мм', backMode: 'задняя стенка: nail (на гвоздях) или groove (в паз)',
-  back: 'задняя стенка: 1 есть, 0 нет', joint: 'соединение: confirmat (конфирматы) или cam (эксцентрики)', doors: 'двери: hinged (распашные) или slide (купе)',
+  topT: 'толщина столешницы, мм', topOverFront: 'свес столешницы спереди, мм', backMode: 'задняя стенка: nail (на гвоздях), groove (в паз) или rebate (в четверть)',
+  back: 'задняя стенка: 1 есть, 0 нет', joint: 'соединение: confirmat (конфирматы), cam (эксцентрики), dowel (шканты), mix (конфирмат + шкант), corner (уголки) или screw (саморезы)', doors: 'двери: hinged (распашные) или slide (купе)',
   hwSys: 'фурнитура: std, blum или hettich', gap: 'зазор между фасадами, мм', shelfSetback: 'отступ полок от фасада, мм',
 };
 const list = (o, f = (x) => x.name) => Object.entries(o).map(([k, v]) => `${k} (${f(v)})`).join(', ');

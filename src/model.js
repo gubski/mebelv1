@@ -3,6 +3,8 @@
 // Стол = столешница + опоры + царга (отдельный набор правил).
 import { matOfKey } from './packs.js';
 import { EGGER, EGGER_NAMES } from './egger.js';
+import { JOINTS } from './joints.js';
+import { fitName } from './fittings.js';
 
 export const DECORS = {
   white: { name: 'Белый', color: '#f2f1ed' },
@@ -455,7 +457,9 @@ export function migrate(m) {
   m.paint ||= {};
   m.decor ||= { body: 'white', front: 'white' };
   m.rules = { ...(m.type === 'table' ? DEFAULT_TABLE : m.type === 'free' ? DEFAULT_FREE : DEFAULT_RULES), ...(m.rules || {}) };
-  if (m.type === 'free') { m.free ||= []; m.hwFree ||= []; }
+  m.free ||= []; // в шкафу — детали, добавленные вручную
+  if (m.type === 'free') m.hwFree ||= [];
+  m.ops ||= {}; m.fit ||= []; m.edit ||= {}; m.joints ||= {}; m.groups ||= [];
   m.sections ||= [];
   m.style = { ...STYLE_DEFAULT, ...(m.style || {}) };
   m.doorCfg ||= {};
@@ -497,15 +501,20 @@ export function normalizeFree(m) {
 // Разобрать готовое изделие в отдельные детали (правила больше не действуют, зато можно двигать что угодно).
 export function toFree(m, built) {
   const parts = built.parts;
-  const auto = new Set(['Петля накладная', 'Конфирмат', ...Object.values(HANDLES).map((h) => h.hw)]);
+  // крепёж стыков, петли, ручки и своя фурнитура пересчитаются сами — в список «вручную» не кладём
+  const auto = new Set(['Петля накладная', hwName(m, 'Петля накладная'), ...Object.values(JOINTS).flatMap((j) => j.hw.map(([n]) => n)), ...(m.fit || []).map((f) => fitName(f)), ...Object.values(HANDLES).map((h) => h.hw)]);
   const hwFree = Object.entries(built.hardware).filter(([k]) => !auto.has(k)).map(([name, n]) => ({ name, n }));
   const thin = (p) => { const [, , , w, h, d] = p.box; const ds = [w, h, d].map((v) => Math.abs(v - p.T)); return 'xyz'[ds.indexOf(Math.min(...ds))]; };
-  const paint = {}, shape = {};
+  const paint = {}, shape = {}, ops = {}, ids = new Map();
   const free = parts.map((p) => {
     const fp = freePart({ name: p.name, mat: p.mat, ax: thin(p), box: [...p.box], edges: [...p.edges], role: p.name === 'Дверь' && p.hinge ? 'door' : 'panel', hinge: p.hinge });
     if (m.paint?.[p.key]) paint[fp.id] = m.paint[p.key];
     if (m.shape?.[p.key]) shape[fp.id] = JSON.parse(JSON.stringify(m.shape[p.key]));
+    if (m.ops?.[p.key]?.length) ops[fp.id] = JSON.parse(JSON.stringify(m.ops[p.key]));
+    ids.set(p.key, fp.id);
     return fp;
   });
-  return { ...m, version: 2, kind: 'free', type: 'free', rules: { ...DEFAULT_FREE, t: m.rules.t || 18 }, sections: [], doorCfg: {}, paint, shape, free, hwFree };
+  // фурнитура, поставленная вручную, переезжает вместе с деталями (и снова посчитается сама)
+  const fit = (m.fit || []).filter((f) => ids.has(f.key)).map((f) => ({ ...JSON.parse(JSON.stringify(f)), key: ids.get(f.key) }));
+  return { ...m, version: 2, kind: 'free', type: 'free', rules: { ...DEFAULT_FREE, t: m.rules.t || 18 }, sections: [], doorCfg: {}, paint, shape, ops, fit, free, hwFree };
 }

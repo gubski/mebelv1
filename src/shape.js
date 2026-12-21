@@ -126,5 +126,3 @@ export function panelOutline(U, V, corners, step = 8) {
   const out = pts.filter((p, i) => { const q = pts[(i + 1) % pts.length]; return Math.hypot(p[0] - q[0], p[1] - q[1]) > 0.01; });
   return { pts: out, fixed, corners: c };
 }
-// Контур для раскроя (u — вдоль длины L, v — вдоль ширины Wd): если деталь длиннее по v — поворот на 90°.
-export const toCutCoords = (pts, U, V) => (U >= V ? pts.map(([u, v]) => [u, v]) : pts.map(([u, v]) => [v, U - u]));

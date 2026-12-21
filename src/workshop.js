@@ -6,7 +6,7 @@ import { cutList } from './rules.js';
 import { nestGroups } from './nesting.js';
 import { code128Svg } from './barcode.js';
 import { assemblySvg, assemblySteps } from './assembly.js';
-import { drillMap } from './drill.js';
+import { drillMap, holeCount } from './drill.js';
 import { MAT_NAMES, matName } from './export.js';
 
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -284,7 +284,7 @@ export function drawingSvg(m, built, view, withFronts = true) {
   // деталь со срезанными/скруглёнными углами видна плоскостью — рисуем её контур
   const VIEW_AX = { front: 2, side: 0, top: 1 };
   const faceOn = (p) => p.face && !p.tilt && p.face.ax === VIEW_AX[view];
-  const facePts = (p) => { const b = p.box; return p.face.pts.map(([u, v]) => (view === 'front' ? [b[0] + u, Y(b[1] + v)] : view === 'side' ? [b[2] + v, Y(b[1] + u)] : [b[0] + u, b[2] + v])); };
+  const facePts = (p, pts = p.face.pts) => { const b = p.box; return pts.map(([u, v]) => (view === 'front' ? [b[0] + u, Y(b[1] + v)] : view === 'side' ? [b[2] + v, Y(b[1] + u)] : [b[0] + u, b[2] + v])); };
   if (view === 'front') {
     dimH(0, m.W, Y(minY), fx(m.W), 1.6);
     dimV(Y(maxY), Y(minY), minX, fx(maxY - minY), -1.6);

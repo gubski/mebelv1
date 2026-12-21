@@ -1,6 +1,7 @@
 import { lang, setLang, tr } from './i18n.js';
 import { ISLAND_ENDS, ISLAND_DEFAULT, FRONT_STYLES, HANDLES, HW_SYSTEMS, exampleWardrobe, newProduct, migrate, compartment, newId, presetSection, TEXTURES, splitFinish, joinFinish, effTex, LIB_TEX_NAMES, DOOR_SYSTEMS, DOOR_MECH, HANDLE_DIRS, DECORS, BRAND_DECORS, linkDecorPhotos, FILLS, FRONTS, BASES, TOPS, PRODUCTS, SECTION_PRESETS, DEFAULT_RULES, DEFAULT_TABLE, DEFAULT_FREE, productOptions, normalizeFree, fromBasis } from './model.js';
 import { solve, setSectionWidth, setCompHeight } from './layout.js';
+import { JOINT_NAMES, JOINTS as JOINT_KINDS } from './joints.js';
 import { build, cutList, sameParts, decorInfo, slideCount, thickAx, TILT_AX } from './rules.js';
 import { CORNER_NAMES, faceAxes, panelOutline } from './shape.js';
 import { ensureConsent, openLegal } from './legal.js';
@@ -371,8 +372,8 @@ const selParts = () => sel.map((k) => built.parts.find((p) => p.key === k)).filt
 function setSel(keys) { sel = keys; hwSel = null; node = null; view.select(hiIds()); renderPanel(); renderSpecs(); }
 
 // ---------- Левая панель ----------
-const JOINTS = { confirmat: 'Конфирмат', cam: 'Эксцентрик + шкант (разборная)' };
-const BACK_MODES = { nail: 'Накладная, на гвоздях', groove: 'В паз (скрытая)' };
+const JOINTS = Object.fromEntries(Object.entries(JOINT_NAMES).filter(([k]) => k !== 'none'));
+const BACK_MODES = { nail: 'Накладная, на гвоздях', groove: 'В паз (скрытая)', rebate: 'В четверть (заподлицо)' };
 const opt = (obj, cur) => Object.entries(obj).map(([k, v]) => `<option value="${k}" ${k === cur ? 'selected' : ''}>${esc(typeof v === 'string' ? v : v.name)}</option>`).join('');
 const lock = (fixed, act, attrs) => `<button class="lock ${fixed ? 'on' : ''}" data-act="${act}" ${attrs} title="${fixed ? 'Зафиксировано' : 'Тянется'}" aria-pressed="${fixed}">${fixed ? 'фикс' : 'тянется'}</button>`;
 const numIn = (label, k, v, act = 'rule') => `<label>${label}<input type="number" step="any" data-act="${act}" data-k="${k}" value="${v}"></label>`;

@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { tr } from './i18n.js';
+import { faceGeometry } from './facegeo.js';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { TransformControls } from 'three/examples/jsm/controls/TransformControls.js';
@@ -18,7 +19,7 @@ import { handlePlace } from './drill.js';
 import { FRONT_STYLES, HANDLES, GOLA } from './model.js';
 import { flatProfile } from './shape.js';
 import { roomProps } from './props.js';
-import { hardwarePlace } from './hardware.js';
+import { hardwarePlace, fitPlace } from './hardware.js';
 
 const S = 0.001; // мм → метры
 
@@ -263,7 +264,7 @@ export function createView(host, { onPick, onHolo = () => {}, onMove = () => {},
     // на всё изделие (соседние фасады продолжают друг друга), остальные — свой кусок листа
     if (mat.map && mat.userData.tk) {
       const ts = texSet(mat.userData.tk), dims = [w, h, d], thin = dims.indexOf(Math.min(...dims));
-      const grain = p.grain ?? [0, 1, 2].filter((k) => k !== thin).sort((a, b) => dims[b] - dims[a] || (a === 1 ? -1 : 1))[0];
+      const gx = [0, 1, 2].filter((k) => k !== thin).sort((a, b) => dims[b] - dims[a] || (a === 1 ? -1 : 1)), grain = typeof p.grain === 'number' ? p.grain : gx[p.grain === 'w' ? 1 : 0];
       const front = p.mat === 'front' || p.mat === 'top';
       boxUV(geo, { size: dims, org: front ? [x, y, z] : [0, 0, 0], grain, tile: ts.tile, shift: front ? [0, 0] : hashShift(p.id || p.key, ts.tile), S });
     }
@@ -276,27 +277,12 @@ export function createView(host, { onPick, onHolo = () => {}, onMove = () => {},
     meshes.push(mesh);
     return mesh;
   };
-  // плоская деталь с формой (срезанные/скруглённые углы, косой торец): контур в плоскости детали,
-  // вытянутый на толщину по оси p.face.ax. Перестановка осей чётная (циклическая) — грани не выворачиваются.
-  const CYC = { 2: [0, 1, 2], 0: [1, 2, 0], 1: [2, 0, 1] }; // локальные (a, b, толщина) → оси мира
+  // плоская деталь с формой и обработкой: контур, вырезы, отверстия, пазы (facegeo.js)
   const addFace = (p, [x, y, z, w, h, d], mat) => {
-    const { ax, pts } = p.face, map = CYC[ax], size = [w, h, d];
-    // контур задан в (u, v) — по порядку осей x → y → z; для толщины по y локальные (a, b) = (z, x)
-    const ab = ax === 1 ? pts.map(([u, v]) => [v, u]) : pts;
-    const sh = new THREE.Shape(ab.map(([a, b]) => new THREE.Vector2(a * S, b * S)));
-    const geo = new THREE.ExtrudeGeometry(sh, { depth: size[ax] * S, steps: 1, curveSegments: 1, bevelEnabled: false });
-    for (const name of ['position', 'normal']) {
-      const at = geo.attributes[name], arr = at.array;
-      for (let i = 0; i < at.count; i++) {
-        const l = [arr[i * 3], arr[i * 3 + 1], arr[i * 3 + 2]], o = [0, 0, 0];
-        for (let k = 0; k < 3; k++) o[map[k]] = l[k] - (name === 'position' ? (size[map[k]] * S) / 2 : 0);
-        arr[i * 3] = o[0]; arr[i * 3 + 1] = o[1]; arr[i * 3 + 2] = o[2];
-      }
-      at.needsUpdate = true;
-    }
+    const { ax } = p.face, size = [w, h, d], { geo, lines } = faceGeometry(p.face, size, S);
     if (mat.map && mat.userData.tk) {
       const ts = texSet(mat.userData.tk), thin = ax;
-      const grain = p.grain ?? [0, 1, 2].filter((k) => k !== thin).sort((a, b) => size[b] - size[a] || (a === 1 ? -1 : 1))[0];
+      const gx = [0, 1, 2].filter((k) => k !== thin).sort((a, b) => size[b] - size[a] || (a === 1 ? -1 : 1)), grain = typeof p.grain === 'number' ? p.grain : gx[p.grain === 'w' ? 1 : 0];
       const front = p.mat === 'front' || p.mat === 'top';
       boxUV(geo, { size, org: front ? [x, y, z] : [0, 0, 0], grain, tile: ts.tile, shift: front ? [0, 0] : hashShift(p.id || p.key, ts.tile), S });
     }
@@ -304,7 +290,7 @@ export function createView(host, { onPick, onHolo = () => {}, onMove = () => {},
     mesh.position.set((x + w / 2 - curM.W / 2) * S, (y + h / 2) * S, (z + d / 2 - curM.D / 2) * S);
     mesh.castShadow = mesh.receiveShadow = true;
     mesh.userData.part = p;
-    mesh.add(new THREE.LineSegments(new THREE.EdgesGeometry(geo, 30), edgeMat));
+    mesh.add(new THREE.LineSegments(lines, edgeMat));
     target.add(mesh);
     meshes.push(mesh);
     return mesh;
@@ -351,17 +337,18 @@ export function createView(host, { onPick, onHolo = () => {}, onMove = () => {},
       const isFrontPanel = p.name === 'Дверь' || p.name === 'Фасад ящика';
       let mesh = null;
       if (p.prism) addPrism(pp, p.prism, matFor(p));
-      else if (p.face) mesh = addFace(pp, p.box, matFor(p));
+      // рельефный фасад с одними сверлениями остаётся рельефным; вырезы и форма — плоская деталь с контуром
+      else if (p.face && !(isFrontPanel && style !== 'flat' && !p.outline)) mesh = addFace(pp, p.box, matFor(p));
       else if (!isFrontPanel || style === 'flat') mesh = addBox(pp, p.box, matFor(p));
       else frontStyled(pp, style, addBox);
       // наклонная деталь («С нуля»): поворот вокруг своего центра
-      if (mesh && p.tilt) mesh.rotation[p.tilt.ax] = (p.tilt.deg * Math.PI) / 180;
+      if (mesh && p.tilt) { if (p.tilt.q) mesh.quaternion.set(...p.tilt.q); else mesh.rotation[p.tilt.ax] = (p.tilt.deg * Math.PI) / 180; }
       if (p.mirror) addBox(pp, [p.box[0] + 40, p.box[1] + 60, p.box[2] + p.box[5], p.box[3] - 80, p.box[4] - 120, 2], mirrorMat, false);
       if (isFrontPanel && fronts !== 'hidden') addHandle(m, p, target);
     }
     target = root;
     for (const e of built.extras) addExtra(m, e);
-    if (!roomMode) drawHardware(m, built, byKey);
+    drawHardware(m, built, byKey);
   }
   // Фурнитура в 3D: петли, направляющие, конфирматы, эксцентрики, шканты, полкодержатели.
   // Петля и внутренняя шина направляющей лежат в держателе своей двери/ящика — открываются вместе с ними.
@@ -375,12 +362,18 @@ export function createView(host, { onPick, onHolo = () => {}, onMove = () => {},
     nickel: new THREE.MeshStandardMaterial({ color: '#d5d8dd', metalness: 0.85, roughness: 0.22 }),
     cap: new THREE.MeshStandardMaterial({ color: '#8f949b', metalness: 0.1, roughness: 0.5 }),
     screw: new THREE.MeshStandardMaterial({ color: '#7d828a', metalness: 0.75, roughness: 0.35 }),
+    black: new THREE.MeshStandardMaterial({ color: '#2a2b2e', metalness: 0.6, roughness: 0.4 }),
+    brass: new THREE.MeshStandardMaterial({ color: '#c39a4e', metalness: 0.85, roughness: 0.28 }),
+    white: new THREE.MeshStandardMaterial({ color: '#f4f3ef', roughness: 0.45 }),
+    glow: new THREE.MeshStandardMaterial({ color: '#fff3d6', emissive: '#ffd79a', emissiveIntensity: 1.6 }),
   };
   for (const mt of Object.values(HWM)) mt.userData.keep = true;
   let hwItems = [];
   function drawHardware(m, built, byKey) {
-    hwItems = hardwarePlace(m, built);
-    hwItems.forEach((h, i) => {
+    // в помещении крепёж не рисуем, только фурнитуру, поставленную вручную (она часть вида)
+    const list = roomMode ? fitPlace(m, built) : hardwarePlace(m, built);
+    if (!roomMode) hwItems = list;
+    list.forEach((h, i) => {
       const g = new THREE.Group(), part = { id: `hw:${i}`, key: `hw:${i}`, name: h.name, hw: h, mat: 'hw', group: 'Фурнитура' };
       g.userData.hwGroup = true;
       for (const pr of h.prims) {
@@ -400,10 +393,15 @@ export function createView(host, { onPick, onHolo = () => {}, onMove = () => {},
         }
         mesh.castShadow = true;
         mesh.userData.part = part; mesh.userData.hw = true;
+        // фурнитура, поставленная вручную: примитивы в местных координатах, место и направления — в frame
+        if (h.frame) {
+          const f = h.frame, off = P(0, 0, 0), M = new THREE.Matrix4().makeBasis(new THREE.Vector3(...f.A), new THREE.Vector3(...f.B), new THREE.Vector3(...f.N)).setPosition(P(...f.o));
+          mesh.position.sub(off); mesh.updateMatrix(); mesh.applyMatrix4(M);
+        }
         g.add(mesh); meshes.push(mesh);
       }
       (h.key && byKey.get(h.key) || root).add(g);
-      hwGroups.push(g);
+      if (!h.fit) hwGroups.push(g);
     });
   }
   let hwGroups = [];

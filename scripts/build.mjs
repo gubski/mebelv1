@@ -24,7 +24,8 @@ const workerBundle = {
 
 // Лицензии сторонних библиотек, встроенных в файл (MIT/Apache требуют приложить текст лицензии):
 // import LIC from 'virtual:licenses' → [{name, version, license, url, text}].
-const BUNDLED = [['three', 'https://threejs.org'], ['fflate', 'https://github.com/101arrowz/fflate'], ['pdfjs-dist', 'https://mozilla.github.io/pdf.js/'],
+const BUNDLED = [['polygon-clipping', 'https://github.com/mfogel/polygon-clipping'], ['splaytree', 'https://github.com/w8r/splay-tree'], ['robust-predicates', 'https://github.com/mourner/robust-predicates'],
+  ['three', 'https://threejs.org'], ['fflate', 'https://github.com/101arrowz/fflate'], ['pdfjs-dist', 'https://mozilla.github.io/pdf.js/'],
   ['@anthropic-ai/sdk', 'https://github.com/anthropics/anthropic-sdk-typescript'], ['@opentelemetry/api', 'https://github.com/open-telemetry/opentelemetry-js'],
   ['standardwebhooks', 'https://github.com/standard-webhooks/standard-webhooks'], ['@stablelib/base64', 'https://github.com/StableLib/stablelib'], ['fast-sha256', 'https://github.com/dchest/fast-sha256-js'],
   ['three-gpu-pathtracer', 'https://github.com/gkjohnson/three-gpu-pathtracer'], ['three-mesh-bvh', 'https://github.com/gkjohnson/three-mesh-bvh'], ['mp4-muxer', 'https://github.com/Vanilagy/mp4-muxer'],

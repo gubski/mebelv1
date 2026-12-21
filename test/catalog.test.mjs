@@ -33,7 +33,7 @@ test('с нуля: коробка — 5 деталей, крепёж по сты
   const { b, issues } = run(m);
   assert.equal(b.parts.length, 5);
   assert.deepEqual([m.W, m.H, m.D], [700, 800, 350]);
-  assert.equal(b.hardware['Конфирмат (по стыкам)'], 8); // 4 угла × 2
+  assert.equal(b.hardware['Конфирмат'], 8); // 4 угла × 2
   assert.ok(b.hardware['Саморез для задней стенки'] > 0);
   assert.equal(issues.length, 0);
   m.hwFree.push({ name: 'Ручка-кнопка', n: 2 });
