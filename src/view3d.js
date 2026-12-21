@@ -1,3 +1,4 @@
+import { compAt, sectionAt } from './cfg.js';
 import { innerDims, manualDims } from './dims.js';
 import * as THREE from 'three';
 import { tr } from './i18n.js';
@@ -25,7 +26,7 @@ import { createEdit3d } from './edit3d.js';
 
 const S = 0.001; // мм → метры
 
-export function createView(host, { onPick, onHolo = () => {}, onMove = () => {}, roomDrag = null, onEdit = null, onLive = () => {}, panelAt = () => null, onDbl = () => false }) {
+export function createView(host, { onPick, onHolo = () => {}, onMove = () => {}, roomDrag = null, onEdit = null, onLive = () => {}, panelAt = () => null, onDbl = () => false, onDim = null, onAdd = null }) {
   const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
   renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
   renderer.shadowMap.enabled = true;
@@ -162,25 +163,25 @@ export function createView(host, { onPick, onHolo = () => {}, onMove = () => {},
     const { W, H, D } = m, off = Math.max(80, Math.max(W, H) * 0.05), tk = off * 0.35, lab = Math.max(W, H, D) * 0.035 * S;
     const V = (x, y, z) => new THREE.Vector3((x - W / 2) * S, y * S, (z - D / 2) * S);
     const seg = (pts) => { const l = new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints(pts), dimMat); l.renderOrder = 10; dimsG.add(l); };
-    const put = (text, v) => { const sp = dimLabel(text, lab); sp.position.copy(v); dimsG.add(sp); };
+    const put = (text, v, k) => { const sp = dimLabel(text, lab); sp.userData.dim = { path: k, v: m[k] }; sp.position.copy(v); dimsG.add(sp); };
     if (look.dims) {
     // ширина — спереди внизу
     const zw = D + off;
     seg([V(0, 0, D), V(0, 0, zw + tk), V(W, 0, D), V(W, 0, zw + tk), V(0, 0, zw), V(W, 0, zw), V(-tk, 0, zw + tk), V(tk, 0, zw - tk), V(W - tk, 0, zw + tk), V(W + tk, 0, zw - tk)]);
-    put(`${Math.round(W)}`, V(W / 2, 0, zw + off * 0.6));
+    put(`${Math.round(W)}`, V(W / 2, 0, zw + off * 0.6), 'W');
     // высота — справа спереди
     const xh = W + off;
     seg([V(W, 0, D), V(xh + tk, 0, D), V(W, H, D), V(xh + tk, H, D), V(xh, 0, D), V(xh, H, D), V(xh - tk, -tk, D), V(xh + tk, tk, D), V(xh - tk, H - tk, D), V(xh + tk, H + tk, D)]);
-    put(`${Math.round(H)}`, V(xh + off * 0.9, H / 2, D));
+    put(`${Math.round(H)}`, V(xh + off * 0.9, H / 2, D), 'H');
     // глубина — справа сверху
     seg([V(W, H, 0), V(xh + tk, H, 0), V(xh, H, 0), V(xh, H, D), V(xh - tk, H, -tk), V(xh + tk, H, tk), V(xh - tk, H, D - tk), V(xh + tk, H, D + tk)]);
-    put(`${Math.round(D)}`, V(xh + off * 0.9, H + off * 0.3, D / 2));
+    put(`${Math.round(D)}`, V(xh + off * 0.9, H + off * 0.3, D / 2), 'D');
     }
     // внутренние: ширины секций и высоты отсеков; поставленные вручную
     const own = (d, mat, k) => {
       const A = V(...d.a), B = V(...d.b), l = new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints([A, B]), mat); l.renderOrder = 10; dimsG.add(l);
       for (const q of [A, B]) { const s = new THREE.Mesh(dotGeo, dotMat[mat === dimMat ? 0 : 1]); s.position.copy(q); s.scale.setScalar(lab * 0.09); s.renderOrder = 10; dimsG.add(s); }
-      const sp = dimLabel(String(d.v).replace('.', ','), lab * k); sp.position.copy(A).add(B).multiplyScalar(0.5); dimsG.add(sp);
+      const sp = dimLabel(String(d.v).replace('.', ','), lab * k); if (d.node) sp.userData.dim = { node: d.node, v: d.v }; sp.position.copy(A).add(B).multiplyScalar(0.5); dimsG.add(sp);
     };
     if (look.dimsIn) innerDims(m, off).forEach((d) => own(d, dimMat, 0.72));
     if (built) manualDims(m, built.parts).forEach((d) => own(d, manMat, 0.8));
@@ -258,7 +259,7 @@ export function createView(host, { onPick, onHolo = () => {}, onMove = () => {},
       u.kind = 'door'; u.okey = pre + p.key; u.rot = 'slide'; u.track = p.track;
       u.amt = (p.track ? -1 : p.slot < p.count - 1 ? 1 : -1) * p.slideW * S;
     }
-    const dk = /^(s\d+-c\d+-([di])\d+)-/.exec(p.key || '');
+    const dk = /^(s\d.*-c\d+-([di])\d+)-/.exec(p.key || '');
     if (dk) {
       const side = built0.parts.find((q) => q.key === `${dk[1]}-side-l`);
       u.kind = 'drawer'; u.slide = (side ? side.box[5] : 400) * (dk[2] === 'i' ? 0.55 : 0.7) * S;
@@ -634,6 +635,7 @@ export function createView(host, { onPick, onHolo = () => {}, onMove = () => {},
     if (on && selected) selected = null;
   }
   function setHolo(on) {
+    if (on) setLevel(null);
     if (holo.on === on) return;
     holo.on = on;
     holoApply(on);
@@ -1104,8 +1106,9 @@ export function createView(host, { onPick, onHolo = () => {}, onMove = () => {},
   }
 
   // ---------- Вид: разлёт деталей и прозрачность (ползунки) ----------
-  const look = { explode: 0, ghost: 0, dims: false, hw: true, wire: false };
+  const look = { explode: 0, ghost: 0, dims: false, hw: true, wire: false, fade: true };
   function applyLook() {
+    unfade();
     dimsG.visible = !roomMode && !holo.on && !look.explode;
     const k = look.explode;
     const c = new THREE.Vector3(0, curM ? curM.H * S * 0.5 : 1, 0);
@@ -1131,6 +1134,7 @@ export function createView(host, { onPick, onHolo = () => {}, onMove = () => {},
         mt.transparent = true; mt.opacity = Math.min(mt.userData.op0, 1 - 0.85 * look.ghost); mt.depthWrite = look.ghost < 0.3;
       } else if (mt.userData.op0 !== undefined) { mt.opacity = mt.userData.op0; mt.transparent = mt.userData.op0 < 1; mt.depthWrite = mt.userData.op0 >= 1; delete mt.userData.op0; }
     }
+    refade();
   }
 
   let baseDist = 1, onZoom = () => {};
@@ -1187,6 +1191,7 @@ export function createView(host, { onPick, onHolo = () => {}, onMove = () => {},
   // id — одна деталь или список (подсветка всех деталей, к которым относится ошибка)
   function select(id) {
     if (holo.on) return;
+    unfade();
     selected = id;
     const ids = new Set(Array.isArray(id) ? id : [id]);
     for (const mesh of meshes) {
@@ -1199,10 +1204,45 @@ export function createView(host, { onPick, onHolo = () => {}, onMove = () => {},
       }
       if (!on && mesh.userData.base) { if (mesh.userData.asset) [mesh.material].flat().forEach((mt) => mt.dispose()); mesh.material = mesh.userData.base; mesh.userData.base = null; }
     }
+    refade();
   }
 
+  // ---------- Уровень: рамка вокруг выбранного узла, всё, что вне уровня, приглушено ----------
+  let level = null;
+  const lvlG = new THREE.Group(), lvlMat = new THREE.LineBasicMaterial({ color: '#5c7a67', depthTest: false, transparent: true }), faded = new WeakMap();
+  lvlG.renderOrder = 9; scene.add(lvlG);
+  const fadeOf = (mt) => { let f = faded.get(mt); if (!f) { f = mt.clone(); f.transparent = true; f.opacity = Math.min(mt.opacity, 0.13); f.depthWrite = false; f.userData = { ...mt.userData, keep: true }; faded.set(mt, f); } return f; };
+  function unfade() { for (const q of meshes) if (q.userData.full) { q.material = q.userData.full; q.userData.full = null; q.castShadow = q.userData.cs; } }
+  function refade() {
+    const on = level && !roomMode && !holo.on && curM;
+    lvlG.visible = !!on;
+    if (!on || !level.keep) return;
+    for (const q of meshes) {
+      const p = q.userData.part, h = p?.hw;
+      if (q.userData.full || q.userData.base || !p) continue;
+      if (h ? (h.joint ? h.joint.split('|').some((k) => level.keep.has(k)) : h.key && level.keep.has(h.key)) : level.keep.has(p.key) || !p.key || /^extra-/.test(p.key)) continue;
+      q.userData.full = q.material; q.userData.cs = q.castShadow; q.castShadow = false;
+      q.material = Array.isArray(q.material) ? q.material.map(fadeOf) : fadeOf(q.material);
+    }
+  }
+  // «+» в пустом отсеке: щелчок — что туда поставить
+  const plus = (() => { const c = document.createElement('canvas'); c.width = c.height = 128; const g = c.getContext('2d'); g.fillStyle = '#5c7a67'; g.beginPath(); g.arc(64, 64, 58, 0, 7); g.fill(); g.strokeStyle = '#fff'; g.lineWidth = 10; g.lineCap = 'round'; g.beginPath(); g.moveTo(64, 36); g.lineTo(64, 92); g.moveTo(36, 64); g.lineTo(92, 64); g.stroke(); const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return new THREE.SpriteMaterial({ map: t, depthTest: false, transparent: true, toneMapped: false }); })();
+  function setLevel(o) {
+    unfade(); level = o;
+    lvlG.children.forEach((c) => { if (!c.isSprite) c.geometry.dispose(); }); lvlG.clear();
+    for (const a of (curM && o?.adds) || []) { const q = new THREE.Sprite(plus); q.position.set((a.at[0] - curM.W / 2) * S, a.at[1] * S, (a.at[2] - curM.D / 2) * S); q.scale.setScalar(a.r * S); q.renderOrder = 12; q.userData.add = a.node; lvlG.add(q); }
+    if (o?.box && curM) {
+      const [x, y, z, w, h, d] = o.box, g = new THREE.BoxGeometry(w * S + 0.004, h * S + 0.004, d * S + 0.004), l = new THREE.LineSegments(new THREE.EdgesGeometry(g), lvlMat); g.dispose();
+      l.position.set((x + w / 2 - curM.W / 2) * S, (y + h / 2) * S, (z + d / 2 - curM.D / 2) * S); l.renderOrder = 9; lvlG.add(l);
+    }
+    refade();
+  }
+  // первая деталь под курсором; сквозь приглушённые двери щелчок проходит внутрь
+  const hitTop = () => ray.intersectObjects(shown(), false).find((h) => !(h.object.userData.full && /^Дверь/.test(h.object.userData.part?.name || '')));
+  const ptOf = (hit) => (hit && curM && !roomMode ? [hit.point.x / S + curM.W / 2, hit.point.y / S] : null);
+
   const ray = new THREE.Raycaster(), ptr = new THREE.Vector2();
-  let down = null, edit = null;
+  let down = null, edit = null, quiet = 0;
   // спрятанные детали щелчком не выбираются
   const shown = () => (edit?.st.hidden.size ? meshes.filter((q) => { const p = q.userData.part, h = p.hw; return h ? q.parent?.visible !== false : !edit.st.hidden.has(p.key); }) : meshes);
   renderer.domElement.addEventListener('pointerdown', (e) => { down = [e.clientX, e.clientY]; });
@@ -1211,26 +1251,31 @@ export function createView(host, { onPick, onHolo = () => {}, onMove = () => {},
     if (e.button !== 0 && e.pointerType === 'mouse') return;
     if (edit?.clickTool()) { edit.click(e); return; }
     if (edit?.busy()) return;
-    if ((!roomMode && countClick(e.clientX, e.clientY)) || holo.on) return;
     const rect = renderer.domElement.getBoundingClientRect();
     ptr.set(((e.clientX - rect.left) / rect.width) * 2 - 1, -((e.clientY - rect.top) / rect.height) * 2 + 1);
     ray.setFromCamera(ptr, camera);
-    const hit = ray.intersectObjects(shown(), false)[0];
+    if (!roomMode && !holo.on && !e.metaKey && !e.ctrlKey) {
+      const q = ray.intersectObjects([...(dimsG.visible && onDim ? dimsG.children : []), ...(lvlG.visible && onAdd ? lvlG.children : [])].filter((c) => c.isSprite && (c.userData.dim || c.userData.add)), false)[0]?.object.userData;
+      if (q?.dim) { down = null; quiet = performance.now(); onDim(q.dim, e.clientX, e.clientY); return; }
+      if (q?.add) { down = null; quiet = performance.now(); onAdd(q.add, e.clientX, e.clientY); return; }
+    }
+    const hit = hitTop();
+    if ((!roomMode && (!hit || holo.on) && countClick(e.clientX, e.clientY)) || holo.on) return; // пасхалка: 5 щелчков по пустому месту
     const p = hit?.object.userData.part || null;
-    onPick(p, { add: e.metaKey || e.ctrlKey }); // Cmd (Mac) / Ctrl (Windows) — добавить к выделению
+    onPick(p, { add: e.metaKey || e.ctrlKey, pt: ptOf(hit) }); // Cmd (Mac) / Ctrl (Windows) — добавить к выделению
   });
 
   // Двойной щелчок: открыть/закрыть одну дверь или ящик.
   // По полке, стенке или внутреннему ящику — открывается дверь, за которой это стоит.
   renderer.domElement.addEventListener('dblclick', (e) => {
-    if (holo.on || edit?.clickTool()) return;
+    if (holo.on || edit?.clickTool() || performance.now() - quiet < 500) return;
     const rect = renderer.domElement.getBoundingClientRect();
     ptr.set(((e.clientX - rect.left) / rect.width) * 2 - 1, -((e.clientY - rect.top) / rect.height) * 2 + 1);
     ray.setFromCamera(ptr, camera);
-    const hit = ray.intersectObjects(meshes, false)[0];
+    const hit = hitTop();
     const p = hit?.object.userData.part;
     if (!p) return;
-    if (!roomMode && onDbl(p)) return;
+    if (!roomMode && onDbl(p, ptOf(hit))) return;
     select(null); onPick(null);
     const u = units.find((x) => x.p === p || (p.item && x.pre + x.p.key === p.id));
     if (u?.okey) return toggle([u.okey]);
@@ -1254,10 +1299,8 @@ export function createView(host, { onPick, onHolo = () => {}, onMove = () => {},
   tip.className = 'move-tip'; tip.hidden = true;
   host.appendChild(tip);
   const movable = (p) => {
-    let r = /^s(\d+)-shelf(\d+)$/.exec(p?.key || '');
-    if (r) return { kind: 'shelf', si: +r[1], ci: +r[2], axis: 'y' };
-    r = /^s(\d+)-partition$/.exec(p?.key || '');
-    if (r) return { kind: 'partition', si: +r[1], axis: 'x' };
+    const r = /^((?:s\d.*-)?s(\d+))-(shelf(\d+)|partition)$/.exec(p?.key || '');
+    if (r) return r[4] != null ? { kind: 'shelf', sec: r[1], si: +r[2], ci: +r[4], axis: 'y' } : { kind: 'partition', sec: r[1], si: +r[2], axis: 'x' };
     return null;
   };
   // в режиме «Двигать» фасады прозрачные и не мешают достать полку
@@ -1271,12 +1314,12 @@ export function createView(host, { onPick, onHolo = () => {}, onMove = () => {},
   function moveCalc(mvx, d, free) {
     const r = Math.round;
     if (mvx.kind === 'shelf') {
-      const cs = curM.sections[mvx.si].comps, a = cs[mvx.ci].h, tot = a + cs[mvx.ci + 1].h;
+      const cs = sectionAt(curM, mvx.sec).comps, a = cs[mvx.ci].h, tot = a + cs[mvx.ci + 1].h;
       let na = a + d; if (!free) na = Math.round(na / 32) * 32;
       na = Math.max(60, Math.min(tot - 60, na));
       return { d: na - a, text: `Отсек ниже: ${r(na)} мм · выше: ${r(tot - na)} мм` };
     }
-    const ss = curM.sections, a = ss[mvx.si - 1].w, tot = a + ss[mvx.si].w;
+    const up = mvx.sec.replace(/-?s\d+$/, ''), ss = up ? compAt(curM, up).sub : curM.sections, a = ss[mvx.si - 1].w, tot = a + ss[mvx.si].w;
     let na = a + d; if (!free) na = Math.round(na / 10) * 10;
     na = Math.max(100, Math.min(tot - 100, na));
     return { d: na - a, text: `Секция слева: ${r(na)} мм · справа: ${r(tot - na)} мм` };
@@ -1311,7 +1354,7 @@ export function createView(host, { onPick, onHolo = () => {}, onMove = () => {},
     const d = mv; mv = null;
     controls.enabled = true; tip.hidden = true; renderer.domElement.style.cursor = '';
     if (Math.abs(d.d) < 0.5) { d.unit.outer.position.set(0, 0, 0); return; }
-    onMove({ kind: d.kind, si: d.si, ci: d.ci, d: d.d });
+    onMove({ kind: d.kind, sec: d.sec, si: d.si, ci: d.ci, d: d.d });
   });
 
   // ---------- Помещение: модуль тянется мышью по полу ----------
@@ -1634,6 +1677,8 @@ export function createView(host, { onPick, onHolo = () => {}, onMove = () => {},
     }
   }
 
+  // рамка уровня и приглушение — только в работе, на снимках и видео их нет
+  const clean = (fn) => async (o) => { const l = level; setLevel(null); try { return await fn(o); } finally { setLevel(l); } };
   return {
     update,
     updateRoom,
@@ -1654,6 +1699,7 @@ export function createView(host, { onPick, onHolo = () => {}, onMove = () => {},
     onZoom(fn) { onZoom = fn; },
     // снимок: без размера — как на экране; {w, h} — отрисовать заново в этом размере (Full HD, 4K), экран не меняется
     snapshot(o = null) {
+      if (level) { const l = level; setLevel(null); try { if (!o) { if (real) composer.render(); else renderer.render(scene, camera); } return this.snapshot(o); } finally { setLevel(l); } }
       if (!o) return renderer.domElement.toDataURL('image/png');
       const pr = renderer.getPixelRatio(), cw = host.clientWidth, ch = host.clientHeight, asp = camera.aspect;
       const max = renderer.capabilities.maxTextureSize || 4096, k = Math.min(1, max / Math.max(o.w, o.h));
@@ -1670,8 +1716,8 @@ export function createView(host, { onPick, onHolo = () => {}, onMove = () => {},
         if (!cw || !ch) camera.updateProjectionMatrix();
       }
     },
-    photo,
-    animKeys, record, exportAnim,
+    photo: clean(photo), animKeys, record: clean(record), exportAnim: clean(exportAnim),
+    setLevel,
     setOpen: setOpenAll,
     toggleDoors: toggle,
     setMove(v) { moveOn = v; if (!v) renderer.domElement.style.cursor = ''; },

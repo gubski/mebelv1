@@ -13,7 +13,7 @@ import { moveShelf } from './designer.js';
 
 const R1 = (v) => Math.round(v * 100) / 100;
 const clone = (o) => JSON.parse(JSON.stringify(o));
-const SHELF = /^s(\d+)-shelf(\d+)$/;
+const SHELF = /^(s\d+(?:-c\d+-s\d+)*)-shelf(\d+)$/;
 export const isHand = (m, key) => (m.free || []).some((p) => p.id === key);
 export const partOf = (built, key) => built.parts.find((p) => p.key === key);
 const mid = (b, i) => b[i] + b[i + 3] / 2;
@@ -40,7 +40,7 @@ export function setPartBox(m, built, key, box) {
 export function moveParts(m, built, keys, d) {
   // одна полка строго вверх-вниз — двигаем вместе с отсеками (содержимое остаётся на месте)
   const s = keys.length === 1 && !d[0] && !d[2] && d[1] && m.type === 'cabinet' && !m.edit?.[keys[0]]?.d && SHELF.exec(keys[0]);
-  if (s) { const p = partOf(built, keys[0]); if (p) { moveShelf(m, +s[1], +s[2], p.box[1] + d[1]); return keys; } }
+  if (s) { const p = partOf(built, keys[0]); if (p) { moveShelf(m, s[1], +s[2], p.box[1] + d[1]); return keys; } }
   for (const k of keys) { const p = partOf(built, k); if (p) setPartBox(m, built, k, p.box.map((v, i) => (i < 3 ? v + (d[i] || 0) : v))); }
   return keys;
 }

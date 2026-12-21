@@ -4,7 +4,7 @@
 //   { v: 1, kind: 'piece', m } — изделие; { kind: 'section', sec, t, H, keep } — секция и правки её деталей (ключи s0-…);
 //   { kind: 'block', clip, mats } — детали в свободном виде (буфер обмена partops.js).
 import { migrate, newId, normalizeFree } from './model.js';
-import { renameKeys, spliceSections } from './divide.js';
+import { fresh, renameKeys, spliceSections } from './divide.js';
 import { toClip, pasteClip, bounds } from './partops.js';
 import { solve } from './layout.js';
 import { build } from './rules.js';
@@ -12,7 +12,7 @@ import { build } from './rules.js';
 const clone = (x) => JSON.parse(JSON.stringify(x));
 const R = Math.round;
 export const TPL_KINDS = { piece: 'Изделие', section: 'Секция', block: 'Блок деталей' };
-const KEEP = ['paint', 'edit', 'ops', 'shape', 'doorCfg', 'mk', 'joints', 'flip', 'names'];
+const KEEP = ['own', 'paint', 'edit', 'ops', 'shape', 'doorCfg', 'mk', 'joints', 'flip', 'names'];
 const used = (m, mk) => { const o = {}; for (const v of Object.values(mk || {})) if (m.myMats?.[v.slice(3)]) o[v.slice(3)] = m.myMats[v.slice(3)]; return Object.keys(o).length ? o : null; };
 
 export function pieceTpl(m) {
@@ -23,7 +23,7 @@ export function pieceTpl(m) {
 export function sectionTpl(m, si) {
   const c = clone(m), sec = c.sections[si];
   if (!sec) return null;
-  renameKeys(c, (k) => { const q = /^s(\d+)(-.*)$/.exec(k); return q && +q[1] === si ? `s0${q[2]}` : null; });
+  renameKeys(c, (k) => { const q = /^s(\d+)(-.*)?$/.exec(k); return q && +q[1] === si ? `s0${q[2] || ''}` : null; });
   const keep = {};
   for (const f of KEEP) if (c[f]) { const o = Object.fromEntries(Object.entries(c[f]).filter(([k]) => k[0] !== '@')); if (Object.keys(o).length) keep[f] = o; }
   if (c.fit?.length) keep.fit = c.fit;
@@ -48,11 +48,11 @@ export function pieceFrom(t, { W, H, D } = {}) {
 // Поставить секцию на место at (по умолчанию — справа). Ширина изделия растёт на неё (в связанном режиме соседи потеснятся).
 export function insertSection(m, t, at = m.sections.length) {
   const s = clone(t.sec);
-  s.id = newId('s'); s.fixed = false; s.comps.forEach((c) => { c.id = newId('c'); });
+  s.id = newId('s'); fresh(s); s.fixed = false;
   if (!m.linked) m.W += s.w + m.rules.t;
   // отсеки секции подгоняются под высоту нового изделия: растягиваются те, что не закреплены
   spliceSections(m, at, 0, s);
-  const to = (k) => k.split('|').map((q) => q.replace(/^s0-/, `s${at}-`)).join('|');
+  const to = (k) => k.split('|').map((q) => q.replace(/^s0(?=-|$)/, `s${at}`)).join('|');
   for (const f of KEEP) if (t.keep?.[f]) { m[f] ||= {}; for (const [k, v] of Object.entries(clone(t.keep[f]))) m[f][to(k)] = v; }
   for (const q of t.keep?.fit || []) (m.fit ||= []).push({ ...clone(q), id: newId('h'), key: to(q.key) });
   if (t.mats) m.myMats = { ...t.mats, ...m.myMats };

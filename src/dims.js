@@ -1,6 +1,6 @@
 // Размеры на 3D-модели. Автоматические внутренние (ширины секций, высоты отсеков) и поставленные вручную (m.dims).
 // Ручной размер привязан к деталям: точка = [ключ детали, доли по её габариту], поэтому он сам меняется вместе с изделием.
-import { compRects } from './designer.js';
+import { openings } from './layout.js';
 import { newId } from './model.js';
 
 const R1 = (v) => Math.round(v * 10) / 10;
@@ -28,14 +28,18 @@ export function manualDims(m, parts) {
   }
   return out;
 }
-// Ширины секций — цепочкой перед изделием, высоты отсеков — по середине секции на передней плоскости
+// Ширины секций — цепочкой перед изделием, высоты отсеков — по середине секции; у вложенных секций — внутри своего отсека.
+// node — чей это размер: по нему щелчок по цифре открывает поле ввода.
 export function innerDims(m, off = 80) {
   if (m.type !== 'cabinet') return [];
-  const rs = compRects(m), out = [], z = m.D;
-  if (m.sections.length > 1) m.sections.forEach((s, si) => { const r = rs.find((q) => q.si === si); out.push({ kind: 'w', a: [r.x0, 0, z + off * 0.45], b: [r.x1, 0, z + off * 0.45], v: R1(r.x1 - r.x0) }); });
-  m.sections.forEach((s, si) => {
-    if (s.comps.length < 2) return;
-    for (const r of rs.filter((q) => q.si === si)) { const x = r.x0 + (r.x1 - r.x0) * 0.5; out.push({ kind: 'h', a: [x, r.y0, z + 4], b: [x, r.y1, z + 4], v: R1(r.y1 - r.y0) }); }
-  });
+  const rs = openings(m), out = [], z = m.D;
+  for (const sec of new Set(rs.map((r) => r.sec))) {
+    const own = rs.filter((r) => r.sec === sec), up = sec.replace(/s\d+$/, ''), r = own[0], par = up && rs.find((q) => `${q.node}-` === up);
+    if (new Set(rs.filter((q) => q.sec.replace(/s\d+$/, '') === up).map((q) => q.sec)).size > 1) {
+      const y = par ? par.y0 + (par.y1 - par.y0) * 0.08 : 0, zz = par ? z + 4 : z + off * 0.45;
+      out.push({ kind: 'w', node: sec, a: [r.x0, y, zz], b: [r.x1, y, zz], v: R1(r.x1 - r.x0) });
+    }
+    if (own.length > 1) for (const q of own) { const x = q.x0 + (q.x1 - q.x0) * (q.c.sub?.length ? 0.04 : 0.5); out.push({ kind: 'h', node: q.node, a: [x, q.y0, z + 4], b: [x, q.y1, z + 4], v: R1(q.y1 - q.y0) }); }
+  }
   return out;
 }

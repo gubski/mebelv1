@@ -25,6 +25,9 @@ import { HOME_SKETCH, HOME_WARDROBE } from './homeart.js';
 import { fileBlob, libDel } from './library.js';
 import { createWorkshop } from './workshop.js';
 import { createCost } from './costs.js';
+import { createLevelUI } from './levelui.js';
+import { boxOf, emptyIn, exists as lvExists, isNode, keepOf, nid, nkey, parentOf, partsOf, pathAt, pathOf, pick } from './levels.js';
+import { brokenLocks, chain, compAt, lockName, lockedValues, partPatch, sectionAt, spreadPatch, stamp, summary, values } from './cfg.js';
 import { createDesigner, moveShelf } from './designer.js';
 import { parseRoomCommand, ROOM_EX } from './roomcmd.js';
 import { applyRoomCmd, findItem } from './roomops.js';
@@ -150,13 +153,35 @@ function commitRoom(fn) {
 function leaveModule() { editing = null; m = furn; sel = []; recompute(); setTab('room'); render(); }
 
 // Любая правка проходит через commit: история (своего рабочего места), пересчёт, перерисовка.
-function commit(fn) {
+// who — кто правит ('user' | 'ai'): отметка «откуда значение». Запертые значения правка изменить не может:
+// всё возвращается как было и предлагается снять замок (unlock). Если пересчёт сломался — тоже возвращаемся назад.
+function commit(fn, { who = 'user', unlock = null } = {}) {
+  const h = H(), redo = h.redo.slice(), was = snap(), m0 = m, before = values(m), locks = m.lock ? lockedValues(m) : null, b0 = built, iss0 = new Set(issues.map((x) => x.id)), sc = LV.scope(), at0 = curKey();
+  const back = () => { h.undo.pop(); h.redo.push(...redo); restore(was); recompute(); render(); };
   pushUndo();
-  const extra = fn(m) || [];
-  const it = editItem();
-  if (it) it.m = m; // модуль помещения правится в обычном редакторе
-  recompute();
-  layoutWarnings = [...new Set([...(Array.isArray(extra) ? extra : []), ...layoutWarnings])];
+  let extra, paths = [];
+  try {
+    if (unlock) for (const p of unlock) if (m.lock) delete m.lock[p];
+    extra = fn(m) || [];
+    if (m === m0) {
+      paths = stamp(m, before, who);
+      // охват: то же самое — остальным выбранным деталям, одним шагом отмены
+      if (sc && sc.keys.length > 1 && at0) { const patch = partPatch(paths, m, at0); if (patch.length) { spreadPatch(m, patch, sc.keys.filter((k) => k !== at0)); stamp(m, before, who); } }
+    }
+    const it = editItem();
+    if (it) it.m = m; // модуль помещения правится в обычном редакторе
+    recompute();
+    if (m === m0 && who === 'user') stamp(m, before, who); // размеры, которые зафиксировал пересчёт
+  } catch (e) {
+    console.error(e); back();
+    showNote(`Не получилось: ${e.message || e}. Всё осталось как было.`); return false;
+  }
+  const broken = locks && m === m0 ? brokenLocks(m, locks) : [];
+  if (broken.length) {
+    const names = broken.map((p) => lockName(m, p));
+    back(); showLocked(names, () => commit(fn, { who, unlock: broken })); return false;
+  }
+  layoutWarnings = Object.assign([...new Set([...(Array.isArray(extra) ? extra : []), ...layoutWarnings])], { bad: layoutWarnings.bad });
   render();
   // новая ошибка после правки — сразу говорим об этом
   const fresh = issues.filter((x) => x.level === 'error' && !knownErr?.has(x.id));
@@ -164,6 +189,24 @@ function commit(fn) {
   if (fresh.length && modal.hidden && tab !== 'free') showToast(fresh[0]);
   else if (!issues.some((x) => x.level === 'error')) hideToast();
   knownErr = new Set(issues.filter((x) => x.level === 'error').map((x) => x.id));
+  showChange(summary(b0, built), issues.filter((x) => !iss0.has(x.id)).length);
+  return true;
+}
+// Что изменилось после правки: одна строка под шапкой; щелчок — подсветить эти детали
+let chgT = 0, chgKeys = [];
+function showChange(s, warn) {
+  const el = $('#chg'), n = s ? s.changed.length + s.added.length + s.removed.length : 0;
+  clearTimeout(chgT);
+  if (!s || (n < 2 && !s.hw.length && !warn)) { el.hidden = true; return; }
+  chgKeys = [...s.changed, ...s.added];
+  el.innerHTML = `<button data-act="chg-show" title="Подсветить эти детали">${esc(LV.summaryText(s, warn))}</button>`; el.hidden = false;
+  chgT = setTimeout(() => { el.hidden = true; }, 9000);
+}
+let unlockRun = null;
+function showLocked(names, run) {
+  unlockRun = run;
+  toast.innerHTML = `<b>Значение заперто:</b> ${names.map((n) => `«${esc(n)}»`).join(', ')}. Правка его изменила бы, поэтому ничего не сделано.<div class="fx"><button class="pri" data-act="unlock-run">Снять замок и выполнить</button><button class="x" data-act="toast-close" aria-label="Закрыть">×</button></div>`;
+  toast.classList.add('note'); toast.hidden = false; clearTimeout(noteT);
 }
 function step(dir, quiet = false) {
   const h = H(), from = dir < 0 ? h.undo : h.redo, to = dir < 0 ? h.redo : h.undo;
@@ -178,11 +221,11 @@ const view = createView($('#view'), {
   onPick: (p, o) => { if (objIt()) return; onPick(p, o); },
   onHolo: (on) => { if (on) { sel = []; renderSpecs(); } },
   // перетащили полку или перегородку в режиме «Двигать»: соседние размеры меняются, общий — нет
-  onMove: ({ kind, si, ci, d }) => commit((m) => {
-    if (kind === 'shelf') { const cs = m.sections[si].comps; cs[ci].h += d; cs[ci + 1].h -= d; cs[ci].fixed = true; m.sections[si].preset = 'custom'; }
-    else { m.sections[si - 1].w += d; m.sections[si].w -= d; m.sections[si - 1].fixed = true; }
+  onMove: ({ kind, sec, si, ci, d }) => commit((m) => {
+    if (kind === 'shelf') { const S = sectionAt(m, sec), cs = S.comps; cs[ci].h += d; cs[ci + 1].h -= d; cs[ci].fixed = true; S.preset = 'custom'; }
+    else { const up = sec.replace(/-?s\d+$/, ''), ss = up ? compAt(m, up).sub : m.sections; ss[si - 1].w += d; ss[si].w -= d; ss[si - 1].fixed = true; }
   }),
-  onEdit: (e) => EU.onEdit(e), onLive: (e) => EU.onLive(e), onDbl: (p) => !!p.key && !p.hw && EU.dbl(p.key),
+  onEdit: (e) => EU.onEdit(e), onLive: (e) => EU.onLive(e), onDbl: (p, pt) => dblPick(p, pt), onDim: (d, x, y) => LV.askDim(d, x, y), onAdd: (k, x, y) => LV.openAdd(k, x, y),
   // панель в проём: где встанет и какого размера будет
   panelAt: (pt) => {
     const op = openingAt(m, built, pt); if (!op) return null;
@@ -278,7 +321,7 @@ const dz = createDesigner($('#design'), {
   get: () => ({ m, built }),
   commit: (fn) => commit(fn),
   gotoFree: (id) => { if (space === 'room') return; if (id) setSel([id]); setTab('free'); },
-  show3d: (prefix) => { setTab('asm'); const keys = built.parts.filter((p) => p.key.startsWith(prefix)).map((p) => p.id); const s = prefix.split('-')[0]; view.select(keys.length ? keys : built.parts.filter((p) => p.key.startsWith(`${s}-`)).map((p) => p.id)); },
+  show3d: (k) => { setTab('asm'); selectKey(k); },
 });
 const fz = createScratch($('#free'), { get: () => ({ m, built }), commit: (fn) => commit(fn), getSel: () => sel, setSel: (k) => setSel(k), getIssues: () => issues });
 fz.setReplace((nm) => { m = nm; setTimeout(() => view.reframe(m)); });
@@ -485,12 +528,55 @@ function onPick(p, o = {}) {
   }
   if (p?.hw) { sel = []; node = null; hwSel = p.hw; view.select(p.id); renderPanel(); renderSpecs(); return; }
   if (!p) { if (!o.add) setSel([]); return; }
+  // шкаф: щелчок выбирает предмет того же уровня (сначала — изделие), двойной — глубже; Ctrl/⌘ — сразу деталь
+  if (!o.add && levelsOn() && p.key && !p.hand && EU.pickKeys(p.key).length < 2) { selectKey(pick(curPath(), pathAt(m, p, o.pt), false)); return; }
   const ks = p.key ? EU.pickKeys(p.key) : [p.key], all = ks.every((k) => sel.includes(k));
   if (o.add) setSel(all ? sel.filter((k) => !ks.includes(k)) : [...new Set([...sel, ...ks])]);
   else setSel(all && sel.length === ks.length && EU.S.tool === 'sel' ? [] : ks);
 }
 const selParts = () => sel.map((k) => built.parts.find((p) => p.key === k)).filter(Boolean);
-function setSel(keys) { sel = keys; hwSel = null; node = null; view.select(hiIds()); EU.sync(); renderPanel(); if (tab === 'parts' && !objIt()) renderParts(); else renderSpecs(); }
+// ---------- Уровни ----------
+const levelsOn = () => m.type === 'cabinet' && tab === 'asm' && EU.S.tool === 'sel' && !paint.on && !document.body.classList.contains('pres') && !objIt();
+// что выбрано: '' — изделие, ключ узла или детали; null — ничего или группа
+const curKey = () => (sel.length === 1 ? sel[0] : sel.length ? null : nkey(node));
+const curPath = () => { const k = curKey(); return k ? pathOf(m, k) : ['']; };
+function selectKey(k) {
+  if (k && !isNode(k)) { setSel([k]); return; }
+  sel = []; hwSel = null; node = k == null ? null : nid(k);
+  if (k) for (const q of chain(k)) treeOpen.add(nid(q));
+  saveTree(); view.select(hiIds()); EU.sync(); renderPanel(); renderSpecs(); syncLevel();
+}
+function dblPick(p, pt) {
+  if (!p.key || p.hw) return false;
+  if (!levelsOn()) return EU.dbl(p.key);
+  if (p.hand || EU.pickKeys(p.key).length > 1) return EU.dbl(p.key) || true;
+  const path = pathAt(m, p, pt), k = curKey();
+  if (k && k === path[path.length - 1]) { setTab('parts'); return true; } // дальше — сама панель: отверстия, пазы, кромка
+  selectKey(pick(curPath(), path, true)); return true;
+}
+// рамка и приглушение в 3D, строка пути
+function syncLevel() {
+  const on = tab === 'asm' && m.type === 'cabinet' && !objIt() && !document.body.classList.contains('pres'), k = curKey(), sc = LV.scope();
+  $('#crumbs').innerHTML = on || (tab === 'asm' && !objIt()) ? LV.crumbs() : '';
+  if (!on || k == null || paint.on || EU.S.tool !== 'sel') { view.setLevel(null); return; }
+  const fade = !sc && view.look().fade !== false;
+  view.setLevel({ box: isNode(k) ? boxOf(m, built, k) : null, keep: fade ? keepOf(m, built, k) : null, adds: emptyIn(m, k) });
+}
+// показать результат правки в 3D, ничего не меняя; null — вернуть как есть
+function previewEdit(fn) {
+  if (!fn) { view.update(m, built); view.select(hiIds()); syncLevel(); return; }
+  try { const c = JSON.parse(JSON.stringify(m)); fn(c); solve(c); view.setLevel(null); view.update(c, build(c)); } catch (e) { /* не получилось показать — останется текущее */ }
+}
+const LV = createLevelUI({
+  get: () => ({ m, built, cur: curKey(), rootName: space === 'room' ? editItem()?.name || PRODUCTS[m.kind]?.name || 'Изделие' : PRODUCTS[m.kind]?.name || 'Изделие', top: space === 'room' ? RM?.name || '' : '', goTop: () => setTab('room'),
+    isOpen: (k) => openSet.has(k), refresh: () => { view.select(hiIds()); renderSpecs(); syncLevel(); } }),
+  commit: (fn) => commit(fn), select: (k) => selectKey(k), labelOf: (k) => labelOf(k), note: (t) => showNote(t), preview: previewEdit,
+});
+document.addEventListener('click', (e) => { const b = e.target.closest?.('[data-lv]'); if (b) { e.preventDefault(); LV.click(b); } });
+// Enter в поле размера секции или отсека закрепляет его, даже если число не изменилось
+document.addEventListener('keydown', (e) => { const t = e.target; if (e.key === 'Enter' && t.dataset?.lvs === 'v0' && t.value === t.defaultValue) LV.change(t); });
+document.addEventListener('change', (e) => { if (e.target.dataset?.lvs || e.target.dataset?.lvp) LV.change(e.target); });
+function setSel(keys) { if (keys.length !== 1 || keys[0] !== sel[0]) LV.clearScope(); sel = keys; hwSel = null; node = null; syncLevel(); view.select(hiIds()); EU.sync(); renderPanel(); if (tab === 'parts' && !objIt()) renderParts(); else renderSpecs(); }
 
 // ---------- Левая панель ----------
 const JOINTS = Object.fromEntries(Object.entries(JOINT_NAMES).filter(([k]) => k !== 'none'));
@@ -514,34 +600,28 @@ function jointsHtml(p) {
 function secHtml(s, si) {
   return `
     <div class="sec">
-      <div class="shead">
-        <b>Секция ${si + 1}</b>
-        <label class="inl">ширина<input type="number" data-act="sec-w" data-s="${si}" value="${Math.round(s.w)}"></label>
-        ${lock(s.fixed, 'sec-lock', `data-s="${si}"`)}
-        <button class="x" data-act="del-sec" data-s="${si}" ${m.sections.length < 2 ? 'disabled' : ''} aria-label="Удалить секцию ${si + 1}">×</button>
-      </div>
       <div class="dims two">
-        <label>Шаблон<select data-act="preset" data-s="${si}">${opt({ custom: 'Свой', ...Object.fromEntries(Object.entries(SECTION_PRESETS).map(([k, v]) => [k, v.name])) }, s.preset || 'custom')}</select></label>
         <label>Створок на дверь<select data-act="leaves" data-s="${si}">${[1, 2, 3].map((k) => `<option ${k === s.leaves ? 'selected' : ''}>${k}</option>`).join('')}</select></label>
       </div>
       <div class="comps">
         ${s.comps.map((c, ci) => ({ c, ci })).reverse().map(({ c, ci }) => `
         <div class="comp">
-          <span class="cn">${ci + 1}</span>
+          <button class="cn" data-lv="go" data-k="s${si}-c${ci}" title="Открыть отсек" aria-label="Открыть отсек ${ci + 1}">${ci + 1}</button>
           <input type="number" class="ch" data-act="comp-h" data-s="${si}" data-c="${ci}" value="${Math.round(c.h)}" aria-label="Высота отсека ${ci + 1}">
           ${lock(c.fixed, 'comp-lock', `data-s="${si}" data-c="${ci}"`)}
           <button class="x" data-act="del-comp" data-s="${si}" data-c="${ci}" ${s.comps.length < 2 ? 'disabled' : ''} aria-label="Удалить отсек">×</button>
-          <div class="fr">
+          ${c.sub?.length ? `<div class="fr"><button class="cn-sub" data-lv="go" data-k="s${si}-c${ci}">Разделён на секции: ${c.sub.length}</button></div>` : `<div class="fr">
             <select data-act="fill" data-s="${si}" data-c="${ci}" aria-label="Наполнение">${opt(FILLS, c.fill)}</select>
             ${c.fill === 'drawers' ? `<input type="number" class="nd" min="1" max="8" data-act="ndr" data-s="${si}" data-c="${ci}" value="${c.drawers}" aria-label="Количество ящиков" title="Ящиков">` : ''}
             <select data-act="front" data-s="${si}" data-c="${ci}" aria-label="Фасад">${opt(FRONTS, c.front)}</select>
-          </div>
+          </div>`}
           ${ci < s.comps.length - 1 ? `<div class="fr"><select data-act="shelf-kind" data-s="${si}" data-c="${ci}" aria-label="Полка над отсеком" title="Полка над отсеком">${opt({ '': 'Полка сверху: жёсткая', adj: 'Полка сверху: съёмная', glass: 'Полка сверху: стекло' }, c.shelf || '')}</select></div>` : ''}
           ${c.fill === 'drawers' && c.drawers > 1 ? `<div class="fr"><input type="text" data-act="dr-h" data-s="${si}" data-c="${ci}" value="${(c.dh || []).some((v) => v > 0) ? c.dh.map((v) => v || '-').join('; ') : ''}" placeholder="Высоты ящиков: поровну" aria-label="Высоты фасадов ящиков снизу вверх" title="Высоты фасадов снизу вверх через точку с запятой, прочерк — из остатка: 140; 140; -"></div>` : ''}
         </div>`).join('')}
       </div>
       <button class="add" data-act="add-comp" data-s="${si}">+ отсек сверху</button>
       ${splitHtml(s, si)}
+      ${m.sections.length > 1 ? `<button class="del-sec" data-act="del-sec" data-s="${si}">Удалить секцию</button>` : ''}
     </div>`;
 }
 
@@ -829,7 +909,7 @@ document.addEventListener('click', (e) => {
   if (a === 'lang') { setLang(lang === 'en' ? 'ru' : 'en'); langLabels(); }
   if (a === 'photo') photo.open();
   if (a === 'video') video.open();
-  if (a === 'look-reset') { setLookStyle('real'); view.setLook({ explode: 0, ghost: 0, dims: false, dimsIn: false, hw: true }); document.querySelectorAll('[data-look]').forEach((x) => { if (x.type === 'checkbox') { if (x.dataset.look !== 'real') x.checked = x.dataset.look === 'hw'; } else if (x.tagName !== 'SELECT') x.value = 0; }); }
+  if (a === 'look-reset') { setLookStyle('real'); view.setLook({ explode: 0, ghost: 0, dims: false, dimsIn: false, hw: true, fade: true }); document.querySelectorAll('[data-look]').forEach((x) => { if (x.type === 'checkbox') { if (x.dataset.look !== 'real') x.checked = x.dataset.look === 'hw' || x.dataset.look === 'fade'; } else if (x.tagName !== 'SELECT') x.value = 0; }); }
   if (a === 'step-prev') openSteps(stepAt - 1);
   if (a === 'step-next') { if (stepAt < issues.length - 1) openSteps(stepAt + 1); else { closeModal(); view.select(null); } }
 });
@@ -840,8 +920,8 @@ document.addEventListener('click', (e) => {
 let node = null;
 const treeOpen = new Set(ui.tree || ['sec:0']);
 const saveTree = () => { ui.tree = [...treeOpen]; saveUi(); };
-const DRW = /^(s\d+-c\d+-[di]\d+)-/;
-const SHELF = /^s(\d+)-shelf(\d+)$/;
+const DRW = /^(s\d.*-c\d+-[di]\d+|s\d+-c\d+-[di]\d+)-/;
+const SHELF = /^(s\d+(?:-c\d+-s\d+)*)-shelf(\d+)$/;
 const CHEV = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg>';
 let treeCache = null;
 // дерево: группы со строками; строка = деталь (или ящик целиком), подписи «Полка 2», «Ящик 1»
@@ -893,10 +973,10 @@ function treeModel() {
   return t;
 }
 const labelOf = (key) => treeModel().label.get(key) || built.parts.find((p) => p.key === key)?.name || '';
-const nodeKeys = (id) => (treeModel().groups.find((g) => g.id === id)?.items || []).flatMap((it) => it.keys);
+const nodeKeys = (id) => nkey(id) != null ? partsOf(m, built, nkey(id)).map((p) => p.key) : (treeModel().groups.find((g) => g.id === id)?.items || []).flatMap((it) => it.keys);
 const hwQty = (n, v) => (/, мм$/.test(n) ? `${n1(v / 1000)} м` : String(v));
 // что подсветить в 3D: выбранные детали или все детали выбранной группы
-const hiIds = () => (sel.length ? selParts().map((p) => p.id) : node ? nodeKeys(node).map((k) => built.parts.find((p) => p.key === k)?.id).filter(Boolean) : []);
+const hiIds = () => (LV.scope()?.keys.length > 1 ? built.parts.filter((p) => LV.scope().keys.some((k) => p.key === k || p.key.startsWith(`${k}-`))).map((p) => p.id) : node && nkey(node) != null ? [] : sel.length ? selParts().map((p) => p.id) : node ? nodeKeys(node).map((k) => built.parts.find((p) => p.key === k)?.id).filter(Boolean) : []);
 const EYE = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z"/><circle cx="12" cy="12" r="2.8"/></svg>';
 const EYE_OFF = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3.5 9.5C5.5 12.4 8.500 14 12 14s6.500-1.600 8.500-4.500M6 12.700 4.200 15M12 14v3M18 12.700 19.800 15"/></svg>';
 // Переименование прямо в дереве: p:<ключ детали или ящика>, g:<группа>
@@ -914,7 +994,7 @@ function setName(m, id, v) {
   const k = id.slice(2);
   if (id.startsWith('g:sec:')) { const s = m.sections[+k.slice(4)]; if (s) { if (v) s.name = v; else delete s.name; } return; }
   if (id.startsWith('g:grp:')) { const g = m.groups?.find((x) => x.id === k.slice(4)); if (g && v) g.name = v; return; }
-  if (/^s\d+-c\d+-[di]\d+$/.test(k)) { m.names ||= {}; if (v) m.names[k] = v; else delete m.names[k]; if (!Object.keys(m.names).length) delete m.names; return; }
+  if (/^s\d.*-[di]\d+$/.test(k)) { m.names ||= {}; if (v) m.names[k] = v; else delete m.names[k]; if (!Object.keys(m.names).length) delete m.names; return; }
   const f = m.free?.find((x) => x.id === k);
   if (f && m.type === 'free') { if (v) f.name = v; return; }
   const o = ((m.edit ||= {})[k] ||= {});
@@ -930,22 +1010,37 @@ document.addEventListener('keydown', (e) => {
 document.addEventListener('focusout', (e) => { if (e.target.classList?.contains('tr-ren') && renaming) endRename(true); });
 function treeHtml() {
   const T = treeModel(), on = new Set(sel);
-  const isOn = (it) => it.keys.length > 0 && it.keys.every((k) => on.has(k));
+  const isOn = (it) => (it.drawer ? nkey(node) === it.id : false) || it.keys.length > 0 && it.keys.every((k) => on.has(k));
   const hid = EU.S.hidden, off = (keys) => keys.length > 0 && keys.every((k) => hid.has(k));
   const eye = (keys, at) => `<button class="tr-eye" data-act="tr-eye" ${at} aria-pressed="${off(keys)}" title="${off(keys) ? 'Показать в 3D' : 'Скрыть в 3D'}" aria-label="${off(keys) ? 'Показать в 3D' : 'Скрыть в 3D'}">${off(keys) ? EYE_OFF : EYE}</button>`;
   const field = (id, val) => `<input class="tr-ren" data-ren="${esc(id)}" value="${esc(val)}" maxlength="60" aria-label="Новое название">`;
+  const row = (g, it, i) => (renaming === `p:${it.id}` ? field(renaming, it.label) : `<div class="tr-r ${off(it.keys) ? 'off' : ''}"><button class="tr-it" data-act="tr-sel" data-g="${esc(g.id)}" data-i="${i}" data-ren-id="p:${esc(it.id)}" aria-pressed="${isOn(it)}" title="Двойной щелчок или F2 — переименовать"><span>${esc(it.label)}</span></button>${eye(it.keys, `data-g="${esc(g.id)}" data-i="${i}"`)}</div>`);
+  // секция: полки и отсеки сверху вниз, внутри отсека — ящики, детали и вложенные секции
+  const curN = nkey(node);
+  const branch = (g, sec) => {
+    const S = sectionAt(m, sec), own = new Map();
+    g.items.forEach((it, i) => { const c = chain(it.id), up = c[c.length - 2] || sec; if (!own.has(up)) own.set(up, []); own.get(up).push([it, i]); });
+    const rows = (list) => list.map(([it, i]) => row(g, it, i)).join('');
+    const nodeRow = (k, name, meta, inner) => { const id = nid(k), op = treeOpen.has(id); return `<div class="tr-n ${curN === k ? 'on' : ''}"><button class="tr-tog" data-act="tr-tog" data-n="${esc(id)}" aria-expanded="${op}" aria-label="Развернуть: ${esc(name)}" ${inner ? '' : 'disabled'}>${inner ? CHEV : ''}</button><button class="tr-gl" data-act="tr-lv" data-n="${esc(id)}"><span>${esc(name)}</span></button><span class="tr-meta">${esc(meta)}</span></div>${op && inner ? `<div class="tr-kids">${inner}</div>` : ''}`; };
+    const secRows = (S1, s1) => S1.comps.map((c, ci) => {
+      const k = `${s1}-c${ci}`, all = own.get(k) || [], shelf = all.filter(([it]) => SHELF.test(it.id)), ins = all.filter(([it]) => !SHELF.test(it.id));
+      const inner = c.sub?.length ? c.sub.map((x, si) => nodeRow(`${k}-s${si}`, `Секция ${si + 1}`, `${n1(x.w)}`, rows(own.get(`${k}-s${si}`) || []) + secRows(x, `${k}-s${si}`))).join('') + rows(ins) : rows(ins);
+      return rows(shelf) + nodeRow(k, LV.crumbName(k), `${n1(c.h)}`, inner);
+    }).reverse().join('');
+    return rows(own.get(sec) || []) + secRows(S, sec);
+  };
   const grp = (g) => {
     const open = treeOpen.has(g.id) || g.items.some((it) => it.keys.some((k) => on.has(k))) || (g.id === 'hw' && !!hwSel);
     const kids = !open ? '' : g.hw
       ? g.hw.map(([n, v]) => `<button class="tr-it" data-act="tr-hw" data-n="${esc(n)}" aria-pressed="${hwSel?.name === n}" title="${esc(n)}"><span>${esc(n)}</span><i>${hwQty(n, v)}</i></button>`).join('')
-      : g.items.map((it, i) => (renaming === `p:${it.id}` ? field(renaming, it.label) : `<div class="tr-r ${off(it.keys) ? 'off' : ''}"><button class="tr-it" data-act="tr-sel" data-g="${esc(g.id)}" data-i="${i}" data-ren-id="p:${esc(it.id)}" aria-pressed="${isOn(it)}" title="Двойной щелчок или F2 — переименовать"><span>${esc(it.label)}</span></button>${eye(it.keys, `data-g="${esc(g.id)}" data-i="${i}"`)}</div>`)).join('');
+      : nkey(g.id) != null ? branch(g, nkey(g.id)) : g.items.map((it, i) => row(g, it, i)).join('');
     const gk = g.items.flatMap((it) => it.keys);
     return `<div class="tr-g ${node === g.id ? 'on' : ''}"><button class="tr-tog" data-act="tr-tog" data-n="${esc(g.id)}" aria-expanded="${open}" aria-label="Развернуть: ${esc(g.name)}">${CHEV}</button>${renaming === `g:${g.id}` ? field(renaming, g.name) : `<button class="tr-gl" data-act="tr-node" data-n="${esc(g.id)}"${g.ren ? ` data-ren-id="g:${esc(g.id)}" title="Двойной щелчок или F2 — переименовать"` : ''}>${esc(g.name)}</button>`}<span class="tr-meta">${esc(g.meta)}</span>${gk.length ? eye(gk, `data-g="${esc(g.id)}"`) : ''}</div>${kids ? `<div class="tr-kids">${kids}</div>` : ''}`;
   };
-  const root = !sel.length && !node && !hwSel;
+  const root = !sel.length && (!node || node === 'prod') && !hwSel;
   const add = m.type === 'cabinet' ? '<button class="tr-add" data-act="add-sec-b">+ Добавить секцию</button><button class="tr-add tpl" data-act="tpl-open" data-k="section,block" title="Поставить сохранённую секцию или блок">Из шаблона…</button>' : m.type === 'free' ? '<button class="tr-add" data-act="goto-free">+ Добавить деталь</button><button class="tr-add tpl" data-act="tpl-open" data-k="block" title="Поставить сохранённый блок деталей">Из шаблона…</button>' : '';
   return `<div class="tr-head"><span class="cap">Состав</span><span class="tr-cnt">${plural(built.parts.length, 'деталь', 'детали', 'деталей')}</span></div>
-    <button class="tr-root" data-act="tr-node" data-n="" aria-pressed="${root}"><b>${esc(PRODUCTS[m.kind]?.name || 'Изделие')}</b><span>${Math.round(m.W)} × ${Math.round(m.H)} × ${Math.round(m.D)}</span></button>
+    <button class="tr-root" data-act="tr-lv" data-n="prod" aria-pressed="${root}"><b>${esc(PRODUCTS[m.kind]?.name || 'Изделие')}</b><span>${Math.round(m.W)} × ${Math.round(m.H)} × ${Math.round(m.D)}</span></button>
     <div class="tr" role="tree" aria-label="Состав изделия">${T.groups.map(grp).join('')}</div>
     ${add ? `<div class="tr-foot">${add}</div>` : ''}`;
 }
@@ -1027,6 +1122,9 @@ function moduleActs() {
 }
 // выбрана группа в дереве
 function nodeHtml(id) {
+  const lk = nkey(id);
+  if (lk === '') return productHtml();
+  if (lk && !/^s\d+$/.test(lk)) return LV.nodeHtml(lk);
   const g = treeModel().groups.find((x) => x.id === id);
   if (!g) return productHtml();
   const head = (c, sub) => `${cap(c)}<h2 class="ins-h">${esc(g.name)}</h2><p class="ins-sub">${sub}</p>`;
@@ -1035,7 +1133,7 @@ function nodeHtml(id) {
     if (!sec) return productHtml();
     return `${head('Секция', `${Math.round(sec.w)} мм шириной · ${plural(nodeKeys(id).length, 'деталь', 'детали', 'деталей')}`)}
       <label>Наполнение<select data-act="preset" data-s="${si}">${opt({ ...(sec.preset === 'custom' || !sec.preset ? { custom: 'Своё' } : {}), ...presetNames() }, sec.preset || 'custom')}</select></label>
-      ${secHtml(sec, si)}<div class="row2"><button data-act="tpl-sec" data-s="${si}">Сохранить секцию как шаблон</button></div>`;
+      ${LV.secExtra(`s${si}`)}${secHtml(sec, si)}<div class="row2"><button data-act="tpl-sec" data-s="${si}">Сохранить секцию как шаблон</button></div>`;
   }
   if (id === 'body') return `${head('Группа', plural(nodeKeys(id).length, 'деталь', 'детали', 'деталей'))}${cap('Материал')}${matCard('body', 'Корпус')}${m.type === 'cabinet' ? cap('Конструкция') + constrHtml() : ''}`;
   if (id === 'fronts') return `${head('Группа', plural(nodeKeys(id).length, 'деталь', 'детали', 'деталей'))}${cap('Материал')}${matCard('front', 'Фасады')}
@@ -1049,7 +1147,9 @@ function renderSpecs() {
   const body = tab === 'parts' && !hwSel ? PU.specsHtml() : hwSel ? hwSelHtml() : sel.length ? selHtml() : node ? nodeHtml(node) : productHtml();
   const err = issues.some((x) => x.level === 'error');
   const foot = !issues.length ? issuesHtml() : `<details class="iss-dd ${err ? 'error' : 'warn'}" data-open="iss" ${openSet.has('iss') ? 'open' : ''}><summary>Проверка: ${issueCount()}</summary>${issuesHtml()}</details>`;
-  $('#specs').innerHTML = `<div class="ins">${body}</div><div class="ins-foot">${foot}</div>`;
+  const eng = tab === 'parts', depth = ['asm', 'parts'].includes(tab) && !objIt() ? `<div class="seg lv-depth" role="group" aria-label="Глубина правки"><button data-mode="simple" aria-pressed="${!eng && simple()}" title="Шаблоны, размеры, секции, цвета">Быстро</button><button data-mode="full" aria-pressed="${!eng && !simple()}" title="Все настройки: стыки, зазоры, фурнитура, исключения">Подробно</button><button data-act="depth-eng" aria-pressed="${eng}" title="Одна деталь: контур, отверстия, пазы, кромка">Инженерно</button></div>` : '';
+  $('#specs').innerHTML = `${depth}<div class="ins">${body}</div><div class="ins-foot">${foot}</div>`;
+  LV.decorate($('#specs .ins'));
 }
 
 // Выделение: одна деталь — размеры; несколько (Cmd/Ctrl + щелчок) — сводка, покраска и настройки дверей.
@@ -1085,10 +1185,10 @@ function selHtml() {
   const sh = SHELF.exec(one.key), y = Math.round(one.box[1]);
   const where = m.type === 'cabinet' && one.sec != null ? `Секция ${one.sec + 1} · ${one.group}${one.adjustable ? ' · съёмная' : ''}` : one.group || '';
   const yBox = sh && m.type === 'cabinet'
-    ? `<label class="ins-v ed"><span>Высота от пола</span><input type="number" step="1" data-act="shelf-y" data-s="${sh[1]}" data-c="${sh[2]}" value="${y}" title="Полка встанет на эту высоту, отсеки пересчитаются"></label>`
+    ? `<label class="ins-v ed"><span>Высота от пола</span><input type="number" step="1" data-act="shelf-y" data-s="${esc(sh[1])}" data-c="${sh[2]}" value="${y}" title="Полка встанет на эту высоту, отсеки пересчитаются"></label>`
     : valBox('Высота от пола', y);
   return `${cap('Выбрано')}<h2 class="ins-h">${esc(labelOf(one.key))}</h2><p class="ins-sub">${esc(where)}</p>
-    ${EU.partHtml(one)}${sh && m.type === 'cabinet' ? `<div class="ins-grid2">${yBox}</div>` : ''}
+    ${LV.scopeHtml()}${EU.partHtml(one)}${LV.partExtra(one)}${sh && m.type === 'cabinet' ? `<div class="ins-grid2">${yBox}</div>` : ''}
     ${cap('Материал')}
     <details class="more ins-mat"><summary><span class="ins-sw" style="background:${one.color}"></span><span class="ins-mn"><b>${esc(one.decorName)}</b><small>${esc(matName(one))} · ${one.T} мм${one.painted ? ' · покрашена отдельно' : ''}</small></span></summary><div class="more-in sel-paint">${pal}${one.painted || m.mk?.[one.key] ? '<button data-act="sel-unpaint">Вернуть материал изделия</button>' : ''}</div></details>
     <div class="ins-rows">${one.note ? `<div class="ins-row"><span>Примечание</span><b>${esc(one.note)}</b></div>` : ''}</div>
@@ -1127,25 +1227,32 @@ function shapeHtml(p) {
 }
 const segBtns = (act, f, obj, cur) => `<div class="seg">${Object.entries(obj).map(([k, v]) => `<button data-act="${act}" data-f="${f}" data-v="${k}" aria-pressed="${k === cur}">${esc(v)}</button>`).join('')}</div>`;
 const same = (arr) => (arr.length && arr.every((x) => x === arr[0]) ? arr[0] : null);
+// Секции двери на любом уровне вложенности: список, где они стоят, и секции, которые дверь перекрывает
+function doorPlace(m, d) {
+  const q = /^(.*?)s(\d+)$/.exec(d.key.replace(/-door\d+-\d+b?$/, '')), li = q ? +q[2] : d.sec;
+  const list = q && q[1] ? compAt(m, q[1].slice(0, -1))?.sub || [] : m.sections, last = li + (d.span || 1) - 1;
+  return { list, last, secs: list.slice(li, last + 1) };
+}
 function doorHtml(ps) {
   if (m.type !== 'cabinet') return '';
   const doors = ps.filter((p) => p.name === 'Дверь' && p.fold !== 2), fronts = ps.filter((p) => p.name === 'Фасад ящика'), slides = ps.filter((p) => p.name === 'Дверь-купе');
   let h = '';
   if (doors.length) {
     const many = doors.length > 1 ? ` (${doors.length})` : '';
-    const secs = [...new Set(doors.map((d) => d.sec))];
+    const secs = [...new Set(doors.map((d) => doorPlace(m, d).secs[0]).filter(Boolean))];
     const canSplit = doors.some((d) => d.comps && d.comps[1] > d.comps[0]);
-    const canUp = doors.some((d) => { const cs = m.sections[d.sec].comps; return cs[d.comps[1] + 1]?.front === 'door'; });
-    const canDown = doors.some((d) => { const cs = m.sections[d.sec].comps; return d.comps[0] > 0 && cs[d.comps[0] - 1]?.front === 'door'; });
+    const secOf = (d) => doorPlace(m, d).secs[0];
+    const canUp = doors.some((d) => { const cs = secOf(d).comps; return cs[d.comps[1] + 1]?.front === 'door'; });
+    const canDown = doors.some((d) => { const cs = secOf(d).comps; return d.comps[0] > 0 && cs[d.comps[0] - 1]?.front === 'door'; });
     h += `<div class="door-cfg"><h4>Дверь${many}</h4>
       <label class="lbl">Петли — с какой стороны</label>${segBtns('door-cfg', 'hinge', { l: 'Слева', r: 'Справа' }, same(doors.map((d) => d.hinge)))}
       <label class="lbl">Как открывается</label>${segBtns('door-cfg', 'mech', DOOR_MECH, same(doors.map((d) => d.mech || 'hinge')))}
       <label class="lbl">Ручка</label>${segBtns('door-cfg', 'handle', HANDLE_DIRS, same(doors.map((d) => d.handleDir || 'auto')))}
       ${HU.frontHtml(doors)}
-      <label class="lbl">Створок в секции${secs.length > 1 ? 'ях' : ''}</label>${segBtns('sel-leaves', 'leaves', { 1: 'Одна большая', 2: 'Две (двойная)', 3: 'Три' }, String(same(secs.map((si) => m.sections[si].leaves))))}
+      <label class="lbl">Створок в секции${secs.length > 1 ? 'ях' : ''}</label>${segBtns('sel-leaves', 'leaves', { 1: 'Одна большая', 2: 'Две (двойная)', 3: 'Три' }, String(same(secs.map((x) => x.leaves))))}
       <label class="lbl">Одна дверь на несколько секций</label>
-      <div class="row2"><button data-act="door-join" ${doors.some((d) => Math.max(...(d.secs || [d.sec])) < m.sections.length - 1) ? '' : 'disabled'}>Объединить с секцией справа</button>
-        <button data-act="door-unjoin" ${doors.some((d) => (d.secs || []).length > 1) ? '' : 'disabled'}>Отдельные двери по секциям</button></div>
+      <div class="row2"><button data-act="door-join" ${doors.some((d) => { const q = doorPlace(m, d); return q.last < q.list.length - 1; }) ? '' : 'disabled'}>Объединить с секцией справа</button>
+        <button data-act="door-unjoin" ${doors.some((d) => d.span > 1) ? '' : 'disabled'}>Отдельные двери по секциям</button></div>
       <label class="lbl">Двери друг над другом</label>
       <div class="row2"><button data-act="door-split" ${canSplit ? '' : 'disabled'} title="Отдельная дверь на каждый отсек">Разделить по полкам</button>
         <button data-act="door-merge-up" ${canUp ? '' : 'disabled'}>Объединить с верхней</button>
@@ -1283,7 +1390,8 @@ function render() {
   if (editPid !== (m.pid || '')) { editPid = m.pid || ''; EU.reset(); }
   issues = check(m, built, layoutWarnings);
   sel = sel.filter((k) => built.parts.some((p) => p.key === k));
-  if (node && !treeModel().groups.some((g) => g.id === node)) node = null;
+  if (node && !(nkey(node) != null ? lvExists(m, built, nkey(node)) : treeModel().groups.some((g) => g.id === node))) node = null;
+  LV.closePop();
   renderIssueBadge();
   renderPanel();
   renderSpecs();
@@ -1292,6 +1400,7 @@ function render() {
   if (oi) showObj3d(oi); else view.update(m, built);
   sel = sel.filter((k) => built.parts.some((p) => p.key === k));
   if (!oi) { view.select(hiIds()); EU.sync(); }
+  syncLevel();
   showObjPane(tab, oi);
   if (tab === 'parts' && !oi) renderParts();
   if (tab === 'ws') ws.render();
@@ -1446,6 +1555,7 @@ function setTab(t) {
   document.body.classList.toggle('in-room', t === 'room');
   placeCmd();
   if (t === 'room' || was === 'room') { renderPanel(); renderSpecs(); renderIssueBadge(); }
+  else if (t !== was) { renderSpecs(); syncLevel(); }
   $('#name').value = space === 'room' ? (RM ? RM.name : 'Новое помещение') : m.name;
   if (t === 'room') roomUI.render();
   $('#asm').hidden = t !== 'asm';
@@ -1461,7 +1571,7 @@ function setTab(t) {
   if (t === 'files') files.render();
   $('#home').hidden = t !== 'home';
   if (t === 'home') { drawHome(); homeFiles.render(); }
-  updateTabs(); updateNext(); updateShell();
+  updateTabs(); updateNext(); updateShell(); applyWidths();
   pview.setActive(t === 'parts'); PU.setActive(t === 'parts' && !objIt());
   const oi = objIt();
   showObjPane(t, oi);
@@ -1490,7 +1600,7 @@ document.addEventListener('change', (e) => {
   if (a === 'dim' && v) commit((m) => { m[el.dataset.k] = v; });
   if (a === 'free-dim') { const s = parseLen(el.value); if (s >= 50 && s <= 10000) commit((m) => { stretchFree(m, +el.dataset.k, s); }); else renderSpecs(); }
   if (a === 'thk-in') { const T = parseLen(el.value); if (T >= 3 && T <= 60) commit((m) => { m.rules[el.dataset.k] = T; }); else { showNote('Толщина — от 3 до 60 мм.'); renderSpecs(); } }
-  if (a === 'shelf-y' && v != null) { const k = `s${+el.dataset.s}-shelf${+el.dataset.c}`; commit((m) => { moveShelf(m, +el.dataset.s, +el.dataset.c, v); }); if (built.parts.some((p) => p.key === k)) setSel([k]); }
+  if (a === 'shelf-y' && v != null) { const k = `${el.dataset.s}-shelf${+el.dataset.c}`; commit((m) => { moveShelf(m, el.dataset.s, +el.dataset.c, v); }); if (built.parts.some((p) => p.key === k)) setSel([k]); }
   if (a === 'niche') commit((m) => { m.niche = m.niche || { w: [0, 0, 0], h: [0, 0, 0] }; m.niche[el.dataset.k][+el.dataset.i] = v > 0 ? v : 0; });
   // другое изделие из списка: новое с обычными размерами, прежнее вернёт ↶
   if (a === 'kind') {
@@ -1607,7 +1717,8 @@ document.addEventListener('click', (e) => {
   if (a === 'tr-tog') { const n = el.dataset.n; if (treeOpen.has(n)) treeOpen.delete(n); else treeOpen.add(n); saveTree(); renderPanel(); }
   if (a === 'tr-node') {
     const n = el.dataset.n || null;
-    sel = []; hwSel = null; node = n;
+    if (nkey(n) != null) { selectKey(nkey(n)); return; }
+    sel = []; hwSel = null; node = n; syncLevel();
     if (n) { treeOpen.add(n); saveTree(); }
     view.select(hiIds()); renderPanel(); renderSpecs();
   }
@@ -1622,6 +1733,7 @@ document.addEventListener('click', (e) => {
   if (a === 'tpl-block') TPL.askSave(blockTpl(m, built, sel), sel.length === 1 ? labelOf(sel[0]) : `${m.name}: ${tr('блок')}`);
   if (a === 'tr-sel') {
     const it = treeModel().groups.find((g) => g.id === el.dataset.g)?.items[+el.dataset.i];
+    if (it?.drawer && !(e.metaKey || e.ctrlKey) && m.type === 'cabinet') { selectKey(it.id); return; }
     if (it) setSel(e.metaKey || e.ctrlKey ? [...new Set([...sel, ...it.keys])] : it.keys);
   }
   if (a === 'tr-hw') {
@@ -1631,6 +1743,10 @@ document.addEventListener('click', (e) => {
     renderPanel(); renderSpecs();
   }
   if (a === 'go-make') goWsp('make');
+  if (a === 'tr-lv') selectKey(nkey(el.dataset.n));
+  if (a === 'unlock-run') { const f = unlockRun; unlockRun = null; hideToast(); f?.(); }
+  if (a === 'chg-show') { selectKey(null); view.select(built.parts.filter((p) => chgKeys.includes(p.key)).map((p) => p.id)); }
+  if (a === 'depth-eng') { if (simple()) setMode('full'); if (!sel.length) { const k = curKey(), p = k ? partsOf(m, built, k)[0] : built.parts[0]; if (p) setSel([p.key]); } setTab('parts'); }
   if (a === 'cmd-help') cmdHelp();
   if (a === 'cmd-ai-send') { const box = cmdBar.querySelector('[data-cmd-auto]'); if (box?.checked) setAiSettings({ cmdAuto: true }); aiCmdSend(); }
   if (a === 'cmd-ai-no') { cmdPending = null; closeCmdHelp(); }
@@ -1663,20 +1779,20 @@ document.addEventListener('click', (e) => {
     const f = { hinge: 'hinge', mech: 'mech', handle: 'handle' }[el.dataset.f], v = el.dataset.v;
     commit((m) => { m.doorCfg ||= {}; ps.forEach((p) => { const c = { ...(m.doorCfg[p.key] || {}) }; if (v === 'auto' || (f === 'mech' && v === 'hinge')) delete c[f]; else c[f] = v; m.doorCfg[p.key] = c; }); });
   }
-  if (a === 'sel-leaves') { const secs = new Set(sd().map((d) => d.sec)); commit((m) => { secs.forEach((si) => { m.sections[si].leaves = +el.dataset.v; }); }); }
+  if (a === 'sel-leaves') { const ds = sd(); commit((m) => ds.map((d) => doorPlace(m, d).secs[0]).forEach((x) => { x.leaves = +el.dataset.v; })); }
   if (a === 'door-split' || a === 'door-merge-up' || a === 'door-merge-down') {
     const ds = sd();
     commit((m) => ds.forEach((d) => {
-      const cs = m.sections[d.sec].comps, [i, j] = d.comps;
+      const S = doorPlace(m, d).secs[0], cs = S.comps, [i, j] = d.comps;
       if (a === 'door-split') for (let c = i + 1; c <= j; c++) cs[c].split = true;
       if (a === 'door-merge-up' && cs[j + 1]?.front === 'door') cs[j + 1].split = false;
       if (a === 'door-merge-down' && i > 0 && cs[i - 1]?.front === 'door') cs[i].split = false;
-      m.sections[d.sec].preset = 'custom';
+      S.preset = 'custom';
     }));
   }
   if (a === 'door-open') view.toggleDoors(sd().map((d) => d.key));
-  if (a === 'door-join') { const ds = sd(); commit((m) => ds.forEach((d) => { const last = Math.max(...(d.secs || [d.sec])); if (last < m.sections.length - 1) m.sections[last].joinNext = true; })); }
-  if (a === 'door-unjoin') { const ds = sd(); commit((m) => ds.forEach((d) => (d.secs || [d.sec]).forEach((si) => { m.sections[si].joinNext = false; }))); }
+  if (a === 'door-join') { const ds = sd(); commit((m) => ds.forEach((d) => { const q = doorPlace(m, d); if (q.last < q.list.length - 1) q.list[q.last].joinNext = true; })); }
+  if (a === 'door-unjoin') { const ds = sd(); commit((m) => ds.forEach((d) => doorPlace(m, d).secs.forEach((x) => { x.joinNext = false; }))); }
   if (a === 'to-slide') commit((m) => { m.rules.doors = 'slide'; });
   if (a === 'to-hinged') commit((m) => { m.rules.doors = 'hinged'; });
   if (a === 'slide-n') commit((m) => { m.rules.slideN = +el.dataset.v; });
@@ -1767,7 +1883,7 @@ function runRoomCmd(text) {
 function runCmd(text) {
   if (tab === 'room') return runRoomCmd(text);
   const p0 = selParts()[0], k0 = p0 && SHELF.exec(p0.key);
-  const c = parseCommand(text, { shelf: k0 ? { si: +k0[1], ci: +k0[2] } : null });
+  const c = parseCommand(text, { shelf: k0 && /^s\d+$/.test(k0[1]) ? { si: +k0[1].slice(1), ci: +k0[2] } : null });
   const cab = m.type === 'cabinet';
   const no = (t) => { showNote(t); return false; };
   if (aiSettings().on && wantsAi(text, c)) { aiCmd(text); return false; }
@@ -1877,7 +1993,7 @@ async function aiCmdSend() {
   let r = null;
   const model = ops.filter((o) => o.op !== 'open' && o.op !== 'view');
   if (model.length) {
-    commit(() => { r = applyOps(m, model, { decorAlt: (d) => [tr(d.name, true)] }); m = r.m; });
+    commit(() => { r = applyOps(m, model, { decorAlt: (d) => [tr(d.name, true)] }); m = r.m; }, { who: 'ai' });
     if (ops.some((o) => o.op === 'product')) view.reframe(m);
   }
   const ui = applyOps(m, ops.filter((o) => o.op === 'open' || o.op === 'view')).ui;
@@ -2122,7 +2238,14 @@ document.addEventListener('keydown', (e) => {
   if (modal.hidden && tab === 'parts' && PU.key(e)) { e.preventDefault(); return; }
   if (e.key === 'Escape' && !modal.hidden) closeModal();
   if (e.key === 'Escape' && !$('#start').hidden) closeStart();
-  if (e.key === 'Escape' && modal.hidden && sel.length && !view.isHolo()) setSel([]);
+  const typing = ['INPUT', 'SELECT', 'TEXTAREA'].includes(document.activeElement?.tagName);
+  // Esc — на уровень выше, с уровня изделия — снять выбор
+  if (e.key === 'Escape' && modal.hidden && (sel.length || node) && !view.isHolo()) { const k = curKey(); if (m.type === 'cabinet' && tab === 'asm' && k) selectKey(parentOf(m, k)); else if (tab === 'asm' && node) selectKey(null); else setSel([]); }
+  if (e.code === 'KeyO' && !typing && !e.ctrlKey && !e.metaKey && !e.altKey && modal.hidden && tab === 'asm' && !objIt()) {
+    // открыть выбранную дверь или ящик (секцию — все её двери), без выбора — всё
+    const k = curKey(), ks = k ? partsOf(m, built, k).concat(built.parts.filter((p) => p.key === k)) : sel.length ? selParts() : [], ids = [...new Set(ks.map((p) => DRW.exec(p.key)?.[1] || (p.name === 'Дверь' || p.name === 'Дверь-купе' ? p.key : null)).filter(Boolean))];
+    e.preventDefault(); if (ids.length) view.toggleDoors(ids); else view.setOpen(!view.isOpen()); return;
+  }
   // Delete / Backspace — убрать выбранную вещь из помещения (на плане или когда открыта сама вещь)
   if ((e.key === 'Delete' || e.key === 'Backspace') && space === 'room' && modal.hidden && $('#start').hidden && (tab === 'room' || objIt()) && roomSel
     && !['INPUT', 'SELECT', 'TEXTAREA'].includes(document.activeElement?.tagName) && !document.activeElement?.isContentEditable) { e.preventDefault(); delRoomItem(roomSel); return; }
@@ -2140,17 +2263,19 @@ langLabels();
 
 // Перетаскиваемые границы панелей: ширина 3D-области меняется мышью.
 const app = $('.app');
+// на «Дизайнере» свойства отсека уже рядом с чертежом — общая правая панель там по умолчанию скрыта
+const rHidden = () => (tab === 'design' && !objIt() ? !ui.dzR : !!ui.hideR);
 const applyWidths = () => {
   app.style.removeProperty('--lw'); app.style.removeProperty('--rw');
   if (ui.lw) app.style.setProperty('--lw', `${ui.lw}px`);
   if (ui.rw) app.style.setProperty('--rw', `${ui.rw}px`);
   // Скрытая панель — нулевая ширина, 3D занимает освободившееся место.
   if (ui.hideL) app.style.setProperty('--lw', '0px');
-  if (ui.hideR) app.style.setProperty('--rw', '0px');
+  if (rHidden()) app.style.setProperty('--rw', '0px');
   document.body.classList.toggle('hide-l', !!ui.hideL);
-  document.body.classList.toggle('hide-r', !!ui.hideR);
+  document.body.classList.toggle('hide-r', rHidden());
   document.querySelectorAll('[data-side-tog]').forEach((b) => {
-    const hid = b.dataset.sideTog === 'l' ? ui.hideL : ui.hideR;
+    const hid = b.dataset.sideTog === 'l' ? ui.hideL : rHidden();
     const what = b.dataset.sideTog === 'l' ? 'левую' : 'правую';
     b.setAttribute('aria-label', `${hid ? 'Показать' : 'Скрыть'} ${what} панель`);
     b.setAttribute('aria-expanded', hid ? 'false' : 'true');
@@ -2158,6 +2283,7 @@ const applyWidths = () => {
 };
 // Показать / скрыть боковую панель (side 'l' | 'r'; show: true/false, без него — переключить).
 function showSide(side, show) {
+  if (side === 'r' && tab === 'design' && !objIt()) { const on = show === undefined ? !ui.dzR : show; if (on) ui.dzR = true; else delete ui.dzR; saveUi(); applyWidths(); return; }
   const k = side === 'l' ? 'hideL' : 'hideR';
   const hide = show === undefined ? !ui[k] : !show;
   if (!!ui[k] === hide) return;
@@ -2451,7 +2577,7 @@ loadPacks().then((P) => { if (P.list.length) { render(); roomUI.render(); } });
 if (ui.space === 'room' && RM) setSpace('room');
 
 // Режим и стартовый экран
-document.addEventListener('click', (e) => { const b = e.target.closest('[data-mode]'); if (b) { setMode(b.dataset.mode); if (tab === 'files') files.render(); } });
+document.addEventListener('click', (e) => { const b = e.target.closest('[data-mode]'); if (b) { if (b.closest('#specs') && tab === 'parts') setTab('asm'); setMode(b.dataset.mode); if (tab === 'files') files.render(); } });
 document.querySelectorAll('[data-space]').forEach((b) => { b.onclick = () => setScope(b.dataset.space); });
 setMode(simple() ? 'simple' : 'full');
 // программа открывается на «Главной»: продолжить открытое, создать новое, все проекты

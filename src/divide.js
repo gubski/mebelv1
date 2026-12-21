@@ -60,7 +60,11 @@ export function spliceComps(m, sec, at, n, ...ins) {
 
 const clone = (s) => { const c = JSON.parse(JSON.stringify(s)); c.id = newId(); c.fixed = false; c.joinNext = false; fresh(c); return c; };
 // новые id у всех вложенных секций и отсеков
-export function fresh(s) { s.comps.forEach((x) => { x.id = newId('c'); (x.sub || []).forEach((q) => { q.id = newId('s'); fresh(q); }); }); }
+// новые номера у отсеков и вложенных секций; связи «как у другой» переезжают на новые номера
+export function fresh(s) {
+  const re = (list, pre) => { const to = new Map(list.map((x) => { const old = x.id; x.id = newId(pre); return [old, x.id]; })); list.forEach((x) => { if (to.has(x.sz?.to)) x.sz = { ...x.sz, to: to.get(x.sz.to) }; }); };
+  re(s.comps, 'c'); s.comps.forEach((x) => { if (x.sub) { re(x.sub, 's'); x.sub.forEach(fresh); } });
+}
 // место, которое делится: ширина секции или высота отсека минус новые перегородки / полки
 export function splitSpace(m, si, ci, n) {
   const s = m.sections[si], t = m.rules.t;

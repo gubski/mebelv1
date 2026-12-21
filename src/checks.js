@@ -2,10 +2,10 @@
 // Каждая находка: id, уровень, текст, «почему», детали для подсветки и готовые исправления.
 // Чистые функции: исправление получает модель и меняет её на месте.
 
-import { PRODUCTS, ACCESSORIES, INNER_SLOT, newId } from './model.js';
-import { baseH, topH, cabW, innerHeight, innerWidth } from './layout.js';
+import { PRODUCTS, ACCESSORIES, INNER_SLOT, newId, runGap } from './model.js';
+import { baseH, topH, cabW, innerHeight, innerWidth, openings, setNodeSize } from './layout.js';
 import { mismatches, HINGES } from './compat.js';
-import { nodeName, setOwn } from './cfg.js';
+import { compAt, nodeName, rulesAt, sectionAt, setOwn } from './cfg.js';
 import { spliceSections, spliceComps } from './divide.js';
 import { slideCount, contact, overlap } from './rules.js';
 import { verify } from './verify.js';
@@ -42,7 +42,7 @@ export function check(m, built, layoutWarnings = []) {
   else if (m.type === 'free') checkFree(m, add);
 
   if (built?.joints) checkWorkshop(m, built, add);
-  if (m.type === 'cabinet' && built) checkCompat(m, built, add);
+  if (m.type === 'cabinet' && built) { checkCompat(m, built, add); checkOpenings(m, built, add); }
 
   // 2. Сообщения правил построения, которые здесь не разобраны подробно (лист, стол).
   for (const w of built?.warnings || []) {
@@ -149,6 +149,21 @@ function checkNiche(m, add) {
 }
 
 // Фурнитура, которая не подходит к своей детали: почему и на что заменить
+// Отсеки любого уровня: помещается ли короб ящика; у вложенных — ещё размеры отсека и дверей
+const BOX_MIN = 150; // уже такого короба ящик бесполезен, а стяжки спереди и сзади мешают друг другу (типовое значение)
+function checkOpenings(m, built, add) {
+  for (const o of openings(m)) {
+    const { c, node: k } = o, C = nodeName(k), w = o.x1 - o.x0, h = o.y1 - o.y0;
+    const plain = (m) => { const x = compAt(m, k); x.fill = 'none'; x.drawers = 0; if (x.front === 'drawer') x.front = 'open'; sectionAt(m, k.replace(/-c\d+$/, '')).preset = 'custom'; };
+    if (c.fill === 'drawers' && c.drawers > 0) {
+      const box = R(w - 2 * runGap({ ...m, rules: rulesAt(m, k) })), keys = built.parts.filter((p) => p.key.startsWith(`${k}-d`)).map((p) => p.key);
+      if (box < BOX_MIN) add({ id: `drw-narrow-${k}`, level: 'error', text: `${C}: ящики не помещаются по ширине — короб вышел бы ${box} мм.`, why: `Нужно хотя бы ${BOX_MIN} мм. Ящики не удалены: сделайте место шире или замените их.`, keys, fixes: [{ label: `Ширина ${R(w + BOX_MIN + 50 - box)} мм`, apply: (m) => setNodeSize(m, k.replace(/-c\d+$/, ''), R(w + BOX_MIN + 50 - box)) }, { label: 'Полки вместо ящиков', apply: plain }] });
+      if (o.depth && h / c.drawers < 100) add({ id: `drw-low-${k}`, level: h / c.drawers < 70 ? 'error' : 'warn', text: `${C}: ${c.drawers} ящиков в ${R(h)} мм — фасады по ${R(h / c.drawers)} мм.`, why: 'Ящик ниже 100 мм почти ничего не вмещает, а ниже 70 мм не встанут направляющие.', keys });
+    }
+    if (o.depth && h < 60) add({ id: `comp-low-${k}`, level: 'error', text: `${C}: высота ${R(h)} мм — слишком низко.`, keys: [] });
+    if (o.depth && !o.ci && w < 100) add({ id: `sec-narrow-${k}`, level: 'error', text: `${C}: ширина ${R(w)} мм — слишком узко.`, keys: [] });
+  }
+}
 function checkCompat(m, built, add) {
   const by = new Map();
   for (const x of mismatches(m, built)) { const k = `${x.kind}-${x.id}-${x.why}`; (by.get(k) || by.set(k, { ...x, keys: [] }).get(k)).keys.push(x.key); }

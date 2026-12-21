@@ -2,6 +2,7 @@
 // Цены — только из прайса мастерской (prices.js): вписываются прямо здесь, ничего не придумано.
 // do — что делает строка: { fit } ставится щелчком по детали; { joint } крепёж стыков; { hinge, sys }, { slide, len, sys },
 // { handle }, { base } — правила изделия (и замена всех таких сразу).
+import { setOwn } from './cfg.js';
 import { FITS, FIT_COLORS, fitName, fitThumb, newFit } from './fittings.js';
 import { JOINTS } from './joints.js';
 import { HANDLES, HINGE_KINDS, HW_SYSTEMS, RUN_LENS, SLIDES, hwName } from './model.js';
@@ -81,8 +82,10 @@ const doorSet = (m, keys, k, v) => { for (const q of keys) { const c = ((m.doorC
 export function applyHw(m, it, { keys = [], all = true, joint = null, pt = null } = {}) {
   const d = it.do, sys = d.sys || 'std';
   if (d.joint) { if (all || !joint) setAllJoints(m, d.joint); else if (pt != null) setJointPoint(m, joint, pt, d.joint); else setJoint(m, joint, d.joint); }
-  if (d.hinge) { m.rules.hwSys = sys; if (all) { for (const c of Object.values(m.doorCfg || {})) delete c.hk; m.rules.hingeKind = d.hinge; } else doorSet(m, keys, 'hk', d.hinge); }
-  if (d.slide) { m.rules.hwSys = sys === 'std' && d.slide !== 'under' ? (m.rules.hwSys === 'std' ? 'std' : m.rules.hwSys) : sys; m.rules.slide = d.slide; m.rules.slideLen = d.len; }
+  if (d.hinge) { if (all) m.rules.hwSys = sys; else for (const q of keys) setOwn(m, q, 'hwSys', sys === (m.rules.hwSys || 'std') ? null : sys); if (all) { for (const c of Object.values(m.doorCfg || {})) delete c.hk; m.rules.hingeKind = d.hinge; } else doorSet(m, keys, 'hk', d.hinge); }
+  if (d.slide && !all && keys.length) { // только выбранные ящики
+    for (const q of new Set(keys.map((k) => /^(.*-[di]\d+)(-|$)/.exec(k)?.[1]).filter(Boolean))) { setOwn(m, q, 'hwSys', sys); setOwn(m, q, 'slide', d.slide); setOwn(m, q, 'slideLen', d.len); }
+  } else if (d.slide) { m.rules.hwSys = sys === 'std' && d.slide !== 'under' ? (m.rules.hwSys === 'std' ? 'std' : m.rules.hwSys) : sys; m.rules.slide = d.slide; m.rules.slideLen = d.len; }
   if (d.handle) { if (all) { m.style.handle = d.handle; for (const c of Object.values(m.doorCfg || {})) delete c.hm; } else doorSet(m, keys, 'hm', d.handle); }
   if (d.base) { m.rules.base = d.base; if (!(m.rules.legH > 0)) m.rules.legH = 100; }
   return m;

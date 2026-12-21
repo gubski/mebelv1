@@ -6,7 +6,7 @@
 //   sz.min, sz.max, sz.ser      — границы и ряд размеров [300, 400, 450, 600] (вместе с любым видом)
 //   ничего                      — тянется вместе с изделием, сохраняя пропорции
 import { calc } from './formula.js';
-import { partT, shelfT } from './cfg.js';
+import { compAt, partT, sectionAt, shelfT } from './cfg.js';
 
 export const MIN_SIZE = 50;
 export const SIZE_MODES = { auto: 'Тянется', fix: 'Фиксированный', share: 'Доля', pct: 'Процент', fill: 'Остаток', link: 'Как у другой', f: 'Формула' };
@@ -151,4 +151,13 @@ export function setCompHeight(m, si, ci, h) {
   const res = solve(m);
   if (Math.abs(c.h - h) > 1) res.push({ asked: 'comp', si, ci, want: h, got: c.h });
   return res;
+}
+
+// Размер секции или отсека по ключу уровня. Верхний уровень — с учётом «связанных изменений», вложенный — за счёт соседей.
+export function setNodeSize(m, k, v, fix = true) {
+  const w = /s\d+$/.test(k), it = w ? sectionAt(m, k) : compAt(m, k); if (!it) return null;
+  if (fix) { if (it.sz?.m) setMode(it, 'auto'); it.fixed = true; }
+  const q = /^s(\d+)(?:-c(\d+))?$/.exec(k);
+  if (q) return w ? setSectionWidth(m, +q[1], v) : setCompHeight(m, +q[1], +q[2], v);
+  it[w ? 'w' : 'h'] = v; return solve(m, w ? { section: it.id } : { comp: it.id });
 }

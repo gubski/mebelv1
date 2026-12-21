@@ -634,7 +634,7 @@ function hingedDoors(m, c, groups) {
     while (cur.s.joinNext && !inset) { // вкладная дверь через перегородку не пройдёт
       const nx = groups.find((h) => h.list === cur.list && h.li === cur.li + 1 && !used.has(h) && Math.abs(h.yA - g.yA) < 2 && Math.abs(h.yB - g.yB) < 2);
       if (!nx) break;
-      used.add(nx); g.fx1 = nx.fx1; g.r = nx.r; if (nx.si !== cur.si) g.secs.push(nx.si); g.wide = true; g.mirror ||= nx.mirror; cur = nx;
+      used.add(nx); g.fx1 = nx.fx1; g.r = nx.r; if (nx.si !== cur.si) g.secs.push(nx.si); g.wide = true; g.span = (g.span || 1) + 1; g.mirror ||= nx.mirror; cur = nx;
     }
     const { si, k, i, j, yA, yB, fx0, fx1 } = g;
     const leaves = Math.max(1, g.s.leaves | 0);
@@ -648,7 +648,7 @@ function hingedDoors(m, c, groups) {
       const mech = DOOR_MECH[cfg.mech] ? cfg.mech : 'hinge';
       const side = mech === 'hinge' || mech === 'fold';
       const hy = side ? hingeList(cfg.hy, hDoor) : null, hinges = hy ? hy.length : side ? (cfg.hn > 0 ? Math.min(12, cfg.hn) : hingesFor(hDoor)) : Math.max(2, hingesFor(wLeaf));
-      const common = { group: 'Фасады', mat: 'front', L: hDoor, T: r.tFront, edges: [ev, ev, ev, ev], sec: si, secs: g.secs, comps: [i, j], hinge, mech, handleDir: cfg.handle || 'auto', hinges, ...(hy ? { hy } : {}) };
+      const common = { group: 'Фасады', mat: 'front', L: hDoor, T: r.tFront, edges: [ev, ev, ev, ev], sec: si, secs: g.secs, ...(g.span ? { span: g.span } : {}), comps: [i, j], hinge, mech, handleDir: cfg.handle || 'auto', hinges, ...(hy ? { hy } : {}) };
       // вид петли: на боковине дверь накрывает торец целиком, на перегородке — половину, вкладная стоит внутри
       const hk = HINGE_KINDS[cfg.hk] ? cfg.hk : HINGE_KINDS[r.hingeKind] ? r.hingeKind : inset ? 'inset' : (hinge === 'l' ? q === 0 && !g.l.out : q === leaves - 1 && !g.r.out) ? 'half' : 'full';
       const hm = hingeOf(m, key);
