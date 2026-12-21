@@ -174,7 +174,7 @@ export function createView(host, { onPick, onHolo = () => {}, onMove = () => {},
   let root = group, pre = '', curItem = null, roomMode = false;
   const edgeMat = new THREE.LineBasicMaterial({ color: '#2b2f36', transparent: true, opacity: 0.55 });
   applyQuality();
-  const selMat = new THREE.MeshStandardMaterial({ color: '#e0453a', roughness: 0.6 });
+  const selMat = new THREE.MeshStandardMaterial({ color: '#79a588', roughness: 0.55, emissive: '#1d3324', emissiveIntensity: 0.25 });
   let meshes = [], selected = null, fronts = 'solid', framed = false, lastSize = null;
 
   // Материал детали: общий набор карт (цвет, рельеф, блеск) на материал; развёртку в мм делает addBox.
@@ -1117,7 +1117,7 @@ export function createView(host, { onPick, onHolo = () => {}, onMove = () => {},
       if (on && !mesh.userData.base) {
         mesh.userData.base = mesh.material;
         // модель из пакета: не заливать красным (теряется вид) — лёгкий красный отсвет поверх её материала
-        if (mesh.userData.asset) { const tint = (mt) => { const c = mt.clone(); if (c.emissive) { c.emissive.set('#e0453a'); c.emissiveIntensity = 0.35; } c.userData = { ...c.userData, selTint: true }; return c; }; mesh.material = Array.isArray(mesh.material) ? mesh.material.map(tint) : tint(mesh.material); }
+        if (mesh.userData.asset) { const tint = (mt) => { const c = mt.clone(); if (c.emissive) { c.emissive.set('#5c7a67'); c.emissiveIntensity = 0.35; } c.userData = { ...c.userData, selTint: true }; return c; }; mesh.material = Array.isArray(mesh.material) ? mesh.material.map(tint) : tint(mesh.material); }
         else mesh.material = selMat;
       }
       if (!on && mesh.userData.base) { if (mesh.userData.asset) [mesh.material].flat().forEach((mt) => mt.dispose()); mesh.material = mesh.userData.base; mesh.userData.base = null; }

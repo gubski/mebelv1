@@ -27,13 +27,13 @@
 <header class="top">
   <div class="wsh">
     <h1 class="wsh-h" hidden></h1>
-    <input id="name" class="pname" aria-label="Название проекта">
+    <input id="name" class="pname" aria-label="Название проекта"><span id="wshdim" class="wsh-dim"></span>
     <div class="seg scope-sw" role="group" aria-label="Чей проект" hidden><button data-space="furn" aria-pressed="true" title="Изделие — один предмет мебели">Изделие</button><button data-space="room" aria-pressed="false" title="Помещение — комната целиком со всеми модулями">Помещение</button></div>
     <div id="crumb" class="crumb" hidden></div>
   </div>
   <div class="tabs" role="tablist" aria-label="Шаги">
     <button role="tab" data-tab="room" class="t-step w-room" data-tip="Комната: стены, окна, двери, модули и техника">План</button>
-    <button role="tab" data-tab="asm" aria-selected="true" class="t-step w-furn w-room" data-tip="Изделие целиком: размеры, наполнение, цвет"><span class="only-furn">Сборка</span><span class="only-room">Модуль</span></button>
+    <button role="tab" data-tab="asm" aria-selected="true" class="t-step w-furn w-room" data-tip="Изделие целиком: размеры, наполнение, цвет"><span class="only-furn">Конструктор</span><span class="only-room">Модуль</span></button>
     <button role="tab" data-tab="design" class="t-step w-furn w-room" data-tip="Полки, ящики, двери на чертеже">Дизайнер</button>
     <button role="tab" data-tab="parts" class="t-step w-furn w-room" data-tip="Каждая деталь отдельно">Детали</button>
     <button role="tab" data-tab="free" class="t-aux w-furn" data-tip="Собрать изделие из отдельных панелей">С нуля</button>
@@ -66,7 +66,9 @@
     </div></details>
   </nav>
   <button id="issbtn" class="issbtn" data-act="iss-steps" hidden></button>
-  <div class="hist"><button id="undo" aria-label="Отменить" title="Отменить">↶</button><button id="redo" aria-label="Повторить" title="Повторить">↷</button></div>
+  <span id="savest" class="savest" aria-live="polite"></span>
+  <div class="hist"><button id="undo" aria-label="Отменить" title="Отменить (Cmd / Ctrl + Z)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 14L4.5 9.5 9 5"/><path d="M5 9.5h9a5.5 5.5 0 0 1 0 11h-3"/></svg></button><button id="redo" aria-label="Повторить" title="Повторить"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 14l4.5-4.5L15 5"/><path d="M19 9.5h-9a5.5 5.5 0 0 0 0 11h3"/></svg></button></div>
+  <button class="pri go-make" data-act="go-make" title="Раскрой, чертежи, присадка, этикетки, стоимость">В производство →</button>
   <input type="file" id="file" accept=".json,.b3d,application/json" hidden>
 </header>
 <main class="app">
@@ -74,38 +76,49 @@
   <div class="split" data-side="l" role="separator" aria-orientation="vertical" title="Потяните, чтобы изменить ширину. Двойной щелчок — сброс."></div>
   <section class="stage">
     <div id="asm" class="pane">
-      <div class="tools">
-        <label class="inl no-obj no-pres">Фасады
-          <select data-act="fronts-view"><option value="solid">Сплошные</option><option value="ghost">Прозрачные</option><option value="hidden">Скрыть</option></select>
-        </label>
-        <button id="doorsbtn" aria-pressed="false" title="Открыть все двери и ящики. Одну дверь — двойной щелчок по ней">Открыть двери</button>
-        <button id="paintbtn" class="no-obj no-pres" aria-pressed="false">Покраска</button>
-        <button id="movebtn" class="no-obj no-pres" aria-pressed="false" title="Тяните полку вверх-вниз или перегородку влево-вправо. Alt — без шага">Двигать</button>
-        <div class="views seg" role="group" aria-label="Вид" title="Вращать — левая кнопка мыши, сдвигать — правая, приближать — колесо (к курсору)">
-          <button data-act="view-preset" data-v="iso" title="Вид 3/4, изделие целиком">3/4</button><button data-act="view-preset" data-v="front">Спереди</button><button data-act="view-preset" data-v="side">Сбоку</button><button data-act="view-preset" data-v="top">Сверху</button><button data-act="view-preset" data-v="eye" title="Камера на высоте глаз, вертикали прямые — как на фото">Как фото</button>
+      <div class="tools cx-tools">
+        <div class="tb-float no-pres" role="toolbar" aria-label="Инструменты">
+          <button class="tb-ic" data-tool="sel" aria-pressed="true" title="Выбор: щелчок по детали, Cmd / Ctrl + щелчок — несколько. Esc — снять" aria-label="Выбор"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3.5l12 7.2-5.3 1.2 3.2 6.1-2.4 1.3-3.2-6.2L6 17z"/></svg></button>
+          <button id="movebtn" class="tb-ic no-obj" aria-pressed="false" title="Двигать: тяните полку вверх-вниз или перегородку влево-вправо. Alt — без шага" aria-label="Двигать"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v18M3 12h18M12 3l-2.5 2.5M12 3l2.5 2.5M12 21l-2.5-2.5M12 21l2.5-2.5M3 12l2.5-2.5M3 12l2.5 2.5M21 12l-2.5-2.5M21 12l-2.5 2.5"/></svg></button>
+          <button id="paintbtn" class="tb-ic no-obj" aria-pressed="false" title="Покраска: кисть красит деталь, такие же или всю группу" aria-label="Покраска"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 15.5l9-9 4.5 4.5-9 9H4z"/><path d="M13 6.5l2-2 4.5 4.5-2 2"/></svg></button>
+          <button class="tb-ic no-obj" data-tool="dims" aria-pressed="false" title="Размеры: габариты на 3D" aria-label="Размеры"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8v8M20 8v8M4 12h16M7 9.5L4 12l3 2.5M17 9.5l3 2.5-3 2.5"/></svg></button>
+          <span class="tb-sep" aria-hidden="true"></span>
+          <button id="doorsbtn" class="tb-ic" aria-pressed="false" title="Открыть все двери и ящики. Одну дверь — двойной щелчок по ней" aria-label="Открыть двери"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 20.5V3.5h9v17"/><path d="M14 4.5l5 2v14l-5-1"/><path d="M11 12v1.5"/></svg></button>
         </div>
-        <details class="dd look no-obj" id="lookdd"><summary title="Разнести детали и сделать корпус прозрачным, чтобы видеть, как всё собрано">Вид</summary>
-          <div class="ddm look-m">
-            <label>Разнести детали<input type="range" min="0" max="1" step="0.02" value="0" data-look="explode"></label>
-            <label>Прозрачность<input type="range" min="0" max="1" step="0.02" value="0" data-look="ghost"></label>
-            <label class="tog"><input type="checkbox" data-look="real" checked> Реалистично (свет, тени, лак)</label>
-            <label>Свет<select data-look="light"><option value="studio">Студия</option><option value="day">День</option><option value="evening">Вечер</option></select></label>
-            <label class="tog"><input type="checkbox" data-look="dims"> Размеры (габариты)</label>
-            <label class="tog"><input type="checkbox" data-look="hw" checked> Фурнитура (петли, направляющие, крепёж)</label>
-            <p class="hint">Крепёж внутри корпуса лучше видно с прозрачностью. Щелчок по фурнитуре — справка о ней.</p>
-            <button data-act="look-reset">Как было</button>
-          </div></details>
-        <button class="photobtn no-obj no-pres" data-act="photo" title="Реалистичная картинка: честный расчёт света, отражения, мягкие тени. Без интернета">Фото</button><button class="photobtn no-obj ic-btn no-pres" data-act="video" title="Видео: ролик из 3D — облёт, двери, ящики, сборка (MP4 для Reels). Без интернета" aria-label="Видео"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="6" width="13" height="12" rx="2"/><path d="M16 10.5l5-3v9l-5-3z"/></svg></button>
-        <div class="zoom" aria-label="Масштаб">
-          <button data-act="zoom-out" aria-label="Отдалить">−</button>
-          <input type="range" id="zoomr" data-act="zoom" min="-2" max="2" step="0.05" value="0" aria-label="Масштаб">
-          <button data-act="zoom-in" aria-label="Приблизить">+</button>
-          <span id="zoomv">100%</span>
-          <button data-act="zoom-fit" class="ic-btn" title="Вписать" aria-label="Вписать"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg></button>
+        <div class="views seg" role="group" aria-label="Вид" title="Вращать — левая кнопка мыши, сдвигать — правая, приближать — колесо (к курсору)">
+          <button data-act="view-preset" data-v="iso" title="Вид 3/4, изделие целиком">3D</button><button data-act="view-preset" data-v="front">Спереди</button><button data-act="view-preset" data-v="side">Сбоку</button><button data-act="view-preset" data-v="top">Сверху</button><button data-act="view-preset" data-v="eye" title="Камера на высоте глаз, вертикали прямые — как на фото">Как фото</button>
+        </div>
+        <div class="tb-right">
+          <details class="dd look no-obj" id="lookdd"><summary title="Фасады, свет, разнесённые детали, прозрачность">Вид</summary>
+            <div class="ddm look-m">
+              <label class="no-pres">Фасады<select data-act="fronts-view"><option value="solid">Сплошные</option><option value="ghost">Прозрачные</option><option value="hidden">Скрыть</option></select></label>
+              <label>Разнести детали<input type="range" min="0" max="1" step="0.02" value="0" data-look="explode"></label>
+              <label>Прозрачность<input type="range" min="0" max="1" step="0.02" value="0" data-look="ghost"></label>
+              <label class="tog"><input type="checkbox" data-look="real" checked> Реалистично (свет, тени, лак)</label>
+              <label>Свет<select data-look="light"><option value="studio">Студия</option><option value="day">День</option><option value="evening">Вечер</option></select></label>
+              <label class="tog"><input type="checkbox" data-look="dims"> Размеры (габариты)</label>
+              <label class="tog"><input type="checkbox" data-look="hw" checked> Фурнитура (петли, направляющие, крепёж)</label>
+              <p class="hint">Крепёж внутри корпуса лучше видно с прозрачностью. Щелчок по фурнитуре — справка о ней.</p>
+              <button data-act="look-reset">Как было</button>
+            </div></details>
+          <button class="photobtn no-obj no-pres" data-act="photo" title="Реалистичная картинка: честный расчёт света, отражения, мягкие тени. Без интернета">Фото</button><button class="photobtn no-obj ic-btn no-pres" data-act="video" title="Видео: ролик из 3D — облёт, двери, ящики, сборка (MP4 для Reels). Без интернета" aria-label="Видео"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="6" width="13" height="12" rx="2"/><path d="M16 10.5l5-3v9l-5-3z"/></svg></button>
+          <div class="zoom" aria-label="Масштаб">
+            <button data-act="zoom-out" aria-label="Отдалить">−</button>
+            <input type="range" id="zoomr" data-act="zoom" min="-2" max="2" step="0.05" value="0" aria-label="Масштаб">
+            <button data-act="zoom-in" aria-label="Приблизить">+</button>
+            <span id="zoomv">100%</span>
+            <button data-act="zoom-fit" class="ic-btn" title="Вписать" aria-label="Вписать"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg></button>
+          </div>
         </div>
       </div>
       <div id="paintbar" class="paintbar" hidden></div>
       <div id="view" class="view"></div>
+      <form class="cmdbar no-pres no-obj" autocomplete="off" aria-label="Команда">
+        <span class="cmd-badge" aria-hidden="true">ИИ</span>
+        <input id="cmdin" type="text" placeholder="Скажите, что изменить: «ширина 2000», «подними полку 2 на 64», «добавь секцию»" aria-label="Команда изделию">
+        <button type="button" class="cmd-help" data-act="cmd-help" title="Какие команды понимает" aria-label="Какие команды понимает">?</button>
+        <button type="submit" class="cmd-go" aria-label="Выполнить"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h13M13 6.5l5.5 5.5-5.5 5.5"/></svg></button>
+      </form>
     </div>
     <div id="room" class="pane rpane" hidden></div>
     <div id="design" class="pane dz" hidden></div>

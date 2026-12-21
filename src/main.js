@@ -17,7 +17,8 @@ import { HOME_SKETCH, HOME_WARDROBE } from './homeart.js';
 import { fileBlob, libDel } from './library.js';
 import { createWorkshop } from './workshop.js';
 import { createCost } from './costs.js';
-import { createDesigner } from './designer.js';
+import { createDesigner, moveShelf } from './designer.js';
+import { parseCommand, findDecor, CMD_EX } from './commands.js';
 import { createScratch } from './scratch.js';
 import { isB3D, readB3D, b3dToParts, materialColors, modelToB3D, packSide, unpackSide, toB64, fromB64 } from './basis.js';
 import { newRef, putSide, getSide } from './b3dstore.js';
@@ -363,13 +364,13 @@ function onPick(p, o = {}) {
     view.select(null);
     return;
   }
-  if (p?.hw) { sel = []; hwSel = p.hw; view.select(p.id); renderSpecs(); return; }
+  if (p?.hw) { sel = []; node = null; hwSel = p.hw; view.select(p.id); renderPanel(); renderSpecs(); return; }
   if (!p) { if (!o.add) setSel([]); return; }
   if (o.add) setSel(sel.includes(p.key) ? sel.filter((k) => k !== p.key) : [...sel, p.key]);
   else setSel(sel.length === 1 && sel[0] === p.key ? [] : [p.key]);
 }
 const selParts = () => sel.map((k) => built.parts.find((p) => p.key === k)).filter(Boolean);
-function setSel(keys) { sel = keys; hwSel = null; view.select(selParts().map((p) => p.id)); renderSpecs(); }
+function setSel(keys) { sel = keys; hwSel = null; node = null; view.select(hiIds()); renderPanel(); renderSpecs(); }
 
 // ---------- Левая панель ----------
 const JOINTS = { confirmat: 'Конфирмат', cam: 'Эксцентрик + шкант (разборная)' };
@@ -411,70 +412,8 @@ function secHtml(s, si) {
 
 function renderPanel() {
   if (roomSide()) { $('#panel').innerHTML = roomUI.panelHtml(); return; }
-  if (simple()) return renderPanelSimple();
-  const r = m.rules;
-  const isCab = m.type === 'cabinet', isFree = m.type === 'free';
-  const dims = `
-  <section class="blk">
-    <div class="hrow"><h2>${esc(PRODUCTS[m.kind]?.name || 'Изделие')}</h2><span class="hint">габариты, мм</span></div>
-    <label class="kindsel">Изделие<select data-act="kind" aria-label="Изделие">${productOptions(m.kind)}</select></label>
-    ${isFree ? freeDimsHtml() : `<div class="dims">
-      <label>Ширина<input type="number" data-act="dim" data-k="W" value="${Math.round(m.W)}"></label>
-      <label>Высота<input type="number" data-act="dim" data-k="H" value="${Math.round(m.H)}"></label>
-      <label>Глубина<input type="number" data-act="dim" data-k="D" value="${Math.round(m.D)}"></label>
-    </div>`}
-    ${isFree ? '' : isCab ? `<label class="tog"><input type="checkbox" data-act="linked" ${m.linked ? 'checked' : ''}> Связанные изменения <span class="hint">правка одного размера подгоняет соседние, габарит не меняется</span></label>
-    <div class="row2"><button data-act="open-stretch">Растяжение и фиксация…</button><button data-act="open-rules">Правила…</button></div>` : '<div class="row2" style="margin-top:12px"><button data-act="open-rules">Правила…</button></div>'}
-    ${isFree ? '' : nicheHtml()}
-  </section>`;
-  const construct = isFree ? '' : isCab ? `
-  <section class="blk">
-    <h2>Конструкция</h2>
-    <div class="dims two">
-      <label>Основание<select data-act="rule-s" data-k="base">${opt(BASES, r.base)}</select></label>
-      ${r.base === 'plinth' ? numIn('Высота цоколя', 'plinth', r.plinth) : r.base === 'legs' ? numIn('Высота опор', 'legH', r.legH) : '<span></span>'}
-      <label>Верх<select data-act="rule-s" data-k="top">${opt(TOPS, r.top)}</select></label>
-      ${r.top === 'countertop' ? numIn('Толщина столешницы', 'topT', r.topT) : '<span></span>'}
-    </div>
-    <div class="dims two"><label class="tog"><input type="checkbox" data-act="back" ${r.back ? 'checked' : ''}> Задняя стенка ХДФ</label>
-      ${r.back ? `<label>Как крепится<select data-act="rule-s" data-k="backMode">${opt(BACK_MODES, r.backMode || 'nail')}</select></label>` : '<span></span>'}</div>
-    ${r.base === 'plinth' ? `<div class="dims two">${numIn('Отступ цоколя от фасада', 'plinthSetback', r.plinthSetback)}<span></span></div>` : ''}
-    <div class="dims two"><label>Крепёж корпуса<select data-act="rule-s" data-k="joint">${opt(JOINTS, r.joint || 'confirmat')}</select></label>
-      <label class="tog" title="Детали длиннее листа режутся на части со стыком на шкантах"><input type="checkbox" data-act="rule-b" data-k="splitBig" ${r.splitBig ? 'checked' : ''}> Длинные детали — составные</label></div>
-    <div class="dims two"><label>Двери<select data-act="rule-s" data-k="doors">${opt(DOOR_SYSTEMS, r.doors)}</select></label>
-      ${r.doors === 'slide' ? `<label>Дверей-купе (0 — сами)<input type="number" min="0" max="6" data-act="rule" data-k="slideN" value="${r.slideN}"></label>` : '<span></span>'}</div>
-  </section>` : `
-  <section class="blk">
-    <h2>Конструкция стола</h2>
-    <div class="dims two">
-      ${numIn('Толщина столешницы', 'topT', r.topT)}${numIn('Отступ опор от края', 'legInset', r.legInset)}
-      ${numIn('Высота царги (0 — нет)', 'modesty', r.modesty)}${numIn('Отступ царги от заднего края', 'modestyInset', r.modestyInset)}
-    </div>
-  </section>`;
-  const mats = `
-  <section class="blk">
-    <h2>Материалы</h2>
-    <div class="dims two">
-      <label>${isCab || isFree ? 'Корпус' : 'Опоры и царга'}<select data-act="decor" data-k="body">${opt(DECORS[m.decor.body] ? DECORS : { ...DECORS, [m.decor.body]: decorName(m.decor.body) }, m.decor.body)}</select></label>
-      <label>${isCab || isFree ? 'Фасады' : 'Столешница'}<select data-act="decor" data-k="front">${opt(DECORS[m.decor.front] ? DECORS : { ...DECORS, [m.decor.front]: decorName(m.decor.front) }, m.decor.front)}</select></label>
-    </div>
-    ${more('fin-body', `${isCab || isFree ? 'Корпус' : 'Опоры'}: любой цвет RGB и текстура`, finishPicker('body'))}
-    ${more('fin-front', `${isCab || isFree ? 'Фасады' : 'Столешница'}: любой цвет RGB и текстура`, finishPicker('front'))}
-    ${islandColors((k, name) => more(`fin-${k}`, `${name}: цвет и текстура`, finishPicker(k)))}
-    ${isCab ? more('style', `Фасады и ручки: ${esc(FRONT_STYLES[m.style.front]?.name || '')}, ${esc((HANDLES[m.style.handle]?.name || '').toLowerCase())}`, styleHtml(m.style, styleAttr, { compact: true })) : ''}
-    ${isCab ? more('hwsys', `Фурнитура: ${esc(HW_SYSTEMS[m.rules.hwSys || 'std']?.name || '')}`, hwSysHtml(m.rules.hwSys, (k, v) => `data-act="hwsys" data-v="${v}"`)) : ''}
-    <p class="hint">${Object.keys(m.paint).length ? `Покрашено отдельно: ${Object.keys(m.paint).length} дет. ` : ''}Покраска деталей — кнопка «Покраска» над 3D.</p>
-  </section>`;
-  const secs = !isCab ? '' : `
-  <section class="blk">
-    <div class="hrow"><h2>Секции</h2>
-      <label class="inl addsec">+ секция<select data-act="add-sec" aria-label="Добавить секцию по шаблону"><option value="">шаблон…</option>${opt(Object.fromEntries(Object.entries(SECTION_PRESETS).map(([k, v]) => [k, v.name])))}<option value="copy">Копия последней</option></select></label>
-    </div>
-    ${m.sections.map((s, si) => secHtml(s, si)).join('')}
-  </section>`;
-  $('#panel').innerHTML = dims + islandHtml() + construct + mats + secs;
+  $('#panel').innerHTML = treeHtml();
 }
-
 
 // ---------- Простой режим: путь по шагам, лишнее спрятано под «Подробнее» ----------
 const simple = () => ui.mode !== 'full';
@@ -517,52 +456,6 @@ function islandHtml() {
 }
 // цвета деталей острова: столешница, облицовка, цоколь
 const islandColors = (h) => (m.island ? [['top', 'Столешница'], ['clad', 'Облицовка'], ['trim', 'Цоколь']].map(([k, name]) => h(k, name)).join('') : '');
-function renderPanelSimple() {
-  const r = m.rules, isCab = m.type === 'cabinet';
-  const step = (n, title, body) => `<section class="blk step"><h2><span class="num">${n}</span>${title}</h2>${body}</section>`;
-  const isFree = m.type === 'free';
-  const dims = step(1, `Изделие и размеры, мм`, `
-    <label class="kindsel">Изделие<select data-act="kind" aria-label="Изделие">${productOptions(m.kind)}</select></label>
-    ${isFree ? freeDimsHtml() : `<div class="dims">
-      <label>Ширина<input type="number" data-act="dim" data-k="W" value="${Math.round(m.W)}"></label>
-      <label>Высота<input type="number" data-act="dim" data-k="H" value="${Math.round(m.H)}"></label>
-      <label>Глубина<input type="number" data-act="dim" data-k="D" value="${Math.round(m.D)}"></label>
-    </div>${nicheHtml()}`}`);
-  const fill = isFree ? step(2, 'Детали', `<p class="hint">Своё изделие собирается из панелей во вкладке «С нуля».</p><button class="pri wide" data-act="goto-free">Открыть «С нуля»</button>`) : isCab ? step(2, 'Что внутри', `
-    ${m.sections.map((sec, si) => `
-    <div class="ssec">
-      <div class="ssrow">
-        <b>Секция ${si + 1}</b>
-        <select data-act="preset" data-s="${si}" aria-label="Наполнение секции ${si + 1}">${opt({ ...(sec.preset === 'custom' || !sec.preset ? { custom: 'Своё' } : {}), ...presetNames() }, sec.preset || 'custom')}</select>
-        <button class="x" data-act="del-sec" data-s="${si}" ${m.sections.length < 2 ? 'disabled' : ''} aria-label="Убрать секцию ${si + 1}" title="Убрать секцию">×</button>
-      </div>
-      ${more(`sec-${si}`, 'Подробнее: ширина, двери, полки', secHtml(sec, si))}
-    </div>`).join('')}
-    <button class="add wide" data-act="add-sec-b">+ Добавить секцию</button>`)
-    : step(2, 'Стол', `<div class="dims two">${numIn('Толщина столешницы', 'topT', r.topT)}${numIn('Высота царги (0 — нет)', 'modesty', r.modesty)}</div>`);
-  const color = step(3, 'Цвет', `
-    <h3 class="cl">${isCab || isFree ? 'Корпус' : 'Опоры'} <span class="hint">${esc(decorName(m.decor.body))}</span></h3>${finishPicker('body')}
-    <h3 class="cl">${isCab || isFree ? 'Фасады' : 'Столешница'} <span class="hint">${esc(decorName(m.decor.front))}</span></h3>${finishPicker('front')}
-    ${islandColors((k, name) => `<h3 class="cl">${name} <span class="hint">${esc(decorName(finCurrent(k)))}</span></h3>${finishPicker(k)}`)}
-    ${isCab ? more('style', `Фасады и ручки: ${esc(FRONT_STYLES[m.style.front]?.name || '')}, ${esc((HANDLES[m.style.handle]?.name || '').toLowerCase())}`, styleHtml(m.style, styleAttr, { compact: true })) : ''}
-    ${isCab ? more('hwsys', `Фурнитура: ${esc(HW_SYSTEMS[m.rules.hwSys || 'std']?.name || '')}`, hwSysHtml(m.rules.hwSys, (k, v) => `data-act="hwsys" data-v="${v}"`)) : ''}
-    <p class="hint">Отдельные детали — кнопка «Покраска» над 3D.</p>`);
-  const constr = isCab ? `<section class="blk">${more('constr', 'Конструкция: основание, верх, задняя стенка', `
-    <div class="dims two">
-      <label>Основание<select data-act="rule-s" data-k="base">${opt(BASES, r.base)}</select></label>
-      ${r.base === 'plinth' ? numIn('Высота цоколя', 'plinth', r.plinth) : r.base === 'legs' ? numIn('Высота опор', 'legH', r.legH) : '<span></span>'}
-      <label>Верх<select data-act="rule-s" data-k="top">${opt(TOPS, r.top)}</select></label>
-      ${r.top === 'countertop' ? numIn('Толщина столешницы', 'topT', r.topT) : '<span></span>'}
-    </div>
-    <div class="dims two"><label class="tog"><input type="checkbox" data-act="back" ${r.back ? 'checked' : ''}> Задняя стенка ХДФ</label>
-      ${r.back ? `<label>Как крепится<select data-act="rule-s" data-k="backMode">${opt(BACK_MODES, r.backMode || 'nail')}</select></label>` : '<span></span>'}</div>
-    ${r.base === 'plinth' ? `<div class="dims two">${numIn('Отступ цоколя от фасада', 'plinthSetback', r.plinthSetback)}<span></span></div>` : ''}
-    <div class="dims two"><label>Крепёж корпуса<select data-act="rule-s" data-k="joint">${opt(JOINTS, r.joint || 'confirmat')}</select></label>
-      <label class="tog" title="Детали длиннее листа режутся на части со стыком на шкантах"><input type="checkbox" data-act="rule-b" data-k="splitBig" ${r.splitBig ? 'checked' : ''}> Длинные детали — составные</label></div>
-    <div class="dims two"><label>Двери<select data-act="rule-s" data-k="doors">${opt(DOOR_SYSTEMS, r.doors)}</select></label></div>`)}</section>` : '';
-  $('#panel').innerHTML = dims + islandHtml() + fill + color + constr
-    + `<p class="hint pad more-hint">Покраска отдельных деталей, правила, фиксация размеров, вкладка «Детали» — в <button class="link" data-act="mode-full">полном режиме</button>.</p>`;
-}
 document.addEventListener('toggle', (e) => {
   const id = e.target.dataset?.open;
   if (!id) return;
@@ -805,36 +698,166 @@ document.addEventListener('click', (e) => {
 });
 
 // ---------- Правая панель: спецификация ----------
-function renderSpecs() {
-  if (roomSide()) { $('#specs').innerHTML = roomUI.specsHtml(); return; }
-  const s = built.summary;
-  const cl = cutList(built.parts);
-  const isCab = m.type === 'cabinet';
-  $('#specs').innerHTML = `
-  <section class="blk main">
-    <h2>${esc(m.name)}</h2>
+// ---------- Конструктор: слева «Состав» (дерево деталей), справа — свойства выбранного ----------
+// node — выбранная строка-группа дерева (не деталь): 'body' | 'fronts' | 'hw' | 'sec:N' | 'g:<группа>'
+let node = null;
+const treeOpen = new Set(ui.tree || ['sec:0']);
+const saveTree = () => { ui.tree = [...treeOpen]; saveUi(); };
+const DRW = /^(s\d+-c\d+-[di]\d+)-/;
+const SHELF = /^s(\d+)-shelf(\d+)$/;
+const CHEV = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg>';
+let treeCache = null;
+// дерево: группы со строками; строка = деталь (или ящик целиком), подписи «Полка 2», «Ящик 1»
+function treeModel() {
+  if (treeCache?.b === built && treeCache.m === m) return treeCache.t;
+  const P = built.parts, isCab = m.type === 'cabinet';
+  const used = new Set(), label = new Map();
+  const take = (f) => P.filter((p) => !used.has(p.key) && f(p)).map((p) => { used.add(p.key); return p; });
+  const items = (ps) => {
+    const out = [], drw = new Map(), cnt = {}, tot = {};
+    ps.forEach((p) => { if (!DRW.test(p.key)) tot[p.name] = (tot[p.name] || 0) + 1; });
+    for (const p of ps) {
+      const d = DRW.exec(p.key);
+      if (d) {
+        if (!drw.has(d[1])) { const it = { label: '', keys: P.filter((x) => x.key.startsWith(`${d[1]}-`)).map((x) => x.key), drawer: true }; drw.set(d[1], it); out.push(it); }
+        continue;
+      }
+      cnt[p.name] = (cnt[p.name] || 0) + 1;
+      const l = tot[p.name] > 1 ? `${p.name} ${cnt[p.name]}` : p.name;
+      label.set(p.key, l);
+      out.push({ label: l, keys: [p.key] });
+    }
+    let k = 0;
+    out.forEach((it) => { if (it.drawer) { it.label = `Ящик ${++k}`; it.keys.forEach((x) => { if (!label.has(x)) label.set(x, `${it.label} · ${P.find((p) => p.key === x)?.name || ''}`); }); } });
+    return out;
+  };
+  const groups = [];
+  const fr = take((p) => p.group === 'Фасады');
+  const secs = isCab ? m.sections.map((sc, si) => take((p) => p.sec === si)) : [];
+  const body = take((p) => p.group === 'Корпус' || p.group === 'Задняя стенка');
+  const rest = {};
+  P.forEach((p) => { if (!used.has(p.key)) (rest[p.group || 'Прочее'] ||= []).push(p); });
+  if (body.length) groups.push({ id: 'body', name: 'Корпус', meta: String(body.length), items: items(body) });
+  secs.forEach((ps, si) => {
+    const pr = SECTION_PRESETS[m.sections[si].preset]?.name;
+    groups.push({ id: `sec:${si}`, name: `Секция ${si + 1}`, meta: pr ? pr.toLowerCase() : String(ps.length), items: items(ps) });
+  });
+  Object.entries(rest).forEach(([g, ps]) => groups.push({ id: `g:${g}`, name: g, meta: String(ps.length), items: items(ps) }));
+  if (fr.length) groups.push({ id: 'fronts', name: 'Фасады', meta: String(fr.length), items: items(fr) });
+  const hw = Object.entries(built.hardware).sort((a, b) => a[0].localeCompare(b[0], 'ru'));
+  if (hw.length) groups.push({ id: 'hw', name: 'Фурнитура', meta: String(hw.reduce((a, [n, v]) => a + (/, мм$/.test(n) ? 0 : v), 0)), hw, items: [] });
+  const t = { groups, label };
+  treeCache = { b: built, m, t };
+  return t;
+}
+const labelOf = (key) => treeModel().label.get(key) || built.parts.find((p) => p.key === key)?.name || '';
+const nodeKeys = (id) => (treeModel().groups.find((g) => g.id === id)?.items || []).flatMap((it) => it.keys);
+const hwQty = (n, v) => (/, мм$/.test(n) ? `${n1(v / 1000)} м` : String(v));
+// что подсветить в 3D: выбранные детали или все детали выбранной группы
+const hiIds = () => (sel.length ? selParts().map((p) => p.id) : node ? nodeKeys(node).map((k) => built.parts.find((p) => p.key === k)?.id).filter(Boolean) : []);
+function treeHtml() {
+  const T = treeModel(), on = new Set(sel);
+  const isOn = (it) => it.keys.length > 0 && it.keys.every((k) => on.has(k));
+  const grp = (g) => {
+    const open = treeOpen.has(g.id) || g.items.some((it) => it.keys.some((k) => on.has(k))) || (g.id === 'hw' && !!hwSel);
+    const kids = !open ? '' : g.hw
+      ? g.hw.map(([n, v]) => `<button class="tr-it" data-act="tr-hw" data-n="${esc(n)}" aria-pressed="${hwSel?.name === n}" title="${esc(n)}"><span>${esc(n)}</span><i>${hwQty(n, v)}</i></button>`).join('')
+      : g.items.map((it, i) => `<button class="tr-it" data-act="tr-sel" data-g="${esc(g.id)}" data-i="${i}" aria-pressed="${isOn(it)}"><span>${esc(it.label)}</span></button>`).join('');
+    return `<div class="tr-g ${node === g.id ? 'on' : ''}"><button class="tr-tog" data-act="tr-tog" data-n="${esc(g.id)}" aria-expanded="${open}" aria-label="Развернуть: ${esc(g.name)}">${CHEV}</button><button class="tr-gl" data-act="tr-node" data-n="${esc(g.id)}">${esc(g.name)}</button><span class="tr-meta">${esc(g.meta)}</span></div>${kids ? `<div class="tr-kids">${kids}</div>` : ''}`;
+  };
+  const root = !sel.length && !node && !hwSel;
+  const add = m.type === 'cabinet' ? '<button class="tr-add" data-act="add-sec-b">+ Добавить секцию</button>' : m.type === 'free' ? '<button class="tr-add" data-act="goto-free">+ Добавить деталь</button>' : '';
+  return `<div class="tr-head"><span class="cap">Состав</span><span class="tr-cnt">${plural(built.parts.length, 'деталь', 'детали', 'деталей')}</span></div>
+    <button class="tr-root" data-act="tr-node" data-n="" aria-pressed="${root}"><b>${esc(PRODUCTS[m.kind]?.name || 'Изделие')}</b><span>${Math.round(m.W)} × ${Math.round(m.H)} × ${Math.round(m.D)}</span></button>
+    <div class="tr" role="tree" aria-label="Состав изделия">${T.groups.map(grp).join('')}</div>
+    ${add ? `<div class="tr-foot">${add}</div>` : ''}`;
+}
+
+// ---------- Правая панель: свойства ----------
+const cap = (t) => `<p class="cap">${t}</p>`;
+const valBox = (l, v) => `<div class="ins-v"><span>${l}</span><b>${v}</b></div>`;
+const swOf = (v) => decorInfo(v)?.color || '#cccccc';
+const matCard = (k, name) => more(`fin-${k}`, `<span class="ins-sw" style="background:${swOf(finCurrent(k))}"></span><span class="ins-mn"><b>${name}</b><small>${esc(decorName(finCurrent(k)))}</small></span>`, finishPicker(k));
+function constrHtml() {
+  const r = m.rules;
+  return `<div class="dims two">
+      <label>Основание<select data-act="rule-s" data-k="base">${opt(BASES, r.base)}</select></label>
+      ${r.base === 'plinth' ? numIn('Высота цоколя', 'plinth', r.plinth) : r.base === 'legs' ? numIn('Высота опор', 'legH', r.legH) : '<span></span>'}
+      <label>Верх<select data-act="rule-s" data-k="top">${opt(TOPS, r.top)}</select></label>
+      ${r.top === 'countertop' ? numIn('Толщина столешницы', 'topT', r.topT) : '<span></span>'}
+    </div>
+    ${r.base === 'plinth' ? `<div class="dims two">${numIn('Отступ цоколя от фасада', 'plinthSetback', r.plinthSetback)}<span></span></div>` : ''}
+    <label class="tog"><input type="checkbox" data-act="back" ${r.back ? 'checked' : ''}> Задняя стенка ХДФ</label>
+    ${r.back ? `<label>Как крепится<select data-act="rule-s" data-k="backMode">${opt(BACK_MODES, r.backMode || 'nail')}</select></label>` : ''}
+    <label>Крепёж корпуса<select data-act="rule-s" data-k="joint">${opt(JOINTS, r.joint || 'confirmat')}</select></label>
+    <label class="tog" title="Детали длиннее листа режутся на части со стыком на шкантах"><input type="checkbox" data-act="rule-b" data-k="splitBig" ${r.splitBig ? 'checked' : ''}> Длинные детали — составные</label>
+    <label class="tog"><input type="checkbox" data-act="linked" ${m.linked ? 'checked' : ''}> Связанные изменения <span class="hint">правка одного размера подгоняет соседние, габарит не меняется</span></label>
+    <div class="row2"><button data-act="open-stretch">Растяжение и фиксация…</button><button data-act="open-rules">Правила…</button></div>`;
+}
+const doorSysHtml = () => `<label>Двери<select data-act="rule-s" data-k="doors">${opt(DOOR_SYSTEMS, m.rules.doors)}</select></label>
+  ${m.rules.doors === 'slide' ? `<label>Дверей-купе (0 — сами)<input type="number" min="0" max="6" data-act="rule" data-k="slideN" value="${m.rules.slideN}"></label>` : ''}`;
+const tableHtml = () => { const r = m.rules; return `<div class="dims two">${numIn('Толщина столешницы', 'topT', r.topT)}${numIn('Отступ опор от края', 'legInset', r.legInset)}${numIn('Высота царги (0 — нет)', 'modesty', r.modesty)}${numIn('Отступ царги от заднего края', 'modestyInset', r.modestyInset)}</div>`; };
+const styleMore = () => more('style', `Фасады и ручки: ${esc(FRONT_STYLES[m.style.front]?.name || '')}, ${esc((HANDLES[m.style.handle]?.name || '').toLowerCase())}`, styleHtml(m.style, styleAttr, { compact: true }));
+const hwSysMore = () => more('hwsys', `Фурнитура: ${esc(HW_SYSTEMS[m.rules.hwSys || 'std']?.name || '')}`, hwSysHtml(m.rules.hwSys, (k, v) => `data-act="hwsys" data-v="${v}"`));
+function listsHtml() {
+  const s = built.summary, cl = cutList(built.parts);
+  return `<details class="more"><summary>Материалы по площади</summary><div class="more-in"><dl class="kv">${Object.entries(s.area).map(([k, v]) => `<dt>${MAT_NAMES[k]}</dt><dd>${n1(v)} м²</dd>`).join('')}</dl></div></details>
+  <details class="more" data-open="hw" ${openSet.has('hw') ? 'open' : ''}><summary>Фурнитура (${Object.keys(built.hardware).length} наименований)</summary><div class="more-in">
+    <p class="hint">Нажмите на строку — что это, размеры, присадка, как ставить.</p>
+    ${Object.entries(built.hardware).sort((a, b) => a[0].localeCompare(b[0], 'ru')).map(([k, v]) => `<details class="hw-row"><summary><span>${esc(k)}</span><b>${hwQty(k, v)}</b></summary>${hwCard(k, null)}</details>`).join('')}</div></details>
+  <details class="more"><summary>Детали (${cl.length} позиций)</summary><div class="more-in"><div class="tw"><table><thead><tr><th>Деталь</th><th>Д</th><th>Ш</th><th>Т</th><th>Шт</th></tr></thead>
+    <tbody>${cl.map((r, i) => `<tr ${simple() ? '' : `class="lnk" data-act="row-part" data-i="${i}"`}><td>${esc(r.name)}</td><td>${n1(r.L)}</td><td>${n1(r.Wd)}</td><td>${r.T}</td><td>${r.qty}</td></tr>`).join('')}</tbody></table></div></div></details>`;
+}
+// ничего не выбрано — само изделие: размеры, материалы, стиль, конструкция, сводка
+function productHtml() {
+  const s = built.summary, isCab = m.type === 'cabinet', isFree = m.type === 'free';
+  const dims = isFree ? freeDimsHtml() : `<div class="ins-grid3">
+      <label>Ширина<input type="number" data-act="dim" data-k="W" value="${Math.round(m.W)}"></label>
+      <label>Высота<input type="number" data-act="dim" data-k="H" value="${Math.round(m.H)}"></label>
+      <label>Глубина<input type="number" data-act="dim" data-k="D" value="${Math.round(m.D)}"></label>
+    </div>${nicheHtml()}`;
+  return `${cap('Изделие')}<h2 class="ins-h">${esc(m.name)}</h2>
+    <label class="kindsel">Вид изделия<select data-act="kind" aria-label="Изделие">${productOptions(m.kind)}</select></label>
+    ${dims}${islandHtml()}
+    ${cap('Материалы')}
+    ${matCard('body', isCab || isFree ? 'Корпус' : 'Опоры и царга')}${matCard('front', isCab || isFree ? 'Фасады' : 'Столешница')}
+    ${islandColors((k, name) => matCard(k, name))}
+    ${isCab ? styleMore() + hwSysMore() : ''}
+    ${isCab ? more('constr', 'Конструкция: основание, верх, задняя стенка, крепёж', constrHtml() + doorSysHtml()) : !isFree ? more('constr', 'Конструкция стола', tableHtml()) : ''}
+    ${cap('Сводка')}
     <dl class="kv">
-      <dt>Изделие</dt><dd>${esc(PRODUCTS[m.kind]?.name || '')}</dd>
-      <dt>Габариты</dt><dd>${s.size} мм</dd>
       ${isCab ? `<dt>Секций</dt><dd>${s.sections}</dd><dt>Дверей</dt><dd>${s.doors}</dd><dt>Ящиков</dt><dd>${s.drawers}</dd>` : ''}
       <dt>Деталей</dt><dd>${s.parts}</dd>
       <dt>ЛДСП</dt><dd>${n1((s.area.body || 0) + (s.area.front || 0) + (s.area.box || 0))} м²</dd>
       <dt>Кромка</dt><dd>${Object.entries(s.edge).map(([k, v]) => `${mm(k)} мм: ${n1(v)} м`).join('<br>') || '—'}</dd>
     </dl>
-  </section>
-  ${issuesHtml()}
-  ${selHtml()}
-  <details class="blk"><summary>Материалы</summary>
-    <dl class="kv">${Object.entries(s.area).map(([k, v]) => `<dt>${MAT_NAMES[k]}</dt><dd>${n1(v)} м²</dd>`).join('')}</dl>
-  </details>
-  <details class="blk" data-open="hw" ${openSet.has('hw') ? 'open' : ''}><summary>Фурнитура (${Object.keys(built.hardware).length} наименований)</summary>
-    <p class="hint">Нажмите на строку — что это, размеры, присадка, как ставить.</p>
-    ${Object.entries(built.hardware).sort((a, b) => a[0].localeCompare(b[0], 'ru')).map(([k, v]) => `<details class="hw-row"><summary><span>${esc(k)}</span><b>${v}</b></summary>${hwCard(k, null)}</details>`).join('')}
-  </details>
-  <details class="blk"><summary>Детали (${cl.length} позиций)</summary>
-    <div class="tw"><table><thead><tr><th>Деталь</th><th>Д</th><th>Ш</th><th>Т</th><th>Шт</th></tr></thead>
-    <tbody>${cl.map((r, i) => `<tr ${simple() ? '' : `class="lnk" data-act="row-part" data-i="${i}"`}><td>${esc(r.name)}</td><td>${n1(r.L)}</td><td>${n1(r.Wd)}</td><td>${r.T}</td><td>${r.qty}</td></tr>`).join('')}</tbody></table></div>
-  </details>`;
+    ${listsHtml()}`;
+}
+// выбрана группа в дереве
+function nodeHtml(id) {
+  const g = treeModel().groups.find((x) => x.id === id);
+  if (!g) return productHtml();
+  const head = (c, sub) => `${cap(c)}<h2 class="ins-h">${esc(g.name)}</h2><p class="ins-sub">${sub}</p>`;
+  if (id.startsWith('sec:')) {
+    const si = +id.slice(4), sec = m.sections[si];
+    if (!sec) return productHtml();
+    return `${head('Секция', `${Math.round(sec.w)} мм шириной · ${plural(nodeKeys(id).length, 'деталь', 'детали', 'деталей')}`)}
+      <label>Наполнение<select data-act="preset" data-s="${si}">${opt({ ...(sec.preset === 'custom' || !sec.preset ? { custom: 'Своё' } : {}), ...presetNames() }, sec.preset || 'custom')}</select></label>
+      ${secHtml(sec, si)}`;
+  }
+  if (id === 'body') return `${head('Группа', plural(nodeKeys(id).length, 'деталь', 'детали', 'деталей'))}${cap('Материал')}${matCard('body', 'Корпус')}${m.type === 'cabinet' ? cap('Конструкция') + constrHtml() : ''}`;
+  if (id === 'fronts') return `${head('Группа', plural(nodeKeys(id).length, 'деталь', 'детали', 'деталей'))}${cap('Материал')}${matCard('front', 'Фасады')}
+    ${m.type === 'cabinet' ? `${cap('Двери')}${doorSysHtml()}${cap('Фасады и ручки')}${styleHtml(m.style, styleAttr, { compact: true })}` : ''}`;
+  if (id === 'hw') return `${head('Группа', `${g.hw.length} наименований`)}${m.type === 'cabinet' ? cap('Система') + hwSysHtml(m.rules.hwSys, (k, v) => `data-act="hwsys" data-v="${v}"`) : ''}
+    <p class="hint">Щелчок по строке в «Составе» — справка и где стоит в 3D.</p>`;
+  return `${head('Группа', plural(nodeKeys(id).length, 'деталь', 'детали', 'деталей'))}`;
+}
+function renderSpecs() {
+  if (roomSide()) { $('#specs').innerHTML = roomUI.specsHtml(); return; }
+  const body = hwSel ? hwSelHtml() : sel.length ? selHtml() : node ? nodeHtml(node) : productHtml();
+  const err = issues.some((x) => x.level === 'error');
+  const foot = !issues.length ? issuesHtml() : `<details class="iss-dd ${err ? 'error' : 'warn'}" data-open="iss" ${openSet.has('iss') ? 'open' : ''}><summary>Проверка: ${issueCount()}</summary>${issuesHtml()}</details>`;
+  $('#specs').innerHTML = `<div class="ins">${body}</div><div class="ins-foot">${foot}</div>`;
 }
 
 // Выделение: одна деталь — размеры; несколько (Cmd/Ctrl + щелчок) — сводка, покраска и настройки дверей.
@@ -855,18 +878,31 @@ function hwSelHtml() {
 function selHtml() {
   if (hwSel) return hwSelHtml();
   const ps = selParts();
-  const tip = '<p class="hint">Cmd (Mac) или Ctrl (Windows) + щелчок — выбрать несколько деталей. Esc — снять выделение.</p>';
-  if (!ps.length) return `<p class="hint pad">Нажмите на деталь в 3D, чтобы увидеть её размеры.<br>Cmd / Ctrl + щелчок — несколько деталей.</p>`;
+  if (!ps.length) return productHtml();
   const one = ps.length === 1 ? ps[0] : null;
   const counts = {};
   ps.forEach((p) => { counts[p.name] = (counts[p.name] || 0) + 1; });
   const area = ps.reduce((a, p) => a + (p.L * p.Wd) / 1e6, 0);
-  const head = one
-    ? `<h3>Выбрано: ${esc(one.name)}</h3><p>${n1(one.L)} × ${n1(one.Wd)} × ${one.T} мм · ${matName(one)} · ${esc(one.decorName)}<br>Кромка: ${one.edges.map((e) => (e ? mm(e) : '–')).join(' / ')}${one.note ? `<br><b>Примечание:</b> ${esc(one.note)}` : ''}</p>${simple() ? '' : `<button data-act="show-part" data-k="${esc(one.key)}">Открыть во вкладке «Детали»</button>`}`
-    : `<h3>Выбрано деталей: ${ps.length}</h3><p>${Object.entries(counts).map(([k, v]) => `${esc(k)} × ${v}`).join(', ')}<br>Площадь: ${n1(area)} м²</p>`;
-  const paintRow = `<div class="sel-paint"><span class="hint">Покрасить ${one ? 'деталь' : 'выбранные'}:</span>${decorPal(null, (k) => `data-act="sel-paint" data-c="${k}"`)}</div>`;
-  return `<section class="blk pick">${head}${doorHtml(ps)}${one ? shapeHtml(one) : ''}${paintRow}
-    <div class="row2"><button data-act="sel-clear">Снять выделение</button></div>${one ? tip : ''}</section>`;
+  const pal = decorPal(null, (k) => `data-act="sel-paint" data-c="${k}"`);
+  if (!one) {
+    return `${cap('Выбрано')}<h2 class="ins-h">${plural(ps.length, 'деталь', 'детали', 'деталей')}</h2>
+      <p class="ins-sub">${Object.entries(counts).map(([k, v]) => `${esc(k)} × ${v}`).join(', ')}<br>Площадь: ${n1(area)} м²</p>
+      ${doorHtml(ps)}${cap('Покрасить выбранные')}<div class="sel-paint">${pal}</div>
+      <div class="row2"><button data-act="sel-clear">Снять выделение</button></div>`;
+  }
+  const sh = SHELF.exec(one.key), y = Math.round(one.box[1]);
+  const where = m.type === 'cabinet' && one.sec != null ? `Секция ${one.sec + 1} · ${one.group}${one.adjustable ? ' · съёмная' : ''}` : one.group || '';
+  const yBox = sh && m.type === 'cabinet'
+    ? `<label class="ins-v ed"><span>Высота от пола</span><input type="number" step="1" data-act="shelf-y" data-s="${sh[1]}" data-c="${sh[2]}" value="${y}" title="Полка встанет на эту высоту, отсеки пересчитаются"></label>`
+    : valBox('Высота от пола', y);
+  return `${cap('Выбрано')}<h2 class="ins-h">${esc(labelOf(one.key))}</h2><p class="ins-sub">${esc(where)}</p>
+    <div class="ins-grid2">${valBox('Длина', n1(one.L))}${valBox('Ширина', n1(one.Wd))}${yBox}${valBox('Толщина', one.T)}</div>
+    ${cap('Материал')}
+    <details class="more ins-mat"><summary><span class="ins-sw" style="background:${one.color}"></span><span class="ins-mn"><b>${esc(one.decorName)}</b><small>${esc(matName(one))} · ${one.T} мм${one.painted ? ' · покрашена отдельно' : ''}</small></span></summary><div class="more-in sel-paint">${pal}</div></details>
+    <div class="ins-rows"><div class="ins-row"><span>Кромка</span><b>${one.edges.map((e) => (e ? mm(e) : '–')).join(' / ')}</b></div>
+      ${one.note ? `<div class="ins-row"><span>Примечание</span><b>${esc(one.note)}</b></div>` : ''}</div>
+    ${doorHtml(ps)}${shapeHtml(one)}
+    <div class="row2">${simple() ? '' : `<button data-act="show-part" data-k="${esc(one.key)}">Во вкладке «Детали»</button>`}<button data-act="sel-clear">Снять выделение</button></div>`;
 }
 // «Форма детали»: срезать или скруглить углы, косой торец (срез на всю сторону), наклон в «С нуля».
 const SHP_T = { '': 'Прямой', cut: 'Срез', round: 'Скругление' };
@@ -999,7 +1035,7 @@ function finishEvent(el, isChange) {
   return true;
 }
 function rerenderFinish(target) {
-  if (target === 'pick') renderPaintBar(); else if (target === 'row') renderParts(); else renderPanel();
+  if (target === 'pick') renderPaintBar(); else if (target === 'row') renderParts(); else { renderPanel(); renderSpecs(); }
 }
 // живой предпросмотр цвета у ползунков RGB, без пересчёта модели
 document.addEventListener('input', (e) => {
@@ -1025,6 +1061,7 @@ function brushSw(v, big) {
 function renderPaintBar() {
   $('#paintbar').hidden = !paint.on;
   $('#paintbtn').setAttribute('aria-pressed', paint.on);
+  syncTools();
   $('#view').classList.toggle('painting', paint.on && !paint.pip);
   $('#view').classList.toggle('picking', paint.on && paint.pip);
   if (!paint.on) return;
@@ -1044,6 +1081,7 @@ function renderPaintBar() {
 function render() {
   issues = check(m, built, layoutWarnings);
   sel = sel.filter((k) => built.parts.some((p) => p.key === k));
+  if (node && !treeModel().groups.some((g) => g.id === node)) node = null;
   renderIssueBadge();
   renderPanel();
   renderSpecs();
@@ -1051,7 +1089,7 @@ function render() {
   const oi = objIt();
   if (oi) showObj3d(oi); else view.update(m, built);
   sel = sel.filter((k) => built.parts.some((p) => p.key === k));
-  if (!oi) view.select(selParts().map((p) => p.id));
+  if (!oi) view.select(hiIds());
   showObjPane(tab, oi);
   if (tab === 'parts' && !oi) renderParts();
   if (tab === 'ws') ws.render();
@@ -1061,6 +1099,8 @@ function render() {
   if (tab === 'room') roomUI.render();
   renderCrumb();
   $('#name').value = space === 'room' ? (RM ? RM.name : 'Новое помещение') : m.name;
+  $('#wshdim').textContent = roomSide() ? '' : `${Math.round(m.W)} × ${Math.round(m.H)} × ${Math.round(m.D)}`;
+  savedMark();
   renderCrumb(); updateTabs(); updateNext(); updateShell();
   $('#undo').disabled = !H().undo.length;
   $('#redo').disabled = !H().redo.length;
@@ -1233,6 +1273,7 @@ document.addEventListener('change', (e) => {
   if (!a) return;
   const v = num(el);
   if (a === 'dim' && v) commit((m) => { m[el.dataset.k] = v; });
+  if (a === 'shelf-y' && v != null) { const k = `s${+el.dataset.s}-shelf${+el.dataset.c}`; commit((m) => { moveShelf(m, +el.dataset.s, +el.dataset.c, v); }); if (built.parts.some((p) => p.key === k)) setSel([k]); }
   if (a === 'niche') commit((m) => { m.niche = m.niche || { w: [0, 0, 0], h: [0, 0, 0] }; m.niche[el.dataset.k][+el.dataset.i] = v > 0 ? v : 0; });
   // другое изделие из списка: новое с обычными размерами, прежнее вернёт ↶
   if (a === 'kind') {
@@ -1346,6 +1387,26 @@ document.addEventListener('click', (e) => {
   // у гармошки настройки хранятся у первой половины
   const sd = () => [...new Map(selParts().filter((p) => p.name === 'Дверь').map((p) => { const k = p.foldOf || p.key; return [k, built.parts.find((x) => x.key === k)]; })).values()];
   if (a === 'sel-clear') setSel([]);
+  if (a === 'tr-tog') { const n = el.dataset.n; if (treeOpen.has(n)) treeOpen.delete(n); else treeOpen.add(n); saveTree(); renderPanel(); }
+  if (a === 'tr-node') {
+    const n = el.dataset.n || null;
+    sel = []; hwSel = null; node = n;
+    if (n) { treeOpen.add(n); saveTree(); }
+    view.select(hiIds()); renderPanel(); renderSpecs();
+  }
+  if (a === 'tr-sel') {
+    const it = treeModel().groups.find((g) => g.id === el.dataset.g)?.items[+el.dataset.i];
+    if (it) setSel(e.metaKey || e.ctrlKey ? [...new Set([...sel, ...it.keys])] : it.keys);
+  }
+  if (a === 'tr-hw') {
+    const n = el.dataset.n;
+    sel = []; node = null; hwSel = { name: n, label: n, where: '' };
+    view.select(view.hwList().map((h, i) => (h.name === n ? `hw:${i}` : null)).filter(Boolean));
+    renderPanel(); renderSpecs();
+  }
+  if (a === 'go-make') goWsp('make');
+  if (a === 'cmd-help') cmdHelp();
+  if (a === 'cmd-ex') { $('#cmdin').value = el.dataset.t; closeCmdHelp(); $('#cmdin').focus(); }
   if (a === 'hw-show') { const ids = view.hwList().map((h, i) => (h.name === el.dataset.n ? `hw:${i}` : null)).filter(Boolean); sel = []; view.select(ids); if (!ids.length) showNote('Эта фурнитура в 3D не рисуется (или выключена в меню «Вид»).'); }
   if (a === 'shp-all' && sel.length === 1) {
     const key = sel[0], t = el.dataset.t;
@@ -1376,16 +1437,34 @@ document.addEventListener('click', (e) => {
   if (a === 'to-hinged') commit((m) => { m.rules.doors = 'hinged'; });
   if (a === 'slide-n') commit((m) => { m.rules.slideN = +el.dataset.v; });
   if (a === 'view-preset') view.viewPreset(el.dataset.v);
-  if (a === 'add-sec-b') commit((m) => {
+  if (a === 'add-sec-b') addSection();
+});
+// новая секция справа — копия последней (габарит растёт, если размеры не связаны)
+function addSection() {
+  commit((m) => {
     const s = JSON.parse(JSON.stringify(m.sections.at(-1)));
     s.id = newId('s'); s.comps.forEach((c) => { c.id = newId('c'); }); s.fixed = false;
     if (!m.linked) m.W += s.w + m.rules.t;
     m.sections.push(s);
   });
-});
+}
 
 $('#doorsbtn').onclick = () => view.setOpen(!view.isOpen());
-view.onOpenChange((on) => { const b = $('#doorsbtn'); b.setAttribute('aria-pressed', on); b.textContent = on ? 'Закрыть двери' : 'Открыть двери'; });
+view.onOpenChange((on) => { const b = $('#doorsbtn'); b.setAttribute('aria-pressed', on); b.setAttribute('aria-label', on ? 'Закрыть двери' : 'Открыть двери'); });
+// плавающая панель инструментов: выбор / двигать / покраска / размеры (одна кнопка «нажата»)
+const moveOn = () => $('#movebtn').getAttribute('aria-pressed') === 'true';
+const dimsBox = () => $('#asm [data-look="dims"]');
+function syncTools() {
+  $('[data-tool="sel"]').setAttribute('aria-pressed', String(!paint.on && !moveOn()));
+  $('[data-tool="dims"]').setAttribute('aria-pressed', String(!!dimsBox()?.checked));
+}
+$('[data-tool="sel"]').onclick = () => {
+  if (paint.on) { paint.on = false; paint.open = paint.pip = false; renderPaintBar(); }
+  if (moveOn()) $('#movebtn').click();
+  syncTools();
+};
+$('[data-tool="dims"]').onclick = () => { const c = dimsBox(); c.checked = !c.checked; view.setLook({ dims: c.checked }); syncTools(); };
+dimsBox().addEventListener('change', syncTools);
 $('#paintbtn').onclick = () => { paint.on = !paint.on; paint.open = paint.pip = false; if (paint.on) setSel([]); renderPaintBar(); };
 $('#movebtn').onclick = (e) => {
   const on = e.currentTarget.getAttribute('aria-pressed') !== 'true';
@@ -1395,7 +1474,69 @@ $('#movebtn').onclick = (e) => {
   const fv = $('[data-act="fronts-view"]').value;
   view.setFronts(on && fv === 'solid' ? 'ghost' : fv);
   view.update(m, built);
+  syncTools();
 };
+
+// ---------- Строка команд под 3D ----------
+const cmdBar = $('.cmdbar');
+function closeCmdHelp() { cmdBar.querySelector('.cmd-pop')?.remove(); }
+function cmdHelp(msg = '') {
+  if (cmdBar.querySelector('.cmd-pop') && !msg) return closeCmdHelp();
+  closeCmdHelp();
+  cmdBar.insertAdjacentHTML('afterbegin', `<div class="cmd-pop">${msg ? `<p class="cmd-msg">${esc(msg)}</p>` : ''}<p class="hint">Пока строка понимает такие команды — нажмите, чтобы подставить. Свободные просьбы через ИИ появятся следующим шагом.</p>
+    <div class="cmd-ex">${CMD_EX.map((t) => `<button type="button" data-act="cmd-ex" data-t="${esc(t)}">${esc(t)}</button>`).join('')}</div></div>`);
+}
+document.addEventListener('pointerdown', (e) => { if (!e.target.closest('.cmdbar')) closeCmdHelp(); });
+function runCmd(text) {
+  const p0 = selParts()[0], k0 = p0 && SHELF.exec(p0.key);
+  const c = parseCommand(text, { shelf: k0 ? { si: +k0[1], ci: +k0[2] } : null });
+  const cab = m.type === 'cabinet';
+  const no = (t) => { showNote(t); return false; };
+  if (!c) { cmdHelp(`Не понял: «${text}».`); return false; }
+  closeCmdHelp();
+  if (c.t === 'help') return no(c.why);
+  if (c.t === 'undo') { $('#undo').click(); return true; }
+  if (c.t === 'redo') { $('#redo').click(); return true; }
+  if (c.t === 'open') { view.setOpen(c.on); return true; }
+  if (c.t === 'view') { view.viewPreset(c.v); return true; }
+  if ((c.t === 'size' || c.t === 'dim') && m.type === 'free') return no('У изделия «с нуля» размеры считаются по деталям.');
+  if (c.t === 'size') { commit((m) => { m.W = c.W; m.H = c.H; m.D = c.D; }); return true; }
+  if (c.t === 'dim') {
+    const v = c.rel ? m[c.k] + c.v : c.v;
+    if (!(v > 0)) return no('Такой размер не получится.');
+    commit((m) => { m[c.k] = v; });
+    return true;
+  }
+  if (!cab && ['shelf', 'add-sec', 'del-sec', 'doors'].includes(c.t)) return no('Эта команда — для шкафов и тумб.');
+  if (c.t === 'shelf') {
+    const k = `s${c.si}-shelf${c.ci}`, p = built.parts.find((x) => x.key === k);
+    if (!p) return no(`В секции ${c.si + 1} нет полки ${c.ci + 1}.`);
+    commit((m) => { moveShelf(m, c.si, c.ci, p.box[1] + c.dy); });
+    if (built.parts.some((x) => x.key === k)) setSel([k]);
+    return true;
+  }
+  if (c.t === 'add-sec') { addSection(); return true; }
+  if (c.t === 'del-sec') {
+    const si = c.si ?? m.sections.length - 1;
+    if (m.sections.length < 2) return no('Последнюю секцию убрать нельзя.');
+    if (!m.sections[si]) return no(`Секции ${si + 1} нет.`);
+    commit((m) => { m.sections.splice(si, 1); });
+    return true;
+  }
+  if (c.t === 'doors') { commit((m) => { m.rules.doors = c.v; }); return true; }
+  if (c.t === 'color') {
+    const k = findDecor(c.q, DECORS, (d) => [tr(d.name, true)]);
+    if (!k) return no(`Не нашёл цвет «${c.q}». Цвета — в правой панели, «Материалы».`);
+    commit((m) => { if (c.who !== 'front') m.decor.body = k; if (c.who !== 'body') m.decor.front = k; });
+    return true;
+  }
+  return false;
+}
+cmdBar.addEventListener('submit', (e) => {
+  e.preventDefault();
+  const t = $('#cmdin').value.trim();
+  if (t && runCmd(t)) $('#cmdin').value = '';
+});
 document.querySelectorAll('[data-tab]').forEach((b) => { b.onclick = () => { if (b.dataset.sec) ws.setSec(b.dataset.sec); setTab(b.dataset.tab); }; });
 document.querySelector('.rail').addEventListener('click', (e) => { const b = e.target.closest('[data-go]'); if (b) goWsp(b.dataset.go); });
 $('#zoomr').addEventListener('input', (e) => view.setZoom(2 ** +e.target.value));
@@ -1693,6 +1834,8 @@ applyWidths();
 const projBase = () => furn;
 function projKey(pid) { return RM && pid === RM.pid ? JSON.stringify(RM) : JSON.stringify(furn); }
 function scheduleSave() { clearTimeout(saveT); saveT = setTimeout(autosave, 1500); }
+// «Сохранено» в шапке: проект этого рабочего места уже записан
+function savedMark() { const o = space === 'room' ? RM : furn; $('#savest').textContent = o?.pid && lastSaved.has(o.pid) ? 'Сохранено' : ''; }
 // маленький снимок 3D для карточки проекта: изделие — из «Сборки», помещение — из 3D плана
 async function shot(url) {
   try {
@@ -1739,6 +1882,7 @@ async function autosave() {
     }
     if (tab === 'files') files.reload();
     if (tab === 'home') homeFiles.reload();
+    savedMark();
   })();
   await saving; saving = null;
 }
