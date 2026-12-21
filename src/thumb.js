@@ -34,12 +34,13 @@ export function frontSvg(parts, W, H, { size = 120, glass = false } = {}) {
 
 // Картинка вида изделия из каталога (кэш: одна на вид и размер)
 const cache = new Map();
-export function productThumb(kind, size = 120) {
-  const ck = `${kind}@${size}`;
+// over — отличия строки каталога от вида (ширина, наполнение, число дверей)
+export function productThumb(kind, size = 120, over = null) {
+  const ck = `${kind}@${size}${over ? JSON.stringify(over) : ''}`;
   if (cache.has(ck)) return cache.get(ck);
   let svg = '';
   try {
-    const m = newProduct(kind);
+    const m = over ? newProduct(kind, over) : newProduct(kind);
     if (m.type === 'free') normalizeFree(m);
     if (m.type === 'cabinet') solve(m);
     const b = build(m);

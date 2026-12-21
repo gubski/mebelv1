@@ -29,10 +29,12 @@
     <h1 class="wsh-h" hidden></h1>
     <input id="name" class="pname" aria-label="Название проекта"><span id="wshdim" class="wsh-dim"></span>
     <div class="seg scope-sw" role="group" aria-label="Чей проект" hidden><button data-space="furn" aria-pressed="true" title="Изделие — один предмет мебели">Изделие</button><button data-space="room" aria-pressed="false" title="Помещение — комната целиком со всеми модулями">Помещение</button></div>
-    <div id="crumb" class="crumb" hidden></div>
   </div>
   <div class="tabs" role="tablist" aria-label="Шаги">
-    <button role="tab" data-tab="room" class="t-step w-room" data-tip="Комната: стены, окна, двери, модули и техника">План</button>
+    <button role="tab" data-tab="room" data-rsub="furnish" class="w-room" data-tip="Каталог модулей, техники и мебели; 3D и план">Обстановка</button>
+    <button role="tab" data-tab="room" data-rsub="walls" class="w-room" data-tip="Размеры комнаты, окна, двери, столешница и цоколь">Стены и окна</button>
+    <button role="tab" data-tab="room" data-rsub="check" class="w-room" data-tip="Проходы, окна, мойка и варочная, ошибки модулей">Проверка<b class="tab-n" hidden></b></button>
+    <button data-act="to-room" class="w-room tab-back" title="Вернуться к помещению">← Комната</button>
     <button role="tab" data-tab="asm" aria-selected="true" class="t-step w-furn w-room" data-tip="Изделие целиком: размеры, наполнение, цвет"><span class="only-furn">Конструктор</span><span class="only-room">Модуль</span></button>
     <button role="tab" data-tab="design" class="t-step w-furn w-room" data-tip="Полки, ящики, двери на чертеже">Дизайнер</button>
     <button role="tab" data-tab="parts" class="t-step w-furn w-room" data-tip="Каждая деталь отдельно">Детали</button>

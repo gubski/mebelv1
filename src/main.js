@@ -18,6 +18,8 @@ import { fileBlob, libDel } from './library.js';
 import { createWorkshop } from './workshop.js';
 import { createCost } from './costs.js';
 import { createDesigner, moveShelf } from './designer.js';
+import { parseRoomCommand, ROOM_EX } from './roomcmd.js';
+import { applyRoomCmd, findItem } from './roomops.js';
 import { parseCommand, findDecor, CMD_EX } from './commands.js';
 import { CMD_SCHEMA, wantsAi, applyOps } from './aicmd.js';
 import { aiSettings, setAiSettings, aiKey, ask, aiError, CMD_SYSTEM, cmdRequest } from './ai.js';
@@ -25,7 +27,7 @@ import { createScratch } from './scratch.js';
 import { isB3D, readB3D, b3dToParts, materialColors, modelToB3D, packSide, unpackSide, toB64, fromB64 } from './basis.js';
 import { newRef, putSide, getSide } from './b3dstore.js';
 import { buildRoom, checkRoom, migrateRoom, roomAsProject, itemName, newRoom, addItem, dimsOf, roomFloor } from './room.js';
-import { createRoomUI } from './roomui.js';
+import { createRoomUI, roomRows } from './roomui.js';
 import { createFiles } from './filesui.js';
 import { createAiGen } from './aiui.js';
 import { createPhoto } from './photoui.js';
@@ -203,10 +205,10 @@ const roomUI = createRoomUI({
   host: $('#room'),
   get: () => ({ R: RM, b: RB, sel: roomSel, issues: roomIssues, openIds: [...openSet] }),
   commit: (fn) => commitRoom(fn),
-  onSelect: (id) => { roomSel = id; pickModule(id); renderRoomSide(); roomUI.render(); },
+  onSelect: (id) => { roomSel = id; pickModule(id); renderRoomSide(); roomUI.render(); if (id) $('#specs').scrollTop = 0; },
   onEdit: (id) => enterModule(id),
   onAi: (mode) => aiGen.open(mode === 'plan' ? 'plan' : 'room', { type: RM?.roomType || '' }),
-  notify: (what) => { if (what === 'panel') renderPanel(); else if (what === 'ws-room') { wsScope = 'room'; setTab('ws'); } else if (what) showNote(what); },
+  notify: (what) => { if (what === 'panel') renderPanel(); else if (what === 'check') roomSub('check'); else if (what) showNote(what); },
 });
 // Тёмная тема: класс на body, фон 3D в обоих видах, выбор запоминается.
 const THEMEKEY = 'mebel3d.theme';
@@ -217,7 +219,7 @@ function setTheme(dark) {
   try { localStorage.setItem(THEMEKEY, dark ? 'dark' : 'light'); } catch (e) { /* нет хранилища */ }
 }
 const rview = createView(roomUI.viewHost, {
-  onPick: (p) => { roomSel = p?.item || null; pickModule(roomSel); renderRoomSide(); roomUI.render(); },
+  onPick: (p) => { roomSel = p?.item || null; pickModule(roomSel); renderRoomSide(); roomUI.render(); if (roomSel) $('#specs').scrollTop = 0; },
   roomDrag: { calc: roomUI.dragCalc, commit: roomUI.dragCommit },
 });
 
@@ -284,11 +286,11 @@ roomUI.setView(rview);
 function pickModule(id) {
   const it = id && RM?.items.find((x) => x.id === id);
   if (space !== 'room') return;
-  if (it && !it.m) { objFocus = id; if (editing) { editing = null; m = furn; sel = []; recompute(); } renderCrumb(); return; }
+  if (it && !it.m) { objFocus = id; if (editing) { editing = null; m = furn; sel = []; recompute(); } return; }
   objFocus = null;
   if (!it?.m || editing === id) return;
   editing = id; m = it.m; sel = []; wsScope = 'item';
-  recompute(); renderCrumb(); view.reframe(m);
+  recompute(); view.reframe(m);
 }
 function renderRoomSide() { renderPanel(); renderSpecs(); renderIssueBadge(); }
 function enterModule(id) {
@@ -346,12 +348,6 @@ async function moduleToFurn() {
   scheduleSave();
   setTab('asm'); render(); view.reframe(m);
   showNote(`«${c.name}» скопирован в «Изделие» как отдельный проект. В помещении модуль остался без изменений.`);
-}
-function renderCrumb() {
-  const c = $('#crumb'), it = editItem(), oi = objIt();
-  if (oi && tab !== 'room') { c.hidden = false; c.innerHTML = `<span class="cr-it">Вещь в помещении: <b>${esc(itemName(oi))}</b> · покупная, не изготавливается</span><button data-act="obj-del">Удалить из помещения</button>`; return; }
-  c.hidden = !it || space !== 'room' || tab === 'room';
-  if (it) c.innerHTML = `<span class="cr-it" title="Модуль помещения «${esc(RM.name)}»">Модуль: <b>${esc(itemName(it))}</b></span><button data-act="obj-del" data-id="${esc(it.id)}">Удалить из помещения</button><button data-act="module-to-furn" title="Сделать копию этого модуля отдельным изделием (в «Изделии»). В помещении он не изменится">Копия в «Изделие»</button>`;
 }
 
 function onPick(p, o = {}) {
@@ -679,7 +675,8 @@ document.addEventListener('click', (e) => {
   const a = el.dataset.act;
   if (a === 'iss-fix') applyFix(+el.dataset.i, +el.dataset.f);
   if (a === 'iss-show') { const x = issues[+el.dataset.i]; sel = []; view.select(x.keys); }
-  if (a === 'iss-steps') { if (roomSide()) { showSide('r', true); $('#specs').querySelector('.issues')?.scrollIntoView({ behavior: 'smooth' }); return; } openSteps(0); }
+  if (a === 'iss-steps') { if (roomSide()) { roomSub('check'); return; } openSteps(0); }
+  if (a === 'to-room') leaveModule();
   if (a === 'to-room') setTab('room');
   if (a === 'leave-module') leaveModule();
   if (a === 'module-to-furn') moduleToFurn();
@@ -833,7 +830,12 @@ function productHtml() {
       <dt>ЛДСП</dt><dd>${n1((s.area.body || 0) + (s.area.front || 0) + (s.area.box || 0))} м²</dd>
       <dt>Кромка</dt><dd>${Object.entries(s.edge).map(([k, v]) => `${mm(k)} мм: ${n1(v)} м`).join('<br>') || '—'}</dd>
     </dl>
-    ${listsHtml()}`;
+    ${listsHtml()}${moduleActs()}`;
+}
+// открыт модуль помещения: что с ним можно сделать как с целой вещью
+function moduleActs() {
+  const it = space === 'room' && editItem();
+  return !it ? '' : `${cap('Модуль помещения')}<div class="mod-acts"><button data-act="module-to-furn" title="Сделать копию этого модуля отдельным изделием. В помещении он останется как был">Копия в «Изделие»</button><button class="danger" data-act="obj-del" data-id="${esc(it.id)}">Удалить из помещения</button></div>`;
 }
 // выбрана группа в дереве
 function nodeHtml(id) {
@@ -1099,14 +1101,21 @@ function render() {
   if (tab === 'design' && !oi) dz.render();
   if (tab === 'free') fz.render();
   if (tab === 'room') roomUI.render();
-  renderCrumb();
   $('#name').value = space === 'room' ? (RM ? RM.name : 'Новое помещение') : m.name;
-  $('#wshdim').textContent = roomSide() ? '' : `${Math.round(m.W)} × ${Math.round(m.H)} × ${Math.round(m.D)}`;
+  $('#wshdim').textContent = roomSide() ? (RM ? `${mTxt(RM.room.W)} × ${mTxt(RM.room.D)} м` : '') : `${Math.round(m.W)} × ${Math.round(m.H)} × ${Math.round(m.D)}`;
   savedMark();
   syncCmdBadge();
-  renderCrumb(); updateTabs(); updateNext(); updateShell();
+  updateTabs(); updateNext(); updateShell();
   $('#undo').disabled = !H().undo.length;
   $('#redo').disabled = !H().redo.length;
+}
+
+const mTxt = (v) => (Math.round(v / 10) / 100).toLocaleString(lang === 'en' ? 'en-US' : 'ru-RU', { minimumFractionDigits: 1, maximumFractionDigits: 2 });
+// подвкладка помещения: обстановка, стены и окна, проверка
+function roomSub(sub) {
+  roomUI.st.sub = sub;
+  if (tab !== 'room') setTab('room'); else { renderPanel(); renderSpecs(); updateShell(); }
+  $('#panel').scrollTop = 0; showSide('l', true);
 }
 
 // Шаги по порядку. «Изделие»: Сборка → Дизайнер → (Детали) → Мастерская → Стоимость.
@@ -1147,7 +1156,7 @@ function setSpace(s, to = undefined) {
     document.body.classList.toggle('sp-room', s === 'room');
     ui.space = s; saveUi();
     document.querySelectorAll('[data-space]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.space === s)));
-    recompute(); renderCrumb();
+    recompute();
   }
   if (to === null) return;
   setTab(to || lastTab[s]);
@@ -1167,9 +1176,13 @@ function updateShell() {
   const roomScope = space === 'room' && (wsScope === 'room' || !editing);
   document.querySelectorAll('.tabs [data-tab]').forEach((x) => {
     const sec = x.dataset.sec;
-    x.hidden = !x.classList.contains(`w-${w}`) || (!!sec && tab === 'ws' && roomScope && !ws.roomOk(sec));
-    x.setAttribute('aria-selected', String(sec ? tab === 'ws' && ws.st.sec === sec : x.dataset.tab === tab));
+    const sub = x.dataset.rsub, inMod = w === 'room' && MODULE_TABS.includes(tab);
+    // в «Помещении» видны либо подвкладки комнаты, либо вкладки открытого модуля
+    x.hidden = !x.classList.contains(`w-${w}`) || (!!sec && tab === 'ws' && roomScope && !ws.roomOk(sec)) || (w === 'room' && (sub ? inMod || !RM : !inMod));
+    x.setAttribute('aria-selected', String(sec ? tab === 'ws' && ws.st.sec === sec : sub ? tab === 'room' && roomUI.st.sub === sub : x.dataset.tab === tab));
   });
+  $('.tab-back').hidden = !(w === 'room' && MODULE_TABS.includes(tab));
+  const tn = $('.tab-n'); tn.hidden = !roomIssues.length || !RM; tn.textContent = roomIssues.length;
   const h = $('.wsh-h'), title = WSP_TITLE[w];
   h.hidden = !title; if (title) h.textContent = title;
   $('#name').hidden = !!title;
@@ -1180,7 +1193,7 @@ function updateShell() {
 function setPres(on) {
   if (on) {
     paint.on = false;
-    if (space === 'room' && RM) { setTab('room'); if (roomUI.st.view !== '3d') { roomUI.st.view = '3d'; roomUI.render(); } }
+    if (space === 'room' && RM) { roomSel = null; pickModule(null); setTab('room'); roomUI.render(); if (!roomUI.is3d()) { roomUI.st.view = 'split'; roomUI.render(); } }
     else setTab(space === 'room' ? 'room' : 'asm');
     renderPaintBar();
   }
@@ -1219,7 +1232,7 @@ function setTab(t) {
     if (pick && !pick.m) objFocus = pick.id;
     const it = objIt() ? null : RM?.items.find((x) => x.id === roomSel && x.m) || RM?.items.find((x) => x.m) || null;
     if (!it && !objIt() && RM?.items.length) objFocus = RM.items[0].id;
-    if (objIt()) { /* показываем вещь */ } else if (it) { editing = it.id; roomSel = it.id; m = it.m; sel = []; recompute(); renderCrumb(); view.reframe(m); } else t = 'room';
+    if (objIt()) { /* показываем вещь */ } else if (it) { editing = it.id; roomSel = it.id; m = it.m; sel = []; recompute(); view.reframe(m); } else t = 'room';
   }
   const was = tab;
   tab = t;
@@ -1233,6 +1246,7 @@ function setTab(t) {
   }
   $('#room').hidden = t !== 'room';
   document.body.classList.toggle('in-room', t === 'room');
+  placeCmd();
   if (t === 'room' || was === 'room') { renderPanel(); renderSpecs(); renderIssueBadge(); }
   $('#name').value = space === 'room' ? (RM ? RM.name : 'Новое помещение') : m.name;
   if (t === 'room') roomUI.render();
@@ -1249,7 +1263,7 @@ function setTab(t) {
   if (t === 'files') files.render();
   $('#home').hidden = t !== 'home';
   if (t === 'home') { drawHome(); homeFiles.render(); }
-  renderCrumb(); updateTabs(); updateNext(); updateShell();
+  updateTabs(); updateNext(); updateShell();
   pview.setActive(t === 'parts');
   const oi = objIt();
   showObjPane(t, oi);
@@ -1486,18 +1500,55 @@ $('#movebtn').onclick = (e) => {
 
 // ---------- Строка команд под 3D ----------
 const cmdBar = $('.cmdbar');
+// одна строка на оба места: в «Помещении» она под чертежом и понимает команды о комнате
+function placeCmd() {
+  const room = tab === 'room', host = room ? $('#room') : $('#asm');
+  if (cmdBar.parentNode !== host) { closeCmdHelp(); host.append(cmdBar); }
+  $('#cmdin').placeholder = tr(room ? '«Поставь посудомойку справа от мойки», «комната 4000 x 3000»' : 'Скажите, что изменить: «ширина 2000», «подними полку 2 на 64», «добавь секцию»');
+}
 function closeCmdHelp() { cmdBar.querySelector('.cmd-pop')?.remove(); }
 function cmdHelp(msg = '') {
   if (cmdBar.querySelector('.cmd-pop') && !msg) return closeCmdHelp();
   closeCmdHelp();
-  const on = aiSettings().on;
+  const on = aiSettings().on, room = tab === 'room';
+  if (room) {
+    cmdBar.insertAdjacentHTML('afterbegin', `<div class="cmd-pop">${msg ? `<p class="cmd-msg">${esc(msg)}</p>` : ''}<p class="hint">Строка понимает такие команды о помещении — нажмите, чтобы подставить.</p>
+      <div class="cmd-ex">${ROOM_EX.map((t) => `<button type="button" data-act="cmd-ex" data-t="${esc(t)}">${esc(t)}</button>`).join('')}</div></div>`);
+    return;
+  }
   cmdBar.insertAdjacentHTML('afterbegin', `<div class="cmd-pop">${msg ? `<p class="cmd-msg">${esc(msg)}</p>` : ''}<p class="hint">Без интернета строка понимает такие команды — нажмите, чтобы подставить.
     ${on ? 'Всё остальное пишите своими словами: просьбу поймёт ИИ-помощник (Claude).' : 'Просьбы своими словами («сделай шкаф для прихожей поуже, с ящиками внизу») понимает ИИ-помощник — он включается в настройках.'}</p>
     ${on ? '' : '<p><button type="button" class="ghost" data-act="cmd-ai-set">Включить ИИ-помощника</button></p>'}
     <div class="cmd-ex">${CMD_EX.map((t) => `<button type="button" data-act="cmd-ex" data-t="${esc(t)}">${esc(t)}</button>`).join('')}</div></div>`);
 }
 document.addEventListener('pointerdown', (e) => { if (!e.target.closest('.cmdbar')) closeCmdHelp(); });
+// Команда о помещении: сначала пробуем на копии — неудача не оставляет шага в «Отменить»
+function runRoomCmd(text) {
+  const c = parseRoomCommand(text);
+  if (!RM) return false;
+  if (!c) { cmdHelp(`Не понял: «${text}».`); return false; }
+  closeCmdHelp();
+  if (c.t === 'undo') { $('#undo').click(); return true; }
+  if (c.t === 'redo') { $('#redo').click(); return true; }
+  if (c.t === 'open') { rview.setOpen(c.on); return true; }
+  if (c.t === 'view') { if (!roomUI.is3d()) { roomUI.st.view = 'split'; roomUI.render(); } rview.viewPreset(c.v); return true; }
+  const opt = { sel: roomSel, rows: roomRows(RM.roomType), decors: DECORS, alt: (x) => [tr(x, true)] };
+  if (c.t === 'edit' || c.t === 'select') {
+    const it = c.q ? findItem(RM, c.q, opt.alt) : RM.items.find((x) => x.id === roomSel);
+    if (!it) { showNote(c.q ? `В помещении нет «${c.q}».` : 'Сначала выберите модуль.'); return false; }
+    if (c.t === 'edit') { enterModule(it.id); return true; }
+    roomSel = it.id; pickModule(it.id); renderRoomSide(); roomUI.render(); return true;
+  }
+  const t = applyRoomCmd(JSON.parse(JSON.stringify(RM)), c, opt);
+  if (t.err) { showNote(t.err); return false; }
+  let r;
+  commitRoom((R) => { r = applyRoomCmd(R, c, opt); });
+  if (r.sel !== undefined) { roomSel = r.sel; pickModule(r.sel); renderRoomSide(); roomUI.render(); }
+  if (r.note) showNote(r.note);
+  return true;
+}
 function runCmd(text) {
+  if (tab === 'room') return runRoomCmd(text);
   const p0 = selParts()[0], k0 = p0 && SHELF.exec(p0.key);
   const c = parseCommand(text, { shelf: k0 ? { si: +k0[1], ci: +k0[2] } : null });
   const cab = m.type === 'cabinet';
@@ -1621,7 +1672,7 @@ async function aiCmdSend() {
     ${skipped.length ? `<p class="hint warn">Не получилось: ${esc(skipped.join(' '))}</p>` : ''}
     ${model.length ? '<div class="cmd-row"><button type="button" class="ghost" data-act="cmd-ai-undo">Отменить</button></div>' : ''}`);
 }
-document.querySelectorAll('[data-tab]').forEach((b) => { b.onclick = () => { if (b.dataset.sec) ws.setSec(b.dataset.sec); setTab(b.dataset.tab); }; });
+document.querySelectorAll('[data-tab]').forEach((b) => { b.onclick = () => { if (b.dataset.sec) ws.setSec(b.dataset.sec); if (b.dataset.rsub) { roomSub(b.dataset.rsub); return; } setTab(b.dataset.tab); }; });
 document.querySelector('.rail').addEventListener('click', (e) => { const b = e.target.closest('[data-go]'); if (b) goWsp(b.dataset.go); });
 $('#zoomr').addEventListener('input', (e) => view.setZoom(2 ** +e.target.value));
 view.onZoom((z) => {
@@ -1710,7 +1761,7 @@ function openCutList() {
 
 const safe = () => m.name.replace(/[^\p{L}\p{N}_-]+/gu, '_');
 // «Фото»: реалистичный расчёт света в отдельном окне; в помещении — его 3D-вид
-const roomShown = () => space === 'room' && tab === 'room' && roomUI.st.view === '3d';
+const roomShown = () => space === 'room' && tab === 'room' && roomUI.is3d();
 const photo = createPhoto({
   download,
   current: () => (roomShown() ? { view: rview, host: roomUI.viewHost, name: (RM?.name || 'Помещение').replace(/[^\p{L}\p{N}_-]+/gu, '_') } : { view, host: $('#view'), name: safe() }),
@@ -1730,7 +1781,7 @@ function exportAs(kind) {
   if (kind === 'png' || kind === 'png4k') {
     // снимок в высоком разрешении: Full HD 1920×1080 или 4K 3840×2160; в помещении — его 3D-вид
     const big = kind === 'png4k', size = big ? { w: 3840, h: 2160 } : { w: 1920, h: 1080 };
-    const v = space === 'room' && tab === 'room' && roomUI.st.view === '3d' ? rview : view;
+    const v = space === 'room' && tab === 'room' && roomUI.is3d() ? rview : view;
     const nm = space === 'room' && v === rview ? (RM.name || 'Помещение').replace(/[^\p{L}\p{N}_-]+/gu, '_') : safe();
     fetch(v.snapshot(size)).then((r) => r.blob()).then((b) => download(`${nm}_${big ? '4K' : 'FullHD'}.png`, b));
   }
@@ -1837,6 +1888,7 @@ $('#name').addEventListener('change', (e) => {
 });
 // события панелей в режиме «Помещение»
 document.addEventListener('click', (e) => { if (roomSide() && e.target.closest('#panel,#specs')) roomUI.onClick(e); });
+document.addEventListener('input', (e) => { if (roomSide() && e.target.closest('#panel')) roomUI.onInput(e); });
 document.addEventListener('change', (e) => { if (roomSide() && e.target.closest('#panel,#specs,.rtools')) roomUI.onChange(e); });
 // размеры покупной вещи в её карточке («Дизайнер», «Детали»)
 document.addEventListener('change', (e) => {
@@ -1935,7 +1987,7 @@ async function shot(url) {
 function thumbOf(kind) {
   if (document.hidden) return Promise.resolve('');
   if (kind === 'furn' && space === 'furn' && tab === 'asm') return shot(view.snapshot());
-  if (kind === 'room' && space === 'room' && tab === 'room' && roomUI.st.view === '3d') return shot(rview.snapshot());
+  if (kind === 'room' && space === 'room' && tab === 'room' && roomUI.is3d()) return shot(rview.snapshot());
   return Promise.resolve('');
 }
 // данные проекта-изделия; файл Базиса едет внутри (в настольной версии и при «В файл»)
