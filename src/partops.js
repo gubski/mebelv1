@@ -8,7 +8,7 @@ import { rulesAt, setOwn } from './cfg.js';
 import { freePart, newId } from './model.js';
 import { makeRel } from './edits.js';
 import { thickAx, pair } from './joints.js';
-import { mirPt, opCenter, setCenter, sizeHV } from './machine.js';
+import { mirPt, opCenter, setCenter, sizeHV, atSide } from './machine.js';
 import { isShaped } from './shape.js';
 import { moveShelf } from './designer.js';
 
@@ -153,6 +153,7 @@ export function mapOp(o, axA, boxA, axB, boxB, dir) {
     const old = o.dir === 'v' ? V : H, now = flat(old), k = Math.abs(now[0]) > 0.5 ? 0 : 1;
     c.dir = k ? 'v' : 'h';
     if (now[k] < 0) { c.a0 = o.a1 || 0; c.a1 = o.a0 || 0; }
+    if (atSide(o)) c.rebate = k ? `h${+(nx > HB / 2)}` : `v${+(ny > VB / 2)}`;
     return c;
   }
   const flip = h2[0] * v2[1] - h2[1] * v2[0] < 0;
@@ -168,7 +169,13 @@ function mapNodes(list, axA, boxA, axB, boxB, dir) {
   const hv = (ax) => [ax === 0 ? 2 : 0, ax === 1 ? 2 : 1], [hA, vA] = hv(axA), [hB, vB] = hv(axB), e = (i) => [0, 1, 2].map((q) => (q === i ? 1 : 0)), H = dir(e(hA)), V = dir(e(vA)), w = (a, b) => [a * H[hB] + b * V[hB], a * H[vB] + b * V[vB]];
   return list.map((n) => { const { x, y, ax, ay } = mapOp({ t: 'node', x: n.x, y: n.y, ax: n.ax || 0, ay: n.ay || 0 }, axA, boxA, axB, boxB, dir); return { ...n, x, y, ax, ay, ...(n.k ? { k: [...w(n.k[0], n.k[1]), ...w(n.k[2], n.k[3])] } : {}) }; });
 }
-const mapShape = (sh, axA, boxA, axB, boxB, dir) => { if (sh.c) sh.c = mapCorners(sh.c, axA, axB, dir); if (sh.p) sh.p = mapNodes(sh.p, axA, boxA, axB, boxB, dir); };
+const mapShape = (sh, axA, boxA, axB, boxB, dir) => { if (sh.c) sh.c = mapCorners(sh.c, axA, axB, dir); if (sh.p) sh.p = mapNodes(sh.p, axA, boxA, axB, boxB, dir); if (sh.bev) sh.bev = mapBev(sh.bev, axA, axB, dir); };
+// угол торцов едет вместе со стороной; пласть перевернулась — меняется знак
+function mapBev(b, axA, axB, dir) {
+  const out = {}, e = (i, s) => [0, 1, 2].map((q) => (q === i ? s : 0)), hv = (ax) => [ax === 0 ? 2 : 0, ax === 1 ? 2 : 1], N = dir(e(axA, 1))[axB] < 0 ? -1 : 1;
+  for (const [k, v] of Object.entries(b)) { const w = dir(e(hv(axA)[k[0] === 'v' ? 1 : 0], k[1] === '1' ? 1 : -1)), i = axisOf(w); out[`${i === hv(axB)[1] ? 'v' : 'h'}${w[i] > 0 ? 1 : 0}`] = v * N; }
+  return out;
+}
 // форма углов: [0 (0,0), 1 (U,0), 2 (U,V), 3 (0,V)] в осях детали
 function mapCorners(cs, axA, axB, dir) {
   if (!cs?.some((q) => q)) return cs;
@@ -191,7 +198,7 @@ export function takePart(m, built, key) {
   if (!p || p.prism) return null;
   const sh = m.shape?.[key];
   return clone({
-    fp: { name: p.label || p.name, mat: p.mat, ax: 'xyz'[thickAx(p)], box: p.box, edges: p.edges, role: p.name === 'Дверь' && p.hinge ? 'door' : 'panel', ...(p.hinge ? { hinge: p.hinge } : {}), ...(p.grain ? { grain: p.grain } : {}), ...(p.matName ? { matName: p.matName } : {}), ...(p.matK ? { matK: p.matK } : {}) },
+    fp: { name: p.label || p.name, mat: p.mat, ax: 'xyz'[thickAx(p)], box: p.box, edges: p.edges, role: p.name === 'Дверь' && p.hinge ? 'door' : 'panel', ...(p.hinge ? { hinge: p.hinge } : {}), ...(p.grain ? { grain: p.grain } : {}), ...(p.matName ? { matName: p.matName } : {}), ...(p.matK ? { matK: p.matK } : {}), ...(p.ply ? { ply: p.ply } : {}) },
     paint: m.paint?.[key] || (p.mat === 'front' || p.mat === 'body' ? p.decor : null) || null, shape: sh || null, ops: m.ops?.[key] || [],
     fits: (m.fit || []).filter((f) => f.key === key).map((f) => { const c = { ...f }; FIT_DROP.forEach((k) => delete c[k]); return c; }),
   });

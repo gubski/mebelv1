@@ -42,6 +42,13 @@ export function faceGeometry(face, size, S) {
     }
   }
   for (const v of seen.values()) if (v) segs.push(v);
+  // торцы под углом: вершины у края сдвигаются внутрь тем дальше, чем глубже пласть
+  if (face.bev) {
+    const [U, W] = [0, 1, 2].filter((i) => i !== ax).map((i) => size[i]);
+    const lim = (z) => face.bev.map((d) => Math.tan((Math.abs(d) * Math.PI) / 180) * (d > 0 ? T - z : z)), cl = ([u, v], z) => { const [a, b, c, e] = lim(z); return [Math.min(U - b, Math.max(a, u)), Math.min(W - e, Math.max(c, v))]; };
+    for (const g of geos) { const at = g.attributes.position; for (let i = 0; i < at.count; i++) { const q = ab(cl(ab([at.getX(i) / S, at.getY(i) / S]), at.getZ(i) / S)); at.setXY(i, q[0] * S, q[1] * S); } g.computeVertexNormals(); }
+    segs.forEach((s, i) => { segs[i] = [cl(s[0], s[2]), cl(s[1], s[3]), s[2], s[3]]; });
+  }
   const geo = geos.length === 1 ? geos[0] : join(geos), half = size.map((v) => (v * S) / 2);
   for (const name of ['position', 'normal']) {
     const at = geo.attributes[name], arr = at.array;
@@ -67,5 +74,6 @@ export function faceGeometry(face, size, S) {
 export function flatFace(p, loc, swap) {
   const T = p.T, z = (v) => (swap ? T - v : v), m = (r) => r.map(loc);
   const L = layersOf(p.face, T).map((l) => ({ z0: Math.min(z(l.z0), z(l.z1)), z1: Math.max(z(l.z0), z(l.z1)), polys: l.polys.map((q) => ({ pts: m(q.pts), holes: (q.holes || []).map(m) })) }));
-  return { ax: 2, pts: m(p.face.pts), holes: (p.face.holes || []).map(m), layers: L };
+  const b = p.face.bev;
+  return { ax: 2, pts: m(p.face.pts), holes: (p.face.holes || []).map(m), layers: L, ...(b ? { bev: swap ? [-b[2], -b[3], -b[0], -b[1]] : b } : {}) };
 }

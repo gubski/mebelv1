@@ -41,11 +41,16 @@ export const sizeHV = (ax, box) => (ax === 0 ? [box[5], box[4]] : ax === 1 ? [bo
 
 // Центр операции в (h, v) с учётом «от какого края»
 const from = (a, v, len) => (a === 1 ? len / 2 + v : a === 2 ? len - v : v);
-export const opCenter = (o, H, V) => [from(o.ax || 0, +o.x || 0, H), from(o.ay || 0, +o.y || 0, V)];
+// Четверть у стороны: rebate 'h0' слева, 'h1' справа, 'v0' снизу, 'v1' сверху — место считается само, держится за край
+export const atSide = (o) => o.t === 'groove' && typeof o.rebate === 'string';
+export const nearSide = (h, v, H, V) => { const d = [h, H - h, v, V - v]; return ['h0', 'h1', 'v0', 'v1'][d.indexOf(Math.min(...d))]; };
+export const setRebate = (o, s) => { o.rebate = s; o.dir = s[0] === 'v' ? 'h' : 'v'; return o; };
+export const opCenter = (o, H, V) => (atSide(o) ? (o.rebate[0] === 'v' ? [H / 2, o.rebate[1] === '1' ? V - o.h / 2 : o.h / 2] : [o.rebate[1] === '1' ? H - o.h / 2 : o.h / 2, V / 2]) : [from(o.ax || 0, +o.x || 0, H), from(o.ay || 0, +o.y || 0, V)]);
 // Обратно: поставить центр в (h, v), не меняя края отсчёта
 export function setCenter(o, h, v, H, V) {
   const back = (a, p, len) => R1(a === 1 ? p - len / 2 : a === 2 ? len - p : p);
   o.x = back(o.ax || 0, h, H); o.y = back(o.ay || 0, v, V);
+  if (atSide(o)) o.rebate = o.rebate[0] + (o.rebate[0] === 'v' ? +(v > V / 2) : +(h > H / 2));
   return o;
 }
 
@@ -107,7 +112,8 @@ export function opRings(o, H, V) {
     const hz = o.dir !== 'v', len = hz ? H : V, s0 = +o.a0 || 0, s1 = len - (+o.a1 || 0), w = +o.h || 0;
     if (!(s1 > s0) || !(w > 0)) return [];
     // чуть заходим за край, чтобы паз был открыт с торца
-    const e0 = s0 > 0 ? s0 : -1, e1 = +o.a1 > 0 ? s1 : len + 1, q = (hz ? cy : cx) - w / 2;
+    const e0 = s0 > 0 ? s0 : -1, e1 = +o.a1 > 0 ? s1 : len + 1, out = atSide(o) ? 1 : 0, far = out && o.rebate[1] === '1', q = (hz ? cy : cx) - w / 2 - (out && !far ? 1 : 0);
+    if (out) return [{ pts: hz ? [[e0, q], [e1, q], [e1, q + w + 1], [e0, q + w + 1]] : [[q, e0], [q + w + 1, e0], [q + w + 1, e1], [q, e1]] }];
     return [{ pts: hz ? [[e0, q], [e1, q], [e1, q + w], [e0, q + w]] : [[q, e0], [q + w, e0], [q + w, e1], [q, e1]] }];
   }
   if (o.t === 'perf') {
@@ -138,7 +144,7 @@ export function opNote(o) {
   const dep = +o.depth > 0 ? `, глубина ${fmt(o.depth)}` : '';
   const row = o.n > 1 ? `, ряд ${o.n | 0} шт через ${fmt(Math.abs(o.s || 32))}` : '';
   if (o.t === 'edge') return `отв. в торце Ø${fmt(o.d)}${dep}${o.n > 1 ? `, ряд ${o.n | 0} шт через ${fmt(Math.abs(o.s2 || 32))}` : ''}`;
-  if (o.t === 'hole') return `отв. Ø${fmt(o.d)}${dep}${row}`;
+  if (o.t === 'hole') return `отв. Ø${fmt(o.d)}${dep}${o.cs > o.d ? `, зенковка Ø${fmt(o.cs)}` : ''}${row}`;
   if (o.t === 'groove' && o.rebate) return `четверть ${fmt(o.h)}×${fmt(o.depth)}`;
   if (o.t === 'groove') return `паз ${fmt(o.h)}${+o.depth > 0 ? `×${fmt(o.depth)}` : ' насквозь'}`;
   if (o.t === 'perf') return `перфорация ${o.shape === 'slot' ? `${fmt(Math.max(o.len || 40, o.d))}×${fmt(o.d)}` : o.shape === 'square' ? `${fmt(o.d)}×${fmt(o.d)}` : `Ø${fmt(o.d)}`} — ${Math.min(PERF_LIMIT, perfCenters(o).length)} шт${dep}`;
@@ -200,6 +206,8 @@ export function machineFace({ ax, U, V, T, base, ops }) {
     const rings = opRings(o, H, W).map((r) => ({ pts: ccw(r.pts.map((p) => hv2uv(ax, p))), ...(r.c ? { c: [...hv2uv(ax, r.c), r.c[2]] } : {}) })).filter((r) => hit(pb, bbox(r.pts)) && (plain || touches(base, r.pts)));
     if (!rings.length) { off.push(o); continue; }
     if (+o.depth > 0 && o.depth < T - 0.05) blind.push({ o, rings }); else through.push(...rings);
+    // зенковка под потай: конус 90°, в 3D — тремя ступенями
+    if (o.t === 'hole' && +o.cs > +o.d) { const dp = Math.min(T - 0.2, (o.cs - o.d) / 2); for (const k of [0, 1, 2]) blind.push({ o: { side: o.side, depth: (dp * (k + 1)) / 3 }, rings: rings.map((r) => ({ pts: ccw(circle(r.c[0], r.c[1], (o.cs - ((o.cs - o.d) * (k + 0.5)) / 3) / 2)) })) }); }
   }
   if (!through.length && !blind.length) return { none: true, off };
   const polys = subtract([{ pts: base, holes: [] }], through).sort((a, b) => Math.abs(area(b.pts)) - Math.abs(area(a.pts)));
@@ -247,7 +255,7 @@ export function mirrorOp(o, axis = 'h') {
     else { if (c.au === 1) c.u = -c.u; else c.au = c.au === 2 ? 0 : 2; if (c.n > 1) c.s2 = -(+c.s2 || 32); }
     return c;
   }
-  if (c[a] === 1) c[k] = -c[k]; else c[a] = c[a] === 2 ? 0 : 2;
+  if (atSide(c)) { if ((c.rebate[0] === 'h') === hz) c.rebate = c.rebate[0] + (c.rebate[1] === '1' ? 0 : 1); } else if (c[a] === 1) c[k] = -c[k]; else c[a] = c[a] === 2 ? 0 : 2;
   if (c.rot) c.rot = -c.rot;
   if (c.pts) c.pts = c.pts.map((q) => mirPt(q, hz));
   if (c.t === 'hole' && c.n > 1 && (c.dir === 'v') !== hz) c.s = -(+c.s || 32);

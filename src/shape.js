@@ -249,3 +249,13 @@ export function edgeMm(p) {
   (p.edges || []).forEach((e, i) => { if (e) o[e] = (o[e] || 0) + (i < 2 ? p.L : p.Wd); });
   return o;
 }
+
+// Склейка в толщину: припуск заготовки на сторону — пакет опиливают в размер после склейки
+export const GLUE_EXTRA = 10;
+// Угол торцов m.shape[key].bev {h0,h1,v0,v1: градусы} → [u0, u1, v0, v1]. Плюс — короче «минусовая» пласть (сзади / слева / снизу)
+export const BEV_MAX = 60;
+export function bevUV(b, ax) {
+  if (!b || !Object.values(b).some((v) => +v)) return null;
+  const g = (k) => Math.max(-BEV_MAX, Math.min(BEV_MAX, +b[k] || 0));
+  return ax === 0 ? [g('v0'), g('v1'), g('h0'), g('h1')] : [g('h0'), g('h1'), g('v0'), g('v1')];
+}

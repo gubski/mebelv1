@@ -69,7 +69,7 @@ export function toOBJ(m, built) {
 // Слои: CONTOUR_<материал> — контуры, TEXT — подписи, DRILL_A — отверстия в пласти (лицо),
 // DRILL_B — с обратной стороны (чашки петель), DRILL_EDGE — в торце (кружок на кромке + линия глубины).
 // holes — карта присадки drillMap(m, built) (необязательно).
-export const DXF_LAYERS = { TEXT: 7, DRILL_A: 1, DRILL_B: 5, DRILL_EDGE: 3 };
+export const DXF_LAYERS = { TEXT: 7, DRILL_A: 1, DRILL_B: 5, DRILL_EDGE: 3, CSINK: 6 };
 export function toDXF(m, built, holes = null) {
   const L = [];
   const add = (...a) => L.push(...a.map(String));
@@ -120,7 +120,7 @@ export function toDXF(m, built, holes = null) {
         const [dx, dy] = { E1: [1, 0], E2: [-1, 0], E3: [0, 1], E4: [0, -1] }[hl.face], dep = typeof hl.depth === 'number' ? hl.depth : 0;
         circle('DRILL_EDGE', x + hl.x, y + hl.y, hl.d / 2);
         if (dep) line('DRILL_EDGE', x + hl.x, y + hl.y, x + hl.x + dx * dep, y + hl.y + dy * dep);
-      } else for (const [hx, hy] of hl.all || [[hl.x, hl.y]]) circle(hl.face === 'B' ? 'DRILL_B' : 'DRILL_A', x + hx, y + hy, hl.d / 2);
+      } else for (const [hx, hy] of hl.all || [[hl.x, hl.y]]) { circle(hl.face === 'B' ? 'DRILL_B' : 'DRILL_A', x + hx, y + hy, hl.d / 2); if (hl.cs) circle('CSINK', x + hx, y + hy, hl.cs / 2); }
     }
     x += w + 200;
     rowH = Math.max(rowH, h);

@@ -12,7 +12,7 @@ const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<
 export function variantsOf(row, holes) {
   const by = new Map();
   for (const k of row.keys) {
-    const h = holes.get(k) || [], sig = h.map((x) => [r1(x.x), r1(x.y), x.d, x.depth, x.face, x.side, x.all?.length || 1, x.len || 0].join(',')).sort().join(';');
+    const h = holes.get(k) || [], sig = h.map((x) => [r1(x.x), r1(x.y), x.d, x.depth, x.face, x.side, x.all?.length || 1, x.len || 0, x.cs || 0, x.csSide || ''].join(',')).sort().join(';');
     (by.get(sig) || by.set(sig, { keys: [], h, letter: '' }).get(sig)).keys.push(k);
   }
   const out = [...by.values()];
@@ -89,7 +89,7 @@ export function panelSvg(p, h, { cls = 'part-svg', numbers = true, k = 1 } = {})
       out.push(`<rect x="${r1(a)}" y="${r1(Y(b + g))}" width="${r1(c)}" height="${r1(g)}" class="h-e"/>`);
       if (e < 3) ys.push(x.y); else xs.push(x.x);
     } else {
-      for (const [cx, cy] of all) out.push(`<circle cx="${r1(cx)}" cy="${r1(Y(cy))}" r="${r1(r)}" class="${x.face === 'B' ? 'h-b' : 'h-a'}"/>`);
+      for (const [cx, cy] of all) out.push(`<circle cx="${r1(cx)}" cy="${r1(Y(cy))}" r="${r1(r)}" class="${x.face === 'B' ? 'h-b' : 'h-a'}"/>${x.cs ? `<circle cx="${r1(cx)}" cy="${r1(Y(cy))}" r="${r1(Math.max(x.cs / 2, r * 1.5))}" class="h-cs"/>` : ''}`);
       const pick = all.length > 12 ? [all[0], all[all.length - 1]] : all;
       for (const [cx, cy] of pick) { xs.push(cx); ys.push(cy); }
     }
@@ -110,6 +110,12 @@ export function panelSvg(p, h, { cls = 'part-svg', numbers = true, k = 1 } = {})
     out.push(`<line x1="${x1 + ox}" y1="${Y(y1) + oy}" x2="${x2 + ox}" y2="${Y(y2) + oy}" class="eb${e >= 1 ? ' thick' : ''}" stroke-width="${r1(ew)}"/>`);
     const tx = v ? (i === 2 ? fs * 0.9 : L - fs * 0.9) : L * 0.5, ty = v ? Wd * 0.5 : i === 0 ? Wd - fs * 0.9 : fs * 0.9;
     out.push(`<text x="${r1(tx)}" y="${r1(Y(ty))}" font-size="${fs * 0.85}" text-anchor="middle" dominant-baseline="central" class="el"${v ? ` transform="rotate(-90 ${r1(tx)} ${r1(Y(ty))})"` : ''}>кромка ${n1(e)}</text>`);
+  });
+  // торцы под углом
+  (p.bevel || []).forEach((q, i) => {
+    if (!q.deg) return;
+    const [x1, y1, x2, y2] = E[i], v = i > 1, off = fs * 0.55, ix = i === 2 ? off : i === 3 ? -off : 0, iy = i === 0 ? off : i === 1 ? -off : 0, tx = v ? (i === 2 ? fs * 1.7 : L - fs * 1.7) : L * 0.28, ty = v ? Wd * 0.28 : i === 0 ? Wd - fs * 1.7 : fs * 1.7;
+    out.push(`<path d="M${x1 + ix} ${Y(y1) + iy} L${x2 + ix} ${Y(y2) + iy}" class="dl" stroke-dasharray="${r1(fs)} ${r1(fs * 0.4)}"/><text x="${r1(tx)}" y="${r1(Y(ty))}" font-size="${fs * 0.85}" text-anchor="middle" dominant-baseline="central" class="ml"${v ? ` transform="rotate(-90 ${r1(tx)} ${r1(Y(ty))})"` : ''}>торец ${n1(q.deg)}°, короче ${q.short}</text>`);
   });
   // размеры: габарит снизу и слева, координаты от левого и нижнего края — сверху и справа
   const inX = coords(xs.filter((v) => v > 0.5 && v < L - 0.5), Math.round(22 / k)), inY = coords(ys.filter((v) => v > 0.5 && v < Wd - 0.5), 14);

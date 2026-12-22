@@ -8,6 +8,7 @@
 //  • 'cnc' — для ЧПУ: «максимальные прямоугольники», плотнее, но резы не обязательно сквозные.
 // Пропил учитывается увеличением детали и листа на его ширину: деталь занимает L+пропил × W+пропил,
 // лист без обрезки краёв — на пропил больше (последнему резу у края пропил не нужен).
+import { GLUE_EXTRA } from './shape.js';
 import { toOrder, hasGrain, grainAcross } from './materials.js';
 
 const EPS = 1e-6;
@@ -369,12 +370,17 @@ export function nestGroups(parts, rules, { grain = false } = {}) {
   const groups = new Map();
   parts.forEach((p, idx) => {
     if ((p.mat === 'top' && !p.mk) || toOrder(p) || p.buy) return; // стекло режут в стекольной мастерской, столешница покупается готовой длиной, покупные фасады — готовыми
+    // склейка в толщину: каждый слой — своя заготовка с припуском
+    if (p.ply) { for (const t of p.ply) add({ ...p, ply: null, T: t, cutL: (p.cutL ?? p.L) + 2 * GLUE_EXTRA, cutWd: (p.cutWd ?? p.Wd) + 2 * GLUE_EXTRA }, idx, p); return; }
+    add(p, idx, p);
+  });
+  function add(p, idx, src) {
     const k = p.mk ? `${p.mk}|${p.T}|${p.decor || ''}|` : `${p.mat}|${p.T}|${p.decor || ''}|${p.sheet || ''}`;
     if (!groups.has(k)) groups.set(k, { mat: p.mat, T: p.T, decor: p.decor, decorName: p.decorName, ...(p.sheet ? { sheet: p.sheet } : {}), ...(p.mk ? { mk: p.mk, mkName: p.mkName } : {}), size: rules.sheets?.[p.mk || ''] || (p.sheetL ? [p.sheetL, p.sheetW] : [rules.sheetL, rules.sheetW]), items: [] });
     const L = p.cutL ?? p.L, W = p.cutWd ?? p.Wd, dir = p.mat !== 'back' && !!p.decor && rules.grain !== false && hasGrain(p), hold = dir || ((grain || rules.grainAll) && !!p.decor && p.mat !== 'back');
     const w = hold && grainAcross(p); // волокна поперёк детали — на лист она ложится боком
-    groups.get(k).items.push({ L: w ? W : L, W: w ? L : W, grain: hold, ...(w ? { across: true } : {}), part: p, n: idx + 1 });
-  });
+    groups.get(k).items.push({ L: w ? W : L, W: w ? L : W, grain: hold, ...(w ? { across: true } : {}), part: src, n: idx + 1 });
+  }
   const mode = rules.cutMode === 'cnc' ? 'cnc' : 'saw';
   return [...groups.values()].map((g) => ({ ...g, ...packSheets(g.items, { sheetL: g.size[0], sheetW: g.size[1], kerf: rules.kerf ?? 4, trim: rules.trim ?? 10, offMin: rules.offMin ?? 200, mode }) }));
 }

@@ -1,5 +1,5 @@
 // Окно «Мои шаблоны»: сохранить, найти, поставить, переименовать, удалить.
-import { TPL_KINDS, checkTpl, tplParts } from './templates.js';
+import { TPL_KINDS, checkTpl, opsSvg, tplParts } from './templates.js';
 import { frontSvg } from './thumb.js';
 import { libAll, libPut, libDel, newEntry, fileBlob } from './library.js';
 import { tr } from './i18n.js';
@@ -19,14 +19,14 @@ export function createTemplates(api) {
     onChanged?.();
   }
   const pic = (x) => {
-    if (!pics.has(x.e.id)) { let v; try { const p = tplParts(x.t); v = { svg: frontSvg(p.parts, p.W, p.H, { size: 110 }), size: `${p.W} × ${p.H} × ${p.D}` }; } catch (err) { v = { svg: '', size: '' }; } pics.set(x.e.id, v); }
+    if (!pics.has(x.e.id)) { let v; try { const p = tplParts(x.t); v = { svg: x.t.kind === 'ops' ? opsSvg(x.t) : frontSvg(p.parts, p.W, p.H, { size: 110 }), size: `${p.W} × ${p.H} × ${p.D}` }; } catch (err) { v = { svg: '', size: '' }; } pics.set(x.e.id, v); }
     return pics.get(x.e.id);
   };
   // спросить имя и сохранить
   function askSave(t, name) {
     if (!t) { note('Из этих деталей шаблон не сделать: гнутые и фигурные тела пока не копируются.'); return; }
     asked = t;
-    openModal('Сохранить шаблон', `<form class="tplform"><p class="hint">${TPL_KINDS[t.kind]} со всеми размерами, материалами, отверстиями и фурнитурой. Потом её можно поставить в любой проект.</p>
+    openModal('Сохранить шаблон', `<form class="tplform"><p class="hint">${t.kind === 'ops' ? 'Все отверстия, вырезы и фурнитура этой детали. Потом их можно поставить на любую другую деталь.' : `${TPL_KINDS[t.kind]} со всеми размерами, материалами, отверстиями и фурнитурой. Потом её можно поставить в любой проект.`}</p>
       <label>Название<input name="name" type="text" maxlength="80" value="${esc(name)}" required></label>
       <div class="row2"><button type="button" data-act="close">Отмена</button><button class="pri">Сохранить</button></div></form>`);
     const f = api.modal.querySelector('.tplform'); f.name.select();
@@ -41,7 +41,7 @@ export function createTemplates(api) {
   const shown = () => list.filter((x) => (!st.kinds || st.kinds.includes(x.t.kind)) && (!st.q || x.e.name.toLowerCase().includes(st.q.toLowerCase())));
   const cards = () => {
     const l = shown();
-    return l.length ? `<div class="cat-grid tpl-grid">${l.map((x) => { const p = pic(x); return `<div class="tpl"><button class="cat-card" data-tpl="use" data-id="${esc(x.e.id)}" title="${x.t.kind === 'piece' ? 'Открыть как новое изделие' : 'Поставить в изделие'}"><span class="cat-pic">${p.svg}</span><b>${esc(x.e.name)}</b><span>${TPL_KINDS[x.t.kind]} · ${p.size}</span></button>
+    return l.length ? `<div class="cat-grid tpl-grid">${l.map((x) => { const p = pic(x); return `<div class="tpl"><button class="cat-card" data-tpl="use" data-id="${esc(x.e.id)}" title="${x.t.kind === 'piece' ? 'Открыть как новое изделие' : x.t.kind === 'ops' ? 'Поставить на выбранные детали' : 'Поставить в изделие'}"><span class="cat-pic">${p.svg}</span><b>${esc(x.e.name)}</b><span>${TPL_KINDS[x.t.kind]} · ${p.size}</span></button>
       <span class="tpl-act"><button data-tpl="name" data-id="${esc(x.e.id)}">Переименовать</button><button data-tpl="del" data-id="${esc(x.e.id)}">Удалить</button></span></div>`; }).join('')}</div>`
       : `<p class="hint">${st.q ? 'Ничего не найдено.' : 'Своих шаблонов пока нет. Выберите изделие, секцию или детали и нажмите «Сохранить как шаблон».'}</p>`;
   };

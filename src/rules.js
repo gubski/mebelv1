@@ -7,9 +7,10 @@ import { DECORS, TEXTURES, HANDLES, FRONT_STYLES, GOLA, ACCESSORIES, hwName, hwS
 import { baseH, topH } from './layout.js';
 import { at, partT, rulesAt, shelfT } from './cfg.js';
 import { HINGES, hingeOf } from './compat.js';
-import { bentProfile, flatProfile, slabOutline, halfDisc, rectPts, bbox, arcLen, faceAxes, shapeTrace, isShaped, bandRuns, mapSeg, edgeMm } from './shape.js';
-import { edgePos, machineFace, opNote, opRings, toPart, sizeHV, SIDES, DRILL_MAX } from './machine.js';
-import { FITS, fitName, fitOps } from './fittings.js';
+import { bentProfile, flatProfile, slabOutline, halfDisc, rectPts, bbox, arcLen, faceAxes, shapeTrace, isShaped, bandRuns, mapSeg, edgeMm, bevUV } from './shape.js';
+import { GLUE_EXTRA } from './shape.js';
+import { edgePos, machineFace, opNote, opRings, toPart, sizeHV, SIDES, DRILL_MAX, byV } from './machine.js';
+import { FITS, fitName, fitOps, fitQty, resolveFit } from './fittings.js';
 import { jointsOf, jointHardware, thickAx, contact, pair } from './joints.js';
 import { applyEdits, relBox, setBox } from './edits.js';
 import { matFields, cutSize, toOrder, hasGrain, grainAcross } from './materials.js';
@@ -169,15 +170,22 @@ function edgeDrills(p, ax, ops, notes) {
   p.edgeSig = JSON.stringify(ops.map(({ id, note, ...o }) => o)); p.shapeSig = (p.shapeSig || '') + p.edgeSig;
 }
 function applyShape(m, p, c) {
-  const sh = m.shape?.[p.key] || {}, fits = (m.fit || []).filter((f) => f.key === p.key && FITS[f.k]);
-  for (const f of fits) c.hw(fitName(f), 1);
+  const ax = thickAx(p), sh = m.shape?.[p.key] || {}, fits = (m.fit || []).filter((f) => f.key === p.key && FITS[f.k]).map((f) => resolveFit(f, ax, p.box));
+  for (const f of fits) c.hw(fitName(f), fitQty(f));
   if (p.prism) return;
-  const ax = thickAx(p), side = (m.ops?.[p.key] || []).filter((o) => o.t === 'edge'), ops = [...(p.auto || []), ...(m.ops?.[p.key] || []).filter((o) => o.t !== 'edge'), ...fits.flatMap((f) => fitOps(f, ax, p.box, p.box[3 + ax]))];
-  const notes = [], shaped = isShaped(sh);
-  if (shaped || ops.length) {
+  const side = (m.ops?.[p.key] || []).filter((o) => o.t === 'edge'), ops = [...(p.auto || []), ...(m.ops?.[p.key] || []).filter((o) => o.t !== 'edge'), ...fits.flatMap((f) => fitOps(f, ax, p.box, p.box[3 + ax]))];
+  const notes = [], shaped = isShaped(sh), bev = bevUV(sh.bev, ax);
+  if (shaped || ops.length || bev) {
     const [ua, va] = faceAxes(ax), U = p.box[3 + ua], V = p.box[3 + va], T = p.box[3 + ax], loc = toPart(p, U, V);
     const { pts, fixed, corners, trace, own } = shaped ? shapeTrace(sh, U, V, ax) : { pts: [[0, 0], [U, 0], [U, V], [0, V]], corners: [] };
     p.face = { ax, pts, holes: [] };
+    if (bev) {
+      p.face.bev = bev; // торцы под углом: [u0, u1, v0, v1], знак — какая пласть короче
+      const fl = byV(p, U, V), [x0, x1, y0, y1] = fl ? [bev[2], bev[3], bev[0], bev[1]] : bev;
+      p.bevel = [y1, y0, x0, x1].map((d) => ({ deg: Math.abs(d), short: SIDES[ax][d > 0 ? '-' : '+'] }));
+      const by = new Map(); for (const [k, d] of Object.entries(sh.bev)) if (+d) { const t = `${Math.abs(d)}°, короче ${SIDES[ax][d > 0 ? '-' : '+']}`; by.set(t, [...(by.get(t) || []), SIDES[k[0] === 'v' ? (ax === 1 ? 2 : 1) : ax === 0 ? 2 : 0][k[1] === '1' ? '+' : '-']]); }
+      for (const [t, l] of by) notes.push(`торец ${l.join(', ')} под углом ${t}`);
+    }
     if (shaped) {
       const cut = corners.filter((k) => k?.t === 'cut').length, rr = corners.filter((k) => k?.t === 'round').map((k) => Math.round(k.a)), nn = corners.filter((k) => k?.t === 'notch').map((k) => `${Math.round(k.a)}×${Math.round(k.b)}`);
       p.base = pts.map(loc); p.flat = { area: trace.area, len: trace.len }; p.band = bandRuns(trace, loc, p.edges);
@@ -200,10 +208,10 @@ function applyShape(m, p, c) {
       const [H, W] = sizeHV(ax, p.box), uv = ([h, v]) => (ax === 0 ? [v, h] : [h, v]);
       for (const o of ops) {
         if (r.off.includes(o)) continue;
-        const rings = opRings(o, H, W).filter((q) => !q.c || (q.c[0] > -q.c[2] / 2 && q.c[1] > -q.c[2] / 2 && q.c[0] < H + q.c[2] / 2 && q.c[1] < W + q.c[2] / 2)), at = place(o), note = o.note || (o.t === 'perf' ? 'перфорация' : 'по заказу');
+        const rings = opRings(o, H, W).filter((q) => !q.c || (q.c[0] > -q.c[2] / 2 && q.c[1] > -q.c[2] / 2 && q.c[0] < H + q.c[2] / 2 && q.c[1] < W + q.c[2] / 2)), at = place(o), note = `${o.note || (o.t === 'perf' ? 'перфорация' : 'по заказу')}${o.t === 'hole' && o.cs > o.d ? `, зенковка Ø${String(o.cs).replace('.', ',')}` : ''}`;
         if (rings[0]?.c && rings[0].c[2] <= DRILL_MAX) {
           const all = rings.map((q) => loc(uv(q.c)).map(R1));
-          p.drills.push({ x: all[0][0], y: all[0][1], d: rings[0].c[2], ...at, note, ...(o.id && !o.src ? { op: o.id } : {}), ...(all.length > 1 ? { all } : {}) });
+          p.drills.push({ x: all[0][0], y: all[0][1], d: rings[0].c[2], ...(o.cs > o.d ? { cs: +o.cs, csSide: SIDES[ax][o.side === '-' ? '-' : '+'] } : {}), ...at, ...(front && o.side === '-' && o.cs > o.d ? { face: 'B' } : {}), note, ...(o.id && !o.src ? { op: o.id } : {}), ...(all.length > 1 ? { all } : {}) });
         } else if (typeof at.depth === 'number') for (const q of rings) {
           const cc = q.c && loc(uv(q.c));
           p.mill.push({ pts: q.pts.map((x) => loc(uv(x))), ...(cc ? { c: [...cc, q.c[2]] } : {}), depth: at.depth, face: at.face, side: at.side, note: opNote(o) });
@@ -224,9 +232,9 @@ function applyShape(m, p, c) {
       if (trace && p.face.pts === pts) p.outlineSegs = trace.segs.map((s) => mapSeg(s, loc)); // вырезы контур не тронули — дуги точные
       notes.push('контур — по DXF');
     }
-    if (!shaped && !p.opsSig) delete p.face;
+    if (!shaped && !p.opsSig && !bev) delete p.face;
     p.shapeSig = (own ? JSON.stringify([pts.filter((_, i) => pts.length < 200 || i % 2).map((q) => q.map(Math.round)), p.band.map((b) => [b.e, Math.round(b.len)])]) : JSON.stringify(corners.map((k) => k && [k.t, Math.round(k.a), Math.round(k.b)]))) + (p.opsSig || '');
-    if (!p.opsSig && !shaped) delete p.shapeSig;
+    if (bev) p.shapeSig += `|bev${bev.join('/')}`; else if (!p.opsSig && !shaped) delete p.shapeSig;
   }
   if (side.length) edgeDrills(p, ax, side, notes);
   // наклон: своя деталь может стоять под любым углом (q — поворот вокруг произвольной оси)
@@ -818,6 +826,7 @@ function freeToPart(m, c, fp, box = fp.box) {
   const door = fp.role === 'door';
   const o = { key: fp.id, name: door ? 'Дверь' : fp.name || 'Панель', label: fp.name, group: door ? 'Фасады' : fp.mat === 'body' ? 'Корпус' : fp.mat === 'front' ? 'Фасады' : fp.mat === 'back' ? 'Задняя стенка' : 'Ящики', mat: fp.mat, L, Wd, T, edges: [0, 1, 2, 3].map((i) => +fp.edges?.[i] || 0), box: [...box], role: fp.role, thAx: 'xyz'.indexOf(fp.ax), hand: true };
   if (fp.grain) o.grain = fp.grain;
+  if (fp.ply?.length > 1) { o.ply = fp.ply; o.note = `склеить в пакет ${fp.ply.join('+')} мм: заготовки больше на ${GLUE_EXTRA} мм с каждой стороны, опилить после склейки`; }
   if (door) {
     const n = hingesFor(box[4]);
     Object.assign(o, { hinge: fp.hinge || 'l', mech: 'hinge', hinges: n, handleDir: 'v', sec: -1 });

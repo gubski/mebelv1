@@ -1,5 +1,5 @@
 import { TIP_HW, hingeAt, thickAx } from './rules.js';
-import { FITS, fitFrame, fitName, fitPrims } from './fittings.js';
+import { FITS, fitFrame, fitName, fitPrims, resolveFit } from './fittings.js';
 import { pointHardware } from './joints.js';
 import { at } from './cfg.js';
 import { pinRow } from './drill.js';
@@ -22,8 +22,8 @@ export function fitPlace(m, built) {
   return (m.fit || []).flatMap((f) => {
     const p = FITS[f.k] && built.parts.find((x) => x.key === f.key);
     if (!p || p.prism) return [];
-    const ax = thickAx(p), nm = hwName(m, fitName(f));
-    return [{ name: nm, label: f.k === 'own' && f.name ? f.name : FITS[f.k].name, key: p.key, where: lc(p.name), mat: f.col || FITS[f.k].col, fit: f.id, frame: fitFrame(f, ax, p.box), prims: fitPrims(f, p.box[3 + ax]) }];
+    const ax = thickAx(p); f = resolveFit(f, ax, p.box); const nm = hwName(m, fitName(f));
+    return [{ name: nm, label: f.k === 'own' && f.name ? f.name : f.k === 'trim' ? FITS.trim.ps.form.opts[f.p.form] : FITS[f.k].name, key: p.key, where: lc(p.name), mat: f.col || FITS[f.k].col, fit: f.id, frame: fitFrame(f, ax, p.box), prims: fitPrims(f, p.box[3 + ax]) }];
   });
 }
 export function hardwarePlace(m, built) {

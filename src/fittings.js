@@ -2,10 +2,10 @@
 // k — вид из FITS, key — деталь (двигается вместе с ней: ручка едет с дверью), x/y/ax/ay — как у обработки (machine.js),
 // side '+' | '-' — с какой пласти стоит. Модели свои, параметрические: размеры меняются — меняются 3D, присадка и спецификация.
 // Местные координаты примитивов: a — по горизонтали чертежа детали, b — по вертикали, n — наружу от пласти, мм.
-import { opCenter, sizeHV } from './machine.js';
+import { nearSide, opCenter, setCenter, sizeHV } from './machine.js';
 
 export const FIT_COLORS = { steel: 'сталь', nickel: 'никель', black: 'чёрный', brass: 'латунь', white: 'белый' };
-export const FIT_CATS = { handle: 'Ручки', join: 'Крепёж и петли', base: 'Опоры', cable: 'Провода и вентиляция', light: 'Свет', store: 'Крючки и штанги', own: 'Своё' };
+export const FIT_CATS = { handle: 'Ручки', join: 'Крепёж и петли', base: 'Опоры', cable: 'Провода и вентиляция', light: 'Свет', store: 'Крючки и штанги', trim: 'Карнизы и профили', own: 'Своё' };
 
 const cyl = (a, b, r, m, r2) => ({ t: 'cyl', a, b, r, ...(r2 != null ? { r2 } : {}), ...(m ? { m } : {}) });
 const box = (a, b, n, w, h, d, r = 0, m) => ({ t: r ? 'rbox' : 'box', box: [a, b, n, w, h, d], ...(r ? { r } : {}), ...(m ? { m } : {}) });
@@ -106,6 +106,21 @@ export const FITS = {
     title: (p) => (p.n > 1 ? `на ${p.n} поста` : ''), ops: (p) => Array.from({ length: p.n }, (_, i) => hole((i - (p.n - 1) / 2) * 71, 0, p.d)),
     prims: (p) => [ctr(0, 71 * p.n + 10, 81, 9, 3), ...Array.from({ length: p.n }, (_, i) => (i - (p.n - 1) / 2) * 71).flatMap((a) => [cyl([a, 0, 9], [a, 0, 9.4], 20, 'cap'), cyl([a - 9.5, 0, 9.4], [a - 9.5, 0, 9.8], 2.6, 'dark'), cyl([a + 9.5, 0, 9.4], [a + 9.5, 0, 9.8], 2.6, 'dark')])],
   },
+  // Профиль вдоль стороны: стоит на пласти у края детали, длина — вся сторона или своя. В списке — метрами.
+  trim: {
+    cat: 'trim', name: 'Профиль вдоль края', col: 'white', edge: true,
+    ps: { form: S('Вид', 'cornice', { cornice: 'Карниз', plinth: 'Плинтус', bead: 'Раскладка', grip: 'Профиль-ручка' }), at: S('Вдоль стороны', 'v1', { v1: 'сверху / спереди', v0: 'снизу / сзади', h0: 'слева / сзади', h1: 'справа / спереди' }), h: N('Высота', 60, 8, 200), d: N('Толщина', 40, 5, 120), out: N('Вылет за край', 20, 0, 100), len: N('Длина (0 — вся сторона)', 0, 0, 3000) },
+    title: (p) => `${p.h}×${p.d}`, ops: () => [],
+    // a — вдоль стороны, b — наружу за край, n — от пласти
+    prims: (p, T) => {
+      const L = p.len || 600, a = -L / 2, { h, d, out } = p;
+      if (p.form === 'plinth') return [box(a, out - h, 0, L, h, d, Math.min(3, d / 3))];
+      if (p.form === 'bead') return [box(a, out - d, 0, L, d, h * 0.6, 1), box(a, out - d * 0.8, h * 0.6, L, d * 0.6, h * 0.4, 1)];
+      if (p.form === 'grip') return [box(a, -h, 0, L, h, 1.6), box(a, 0, -T, L, 1.6, T + 1.6), box(a, 0, 1.6, L, 1.6, d, 0.6), box(a, -8, d, L, 9.6, 1.6, 0.6)];
+      // карниз: ступени и валик, каждая выше и дальше
+      return [box(a, out - d, 0, L, d * 0.45, h * 0.24, 1), box(a, out - d, h * 0.24, L, d * 0.58, h * 0.14, 1), box(a, out - d, h * 0.38, L, d * 0.72, h * 0.26, Math.min(5, h * 0.1)), box(a, out - d, h * 0.64, L, d * 0.9, h * 0.16, 2), box(a, out - d, h * 0.8, L, d, h * 0.2, 1)];
+    },
+  },
   led: {
     cat: 'light', name: 'Профиль LED врезной', col: 'nickel', ps: { len: N('Длина', 600, 50, 2700), w: N('Ширина паза', 16, 6, 30), depth: N('Глубина паза', 8, 4, 14) },
     title: (p) => `${p.len} мм`, ops: (p) => [{ t: 'rect', x: 0, y: 0, w: p.len, h: p.w, r: 0, depth: p.depth }],
@@ -164,8 +179,19 @@ export function fitParams(f) {
 }
 export const newFit = (k, key, o = {}) => ({ k, key, x: 0, y: 0, ax: 1, ay: 1, rot: 0, side: '+', p: {}, col: FITS[k].col, ...o });
 // Название в спецификации: одинаковые по размеру и цвету складываются в одну строку
+// Профиль вдоль края: место, поворот и длина считаются от стороны детали. ax — ось толщины детали
+export function resolveFit(f, ax, bx) {
+  if (!FITS[f.k]?.edge) return f;
+  const p = fitParams(f), [H, V] = sizeHV(ax, bx), k = p.at[0], far = p.at[1] === '1', L = k === 'v' ? H : V, len = p.len > 0 ? Math.min(p.len, L) : L;
+  return { ...f, ax: 0, ay: 0, x: k === 'v' ? H / 2 : far ? H : 0, y: k === 'v' ? (far ? V : 0) : V / 2, rot: { v1: 0, v0: 180, h0: 90, h1: -90 }[p.at], p: { ...p, len: Math.round(len) }, run: Math.round(len) };
+}
+// поставить в точку: профиль — к ближайшей стороне
+export function fitTo(f, h, v, H, V) { setCenter(f, h, v, H, V); if (FITS[f.k]?.edge) f.p = { ...f.p, at: nearSide(h, v, H, V) }; return f; }
+// сколько в списке: штуки или мм длины (название кончается на «, мм» — в смете это метры)
+export const fitQty = (f) => (FITS[f.k].edge ? f.run || fitParams(f).len || 0 : 1);
 export function fitName(f) {
   const F = FITS[f.k], p = fitParams(f), t = F.title(p);
+  if (F.edge) return `${F.ps.form.opts[p.form]} ${t}, ${FIT_COLORS[f.col] || FIT_COLORS[F.col]}, мм`;
   return `${f.k === 'own' && f.name ? f.name : F.name}${t ? ` ${t}` : ''}${F.noCol ? '' : `, ${FIT_COLORS[f.col] || FIT_COLORS[F.col]}`}`;
 }
 const turn = (rot, [a, b]) => { const r = ((+rot || 0) * Math.PI) / 180, c = Math.cos(r), s = Math.sin(r); return [a * c - b * s, a * s + b * c]; };
