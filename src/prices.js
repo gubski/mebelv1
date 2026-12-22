@@ -2,6 +2,7 @@
 // Чистый модуль (без DOM): ведомость берётся из billOfMaterials (costs.js).
 // Прайс один на мастерскую (не в проекте): цены за единицу по ключу строки ведомости.
 
+import { normSup } from './buy.js';
 const PKEY = 'mebel3d.prices';
 
 export const WORK = [
@@ -16,7 +17,7 @@ export const WORK = [
 
 export function defaultPrices() {
   return {
-    cur: '₽', items: {}, work: {}, markup: 30, days: 14,
+    cur: '₽', items: {}, work: {}, markup: 30, days: 14, sup: [], supOf: {},
     firm: { name: '', phone: '', note: '' },
   };
 }
@@ -43,6 +44,7 @@ export function normPrices(p) {
   return {
     cur: typeof p.cur === 'string' ? p.cur.slice(0, 6) : d.cur,
     items, work,
+    ...normSup(p),
     markup: num(p.markup) ?? d.markup,
     days: num(p.days) ?? d.days,
     firm: { name: String(p.firm?.name || ''), phone: String(p.firm?.phone || ''), note: String(p.firm?.note || '') },

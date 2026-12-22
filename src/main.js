@@ -10,7 +10,7 @@ import { ensureConsent, openLegal } from './legal.js';
 import { decorPal } from './decorpal.js';
 import { createView } from './view3d.js';
 import { createPartView } from './partview.js';
-import { download, setDownloadError, toCSV, toOBJ, toDXF, MAT_NAMES, matName } from './export.js';
+import { download, setDownloadError, toCSV, toOBJ, toDXF, toXLSX, MAT_NAMES, matName } from './export.js';
 import { createSketchUI } from './sketchui.js';
 import { check, NICHE_GAP } from './checks.js';
 import { swatchUrl, registerLibTexture, forgetLibTexture } from './textures.js';
@@ -30,7 +30,7 @@ import { catalogHtml, bindCatalog } from './catalogui.js';
 import { HOME_SKETCH, HOME_WARDROBE } from './homeart.js';
 import { fileBlob, libDel } from './library.js';
 import { createWorkshop } from './workshop.js';
-import { createCost } from './costs.js';
+import { billOfMaterials, createCost } from './costs.js';
 import { createLevelUI } from './levelui.js';
 import { boxOf, coverOf, direct, emptyIn, exists as lvExists, isNode, keepOf, nid, nkey, parentOf, partsOf, pathAt, pathOf, pick } from './levels.js';
 import { brokenLocks, chain, compAt, levelOf, lockName, lockedValues, nodeName, partPatch, sectionAt, spreadPatch, stamp, summary, values } from './cfg.js';
@@ -42,11 +42,16 @@ import { CMD_SCHEMA, wantsAi, applyOps } from './aicmd.js';
 import { aiSettings, setAiSettings, aiKey, ask, aiError, CMD_SYSTEM, cmdRequest } from './ai.js';
 import { createEditUI, ED_TOOLS, MAIN_TOOLS } from './editui.js';
 import { createNavHelp } from './navhelp.js';
+import { createCutUI } from './cutui.js';
 import { openingAt, parseLen, drillOps, flipJoint, setThickness, stretchFree } from './partops.js';
 import { createPartUI } from './partui.js';
 import { createHwUI } from './hwui.js';
 import { createBooks } from './bookui.js';
-import { artsFor } from './hworder.js';
+import { artsFor, orderRows } from './hworder.js';
+import { createVersionUI } from './verui.js';
+import { verSave } from './versions.js';
+import { toSTEP } from './step.js';
+import { XLSX_TYPE } from './xlsx.js';
 import { blumParts, blumRef, BLUM_RUNS, BLUM_SRC } from './blum.js';
 import { createStdUI } from './stdui.js';
 import { FITS, newFit, fitTo } from './fittings.js';
@@ -112,6 +117,7 @@ function loadRoom() {
 // левая и правая панели показывают помещение: на «Плане» и когда модуль не открыт
 const roomSide = () => space === 'room' && (tab === 'room' || !editing);
 const editItem = () => (RM && editing ? RM.items.find((x) => x.id === editing) : null);
+let cutSync = () => {}; // панель разреза подстраивается под новые размеры
 function recompute() {
   if (m.type === 'free') normalizeFree(m);
   layoutWarnings = solve(m);
@@ -1087,7 +1093,7 @@ document.addEventListener('click', (e) => {
   if (a === 'lang') { setLang(lang === 'en' ? 'ru' : 'en'); langLabels(); }
   if (a === 'photo') photo.open();
   if (a === 'video') video.open();
-  if (a === 'look-reset') { setLookStyle('real'); view.setLook({ explode: 0, ghost: 0, dims: false, dimsIn: false, hw: true, fade: false }); document.querySelectorAll('[data-look]').forEach((x) => { if (x.type === 'checkbox') { if (x.dataset.look !== 'real') x.checked = x.dataset.look === 'hw' || x.dataset.look === 'fade'; } else if (x.tagName !== 'SELECT') x.value = 0; }); }
+  if (a === 'look-reset') { setLookStyle('real'); view.setLook({ explode: 0, ghost: 0, dims: false, dimsIn: false, hw: true, fade: false, holes: false, bands: false }); CU.off(); document.querySelectorAll('[data-look]').forEach((x) => { if (x.type === 'checkbox') { if (x.dataset.look !== 'real') x.checked = x.dataset.look === 'hw' || x.dataset.look === 'fade'; } else if (x.tagName !== 'SELECT') x.value = 0; }); }
   if (a === 'step-prev') openSteps(stepAt - 1);
   if (a === 'step-next') { if (stepAt < issues.length - 1) openSteps(stepAt + 1); else { closeModal(); view.select(null); } }
 });
@@ -1613,7 +1619,7 @@ function render() {
   renderSpecs();
   renderPaintBar();
   const oi = objIt();
-  if (oi) showObj3d(oi); else view.update(m, built);
+  if (oi) showObj3d(oi); else { view.update(m, built); cutSync(); }
   sel = sel.filter((k) => built.parts.some((p) => p.key === k));
   if (!oi) { view.select(hiIds()); EU.sync(); }
   syncLevel();
@@ -1980,7 +1986,7 @@ document.addEventListener('click', (e) => {
     view.select(view.hwList().map((h, i) => (h.name === n ? `hw:${i}` : null)).filter(Boolean));
     renderPanel(); renderSpecs();
   }
-  if (a === 'go-make') goWsp('make');
+  if (a === 'go-make') goWsp('make'); if (a === 'versions') VER.open();
   if (a === 'tr-lv') selectKey(nkey(el.dataset.n));
   if (a === 'blk-all' || a === 'blk-off') { const f = blkRun; blkRun = null; hideToast(); f?.(a === 'blk-all' ? 'all' : 'off'); }
   if (a === 'unlock-run') { const f = unlockRun; unlockRun = null; hideToast(); f?.(); }
@@ -2060,6 +2066,12 @@ function addSection() {
 
 $('#doorsbtn').onclick = () => view.setOpen(!view.isOpen());
 view.onOpenChange((on) => { const b = $('#doorsbtn'); b.setAttribute('aria-pressed', on); b.querySelector('span').textContent = on ? 'Закрыть' : 'Открыть'; if (tab === 'asm') EU.sync(); });
+// разрез модели и запомненные виды
+const CU = createCutUI({ bar: $('#cutbar'), views: $('[data-vsave]'), view, get: () => ({ m, built }), commit: (fn) => commit(fn), onChange: () => syncTools(),
+  openDraw: (sec, k, at) => { ws.st.drawView = sec; ws.setCut(k, at); ws.setSec('draw'); goWsp('make'); setTab('ws'); ws.render(); } });
+cutSync = CU.sync;
+$('[data-tool="cut"]').onclick = () => CU.toggle();
+$('.vmore').addEventListener('toggle', (e) => { if (e.target.open) CU.drawViews(); });
 // плавающая панель инструментов: выбор / двигать / покраска / размеры (одна кнопка «нажата»)
 const dimsBox = () => $('#asm [data-look="dims"]');
 function syncTools() {
@@ -2068,6 +2080,7 @@ function syncTools() {
   $('[data-tool="inside"]').setAttribute('aria-pressed', String($('[data-act="fronts-view"]').value !== 'solid'));
   $('#moretools').setAttribute('aria-pressed', String(!paint.on && !MAIN_TOOLS.includes(EU.S.tool)));
   $('#paintbtn').setAttribute('aria-pressed', String(!!paint.on));
+  $('[data-tool="cut"]').setAttribute('aria-pressed', String(!!CU.cut()));
 }
 $('[data-tool="inside"]').onclick = () => { const f = $('[data-act="fronts-view"]'); f.value = f.value === 'solid' ? 'ghost' : 'solid'; view.setFronts(moveMode && f.value === 'solid' ? 'ghost' : f.value); view.update(m, built); view.select(hiIds()); syncLevel(); syncTools(); };
 $('[data-tool="dims"]').onclick = () => { const c = dimsBox(); c.checked = !c.checked; view.setLook({ dims: c.checked }); syncTools(); };
@@ -2267,7 +2280,7 @@ function openModal(title, html) {
   modal.innerHTML = `<div class="box" role="dialog" aria-modal="true" aria-label="${esc(title)}"><div class="mh"><h2>${esc(title)}</h2><button class="x" data-act="close" aria-label="Закрыть">×</button></div>${html}</div>`;
   modal.hidden = false;
 }
-function closeModal() { modal.hidden = true; modal.innerHTML = ''; modal.onclick = null; }
+function closeModal() { modal.hidden = true; modal.innerHTML = ''; modal.onclick = null; modal.onsubmit = null; }
 modal.addEventListener('click', (e) => { if (e.target === modal) closeModal(); });
 
 function openStretch() {
@@ -2360,9 +2373,19 @@ const video = createVideo({
   download,
   current: () => (roomShown() ? { view: rview, room: true, name: (RM?.name || 'Помещение').replace(/[^\p{L}\p{N}_-]+/gu, '_') } : { view, room: false, name: safe() }),
 });
-function exportAs(kind) {
+// Что выгружаем: открытое изделие или модуль; на плане помещения — всё помещение
+const outOf = () => (space === 'room' && RB && (tab === 'room' || !editing) ? { room: true, parts: RB.parts, hardware: RB.hardware, rules: RM.rules, name: RM.name || 'Помещение', pieces: RB.items.filter((e) => e.built).map((e) => ({ m: e.m, built: e.built, title: e.m.name || itemName(e.it) })) } : { parts: built.parts, hardware: built.hardware, rules: m.rules, name: m.name, pieces: [{ m, built, title: m.name }] });
+async function exportAs(kind) {
+  const o = outOf(), fn = o.name.replace(/[^\p{L}\p{N}_-]+/gu, '_');
+  if (kind === 'xlsx') download(`${fn}.xlsx`, toXLSX({ parts: o.parts, bill: billOfMaterials(o.parts, o.hardware, o.rules), order: orderRows(o.pieces) }), XLSX_TYPE);
+  if (kind === 'step') {
+    const r = toSTEP(o.name, o.parts, { holes: o.room ? null : drillMap(m, built), colors: (p) => (/^#[\da-f]{6}$/i.test(p.color || '') ? p.color : '#d9d4ca'), nameOf: (p) => tr(p.label || p.name) });
+    await download(`${fn}.step`, r.text, 'application/step');
+    showNote(`Записано тел: ${r.solids}${r.holes ? `, отверстий: ${r.holes}` : ''}.${o.room ? ' Отверстия — в файле отдельного модуля: откройте его и выгрузите ещё раз.' : r.skipped ? ` Не попало отверстий у самого края: ${r.skipped}.` : ''}`);
+  }
+  if (kind === 'glb') try { const v = o.room ? rview : view; await download(`${fn}.glb`, await v.exportGlb(), 'model/gltf-binary'); } catch (e) { alertBox(`Не получилось: ${e.message || e}`); }
   if (kind === 'csv') download(`${safe()}_раскрой.csv`, toCSV(m, built), 'text/csv');
-  if (kind === 'obj') download(`${safe()}.obj`, toOBJ(m, built));
+  if (kind === 'obj') download(`${fn}.obj`, toOBJ({ name: o.name }, o));
   if (kind === 'dxf') download(`${safe()}_детали.dxf`, toDXF(m, built, drillMap(m, built)), 'application/dxf');
   // проект из Базиса: фурнитура, штанги и смета исходного файла едут внутри проекта (сжатыми)
   if (kind === 'json') projNow().then((d) => download(`${safe()}.mebel.json`, JSON.stringify(d), 'application/json'));
@@ -2408,7 +2431,8 @@ $('#menu').addEventListener('click', (e) => {
   if (w === 'files') setTab('files');
   if (w === 'cut') openCutList();
   if (w === 'spec') { showSide('r', true); setTab('asm'); $('#specs').scrollTop = 0; document.querySelectorAll('#specs details').forEach((d) => { d.open = true; }); }
-  if (['csv', 'obj', 'dxf', 'json', 'png', 'png4k', 'b3d'].includes(w)) exportAs(w);
+  if (w === 'versions') VER.open();
+  if (['csv', 'xlsx', 'step', 'glb', 'obj', 'dxf', 'json', 'png', 'png4k', 'b3d'].includes(w)) exportAs(w);
   b.closest('details')?.removeAttribute('open');
 });
 $('#file').addEventListener('change', async (e) => {
@@ -2500,6 +2524,7 @@ document.addEventListener('keydown', (e) => {
   if (e.key === 'Escape' && view.cancelKnob()) { syncKnobs(); return; }
   if (e.key === 'Escape' && !modal.hidden) closeModal();
   if (e.key === 'Escape' && !$('#start').hidden) closeStart();
+  if (e.key === 'Escape' && modal.hidden && tab === 'asm' && !sel.length && !node && CU.off()) return;
   const typing = ['INPUT', 'SELECT', 'TEXTAREA'].includes(document.activeElement?.tagName);
   // Esc — на уровень выше, с уровня изделия — снять выбор
   if (e.key === 'Escape' && modal.hidden && (sel.length || node) && !view.isHolo()) { const k = curKey(); if (m.type === 'cabinet' && tab === 'asm' && k) selectKey(parentOf(m, k)); else if (tab === 'asm' && node) selectKey(null); else setSel([]); }
@@ -2621,6 +2646,7 @@ async function autosave() {
         if (r?.conflict) { await forkMine(kind, o, r.conflict); continue; }
         diskSaved.set(o.pid, data.saved);
         lastSaved.set(o.pid, k); born.delete(o.pid);
+        verAuto(data);
       } catch (e) { /* не получилось — попробуем при следующей правке */ }
     }
     if (tab === 'files') files.reload();
@@ -2635,6 +2661,7 @@ async function openProject(data, { keep = false, openBy = null } = {}) {
   if (openBy && !confirm(`Этот проект сейчас открыт на компьютере «${openBy.name}». Если вы оба будете его менять, получится две версии. Открыть всё равно?`)) return;
   let r;
   try { r = fromProject(data); } catch (e) { alertBox(`Не удалось открыть проект: ${e.message}`); return; }
+  if (!keep && data.pid) await verAuto(data, 'при открытии');
   if (r.m && r.side) { if (!r.m.b3dRef) r.m.b3dRef = newRef(); await putSide(r.m.b3dRef, fromB64(r.side)); }
   await autosave(); // открытые сейчас проекты — сначала сохранить
   closeStart(); sel = [];
@@ -2651,6 +2678,16 @@ async function openProject(data, { keep = false, openBy = null } = {}) {
   if (keep || (r.m && r.RM)) scheduleSave();
   setTab(target === 'room' ? 'room' : 'asm'); render(); view.reframe(m);
 }
+// ---------- История версий ----------
+const verNow = async () => { const k = space === 'room' && RM ? 'room' : 'furn', o = k === 'room' ? RM : furn, t = await thumbOf(k); if (t) thumbs.set(o.pid, t); return verData(); };
+const verData = () => (space === 'room' && RM ? roomNow() : projNow({ withSide: false }));
+const VER = createVersionUI({
+  get modal() { return modal; }, openModal: (t, h) => openModal(t, h), closeModal: () => closeModal(), note: (t) => showNote(t), now: verNow,
+  restore: (d) => { const r = fromProject(d); sel = []; if (r.RM) { r.RM.pid = RM.pid; commitRoom(() => ({ replace: r.RM })); setTab('room'); } else { const { pid } = furn; commit(() => { m = r.m; m.pid = pid; }); view.reframe(m); } },
+  copy: async (d, v) => { const c = { ...d, pid: newPid(), name: `${d.name || 'Проект'} (${v.name || whenText(v.at)})` }; if (c.project === 'room') c.room = { ...c.room, pid: c.pid, name: c.name }; await openProject(c, { keep: true }); },
+});
+// сама по ходу работы: раз в 10 минут, если что-то изменилось
+const verAuto = (data, why = '') => verSave({ ...data, b3dSide: undefined }, { auto: true, why }).catch(() => {});
 async function saveCopy(data) {
   const d = data || (space === 'room' && RM ? roomNow() : await projNow());
   const copy = { ...d, pid: newPid(), name: `${d.name || 'Проект'} (копия)`, saved: Date.now() };

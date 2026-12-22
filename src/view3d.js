@@ -4,6 +4,8 @@ import { innerDims, manualDims } from './dims.js';
 import * as THREE from 'three';
 import { tr } from './i18n.js';
 import { faceGeometry } from './facegeo.js';
+import { createCut3d } from './cut3d.js';
+import { drillMap } from './drill.js';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { createNav3d } from './nav3d.js';
@@ -458,7 +460,7 @@ export function createView(host, { onPick, onHolo = () => {}, onMove = () => {},
     drawModel(m, built);
     Object.assign(sun.shadow.camera, { left: -3, right: 3, top: 3, bottom: -3 }); sun.shadow.camera.updateProjectionMatrix();
     applyLight();
-    buildDims(m, built); lastBuilt = [m, built];
+    buildDims(m, built); lastBuilt = [m, built]; applyMarks();
     // камеру заново ставим только при заметном изменении габаритов: правка одной детали не должна сбивать вид
     const size = [m.W, m.H, m.D], k = m.type === 'free' ? 1.6 : 1.02;
     if (!framed || size.some((v, i) => Math.max(v, 1) / Math.max(+lastSize[i] || 1, 1) > k || Math.max(+lastSize[i] || 1, 1) / Math.max(v, 1) > k)) { frame(m); framed = true; lastSize = size; }
@@ -604,6 +606,7 @@ export function createView(host, { onPick, onHolo = () => {}, onMove = () => {},
       else if (u.rot === 'slide') u.mover.position.x = u.amt * k;
       else u.mover.position.z = u.slide * (u.inner2 ? ease(Math.max(0, u.t * 1.6 - 0.6)) : k);
     }
+    if (cutter.on()) cutter.tick();
   }
   const anyOpen = () => [...openState.values()].some((v) => v);
   function setOpenAll(v) {
@@ -1112,6 +1115,20 @@ export function createView(host, { onPick, onHolo = () => {}, onMove = () => {},
   }
 
   // ---------- Вид: разлёт деталей и прозрачность (ползунки) ----------
+  // ---------- Разрез, отверстия и кромка на модели (cut3d.js) ----------
+  const cutter = createCut3d({ S, scene, renderer });
+  function applyCut() {
+    const on = !roomMode && !holo.on && !look.explode && lastBuilt ? look.cut : null;
+    if (!on && !cutter.on()) return;
+    const ids = new Set([].concat(selected ?? [])), hid = edit ? edit.st.hidden : new Set();
+    cutter.apply(group, on, { m: curM, parts: lastBuilt[1].parts.filter((p) => fronts !== 'hidden' || p.mat !== 'front'), units, hidden: hid, picked: new Set(lastBuilt[1].parts.filter((p) => ids.has(p.id)).map((p) => p.key)) });
+    gtao.enabled = !ortho && !on;
+  }
+  function applyMarks() {
+    const on = !roomMode && !holo.on && lastBuilt && (look.holes || look.bands); if (!on) { cutter.clearMarks(); return; }
+    const [m, b] = lastBuilt, by = new Map(units.map((u) => [u.p.key, u]));
+    cutter.drawMarks({ m, parts: b.parts.filter((p) => fronts !== 'hidden' || p.mat !== 'front'), holes: look.holes ? drillMap(m, b) : null, bands: !!look.bands, inner: (k) => by.get(k)?.inner || group });
+  }
   const look = { explode: 0, ghost: 0, dims: false, hw: true, wire: false, fade: false };
   function applyLook() {
     unfade();
@@ -1140,7 +1157,7 @@ export function createView(host, { onPick, onHolo = () => {}, onMove = () => {},
         mt.transparent = true; mt.opacity = Math.min(mt.userData.op0, 1 - 0.85 * look.ghost); mt.depthWrite = look.ghost < 0.3;
       } else if (mt.userData.op0 !== undefined) { mt.opacity = mt.userData.op0; mt.transparent = mt.userData.op0 < 1; mt.depthWrite = mt.userData.op0 >= 1; delete mt.userData.op0; }
     }
-    refade();
+    refade(); applyCut();
   }
 
   let baseDist = 1, onZoom = () => {};
@@ -1154,7 +1171,7 @@ export function createView(host, { onPick, onHolo = () => {}, onMove = () => {},
     camera.near = ortho ? Math.max(0.5, d - 40) : 0.05; camera.far = ortho ? d + 120 : 100;
     camera.updateProjectionMatrix();
     if (scene.fog) { scene.fog.near = 14 + (ortho ? d : 0); scene.fog.far = 38 + (ortho ? d : 0); }
-    gtao.enabled = !ortho;
+    gtao.enabled = !ortho && !cutter.on();
   }
   function setOrtho(on) {
     if (!!on === ortho) return;
@@ -1212,6 +1229,7 @@ export function createView(host, { onPick, onHolo = () => {}, onMove = () => {},
       if (!on && mesh.userData.base) { if (mesh.userData.asset) [mesh.material].flat().forEach((mt) => mt.dispose()); mesh.material = mesh.userData.base; mesh.userData.base = null; }
     }
     refade();
+    applyCut();
   }
 
   // ---------- Уровень: рамка вокруг выбранного узла, всё, что вне уровня, приглушено ----------
@@ -1247,8 +1265,10 @@ export function createView(host, { onPick, onHolo = () => {}, onMove = () => {},
   }
   const openKey = (k) => { const u = units.find((x) => x.p.key === k); return !!(u?.okey && openState.get(u.okey)); };
   // первая деталь под курсором; сквозь приглушённые двери и прозрачные фасады щелчок проходит внутрь
+  // то, что отрезано плоскостью, щелчком не выбирается; срез выбирает свою деталь
+  const hits = () => { const l = ray.intersectObjects(cutter.on() ? [...shown(), ...cutter.caps().filter((q) => q.visible)] : shown(), false); return cutter.on() ? l.filter((h) => h.object.userData.cap || !cutter.hidesPt(h.point)) : l; };
   const hitTop = () => {
-    const hs = ray.intersectObjects(shown(), false), see = !roomMode && fronts === 'ghost';
+    const hs = hits(), see = !roomMode && fronts === 'ghost';
     const thru = (h) => { const o = h.object.userData, p = o.part || {}; return (o.full && (level?.cover || /^Дверь/.test(p.name || ''))) || (see && (p.mat === 'front' || p.hw?.key && units.some((u) => u.p.key === p.hw.key && u.p.mat === 'front'))); };
     return hs.find((h) => !thru(h)) || (see ? hs[0] : undefined);
   };
@@ -1327,7 +1347,7 @@ export function createView(host, { onPick, onHolo = () => {}, onMove = () => {},
     const rect = renderer.domElement.getBoundingClientRect();
     ptr.set(((e.clientX - rect.left) / rect.width) * 2 - 1, -((e.clientY - rect.top) / rect.height) * 2 + 1);
     ray.setFromCamera(ptr, camera);
-    return ray.intersectObjects(meshes, false).find((h) => h.object.userData.part.mat !== 'front');
+    return ray.intersectObjects(meshes, false).find((h) => h.object.userData.part.mat !== 'front' && !cutter.hidesPt(h.point));
   };
   // сдвиг в мм с шагом: у полок 32 мм (система 32), у перегородок 10 мм; с Alt — без шага
   function moveCalc(mvx, d, free) {
@@ -1463,11 +1483,11 @@ export function createView(host, { onPick, onHolo = () => {}, onMove = () => {},
     gizmo.attach(gizmoPt); gizmoHelper.visible = !holo.on;
   }
   // правка деталей мышью: сдвиг, поворот, размер, зеркало, рамка, измерения, панели, отверстия (edit3d.js)
-  if (onEdit) edit = createEdit3d({ host, renderer, scene, camera, controls, S, tip, get: () => ({ m: curM, units, meshes, room: roomMode, holo: holo.on }), onEdit, onLive, panelAt, own: (p) => moveOn && !!movable(p) });
+  if (onEdit) edit = createEdit3d({ host, renderer, scene, camera, controls, S, tip, get: () => ({ m: curM, units, meshes, room: roomMode, holo: holo.on, cut: cutter.on() ? cutter.hidesPt : null }), onEdit, onLive, panelAt, own: (p) => moveOn && !!movable(p) });
   // ---------- камера, ручки, подсветка под курсором (nav3d.js) ----------
   const nav = createNav3d({ host, dom: renderer.domElement, scene, camera, controls, S, ortho: () => ortho, topOf, onPad,
     box: () => (curM ? [[-curM.W * S / 2, 0, -curM.D * S / 2], [curM.W * S / 2, curM.H * S, curM.D * S / 2]] : null),
-    hit: (e) => { rayAt(e); return ray.intersectObjects(shown(), false)[0]?.point || null; } });
+    hit: (e) => { rayAt(e); return hits()[0]?.point || null; } });
   // рамка детали — по её сетке (наклонные и гнутые тоже), нескольких — по общему коробу в осях ящика
   function framesOf(keys) {
     const us = keys.map((k) => units.find((u) => u.p.key === k && u.p.box)).filter(Boolean); if (!us.length) return [];
@@ -1594,6 +1614,27 @@ export function createView(host, { onPick, onHolo = () => {}, onMove = () => {},
     applyMotion(true);
     look.explode = roomMode ? 0 : st.explode; applyLook();
   }
+  // сцена → двоичный glTF; служебное (рёбра, размеры, выделение, точечные лампы) прячем, материалы — без подсветки
+  async function toGlb(parts, more = [], animations = []) {
+    const undo = [], swap = (obj, k, v) => { undo.push([obj, k, obj[k]]); obj[k] = v; }, ex = new THREE.Group();
+    for (const g of parts) g.traverse((c) => {
+      if (!c.visible) return;
+      if (c.isLine || c.isLineSegments || c.isSprite || c.isPoints || c.isLight) swap(c, 'visible', false);
+      else if (c.isMesh && c.userData.base && (c.material === selMat || c.userData.asset)) swap(c, 'material', c.userData.base);
+    });
+    try {
+      for (const g of [...parts, ...more]) ex.add(g);
+      return await new GLTFExporter().parseAsync(ex, { binary: true, animations, maxTextureSize: 2048, onlyVisible: true });
+    } finally {
+      for (const g of parts) scene.add(g);
+      for (let i = undo.length - 1; i >= 0; i--) { const [obj, k, v] = undo[i]; obj[k] = v; }
+    }
+  }
+  // 3D-модель целиком (метры, материалы и текстуры внутри) — для Blender, SketchUp, просмотра в телефоне
+  async function exportGlb() {
+    if (holo.on) throw new Error('выйдите из голограммы');
+    return toGlb([group, ...(shell.visible ? [shell] : [])]);
+  }
   // Для Blender: вся сцена + анимация (камера, двери, ящики, разлёт) одним файлом GLB и описание света.
   // Анимация записывается по кадрам (каждый кадр — ключ), поэтому в Blender движение точно такое же, как в программе.
   async function exportAnim(o) {
@@ -1630,24 +1671,7 @@ export function createView(host, { onPick, onHolo = () => {}, onMove = () => {},
     rig.traverse((c) => { if (c.isPointLight) { const v = c.getWorldPosition(new THREE.Vector3()); lamps.push({ p: [v.x, v.y, v.z], c: `#${c.color.getHexString()}` }); } });
     const info = { light, room: roomMode, real, sun: sun.visible ? sun.position.toArray() : null, lamps,
       bg: `#${scene.background.getHexString()}`, floor: `#${studioFloor.color.getHexString()}`, size: curM ? [curM.W * S, curM.H * S, curM.D * S] : null };
-    // экспорт: изделие/помещение + камера; служебное (рёбра, размеры, выделение, точечные лампы) прячем
-    const undo = [];
-    const swap = (obj, k, v) => { undo.push([obj, k, obj[k]]); obj[k] = v; };
-    const ex = new THREE.Group(), parts = [group, ...(shell.visible ? [shell] : []), rig];
-    for (const g of parts) g.traverse((c) => {
-      if (!c.visible) return;
-      if (c.isLine || c.isLineSegments || c.isSprite || c.isPoints || c.isLight) swap(c, 'visible', false);
-      else if (c.isMesh && c.userData.base && (c.material === selMat || c.userData.asset)) swap(c, 'material', c.userData.base);
-    });
-    try {
-      for (const g of parts) ex.add(g);
-      ex.add(cam);
-      const glb = await new GLTFExporter().parseAsync(ex, { binary: true, animations: [clip], maxTextureSize: 2048, onlyVisible: true });
-      return { glb, info };
-    } finally {
-      for (const g of parts) scene.add(g);
-      for (let i = undo.length - 1; i >= 0; i--) { const [obj, k, v] = undo[i]; obj[k] = v; }
-    }
+    return { glb: await toGlb([group, ...(shell.visible ? [shell] : []), rig], [cam], [clip]), info };
   }
   // o: { w, h, fps, frames, stateAt(t) → {az, dist, open, explode}, onFrame(canvas, i, n) (может ждать), stop() }
   // Камера — от текущего ракурса: поворот вокруг точки, на которую смотрим. Экран после записи — как был.
@@ -1743,14 +1767,14 @@ export function createView(host, { onPick, onHolo = () => {}, onMove = () => {},
   }
 
   // рамка уровня и приглушение — только в работе, на снимках и видео их нет
-  const clean = (fn) => async (o) => { const l = level; setLevel(null); try { return await fn(o); } finally { setLevel(l); } };
+  const clean = (fn) => async (o) => { const l = level, c = look.cut; look.cut = null; setLevel(null); applyLook(); try { return await fn(o); } finally { look.cut = c; setLevel(l); applyLook(); } };
   return {
     update,
     updateRoom,
     setLook(o) {
       if ('real' in o && !!o.real !== real) { real = !!o.real; applyQuality(); lastDraw?.(); lens(); }
       if ('light' in o && o.light !== light) { light = ['day', 'evening'].includes(o.light) ? o.light : 'studio'; applyLight(); }
-      const redim = ('dims' in o && o.dims !== look.dims) || ('dimsIn' in o && o.dimsIn !== look.dimsIn); Object.assign(look, o); if (redim && lastBuilt) buildDims(...lastBuilt); applyLook();
+      const redim = ('dims' in o && o.dims !== look.dims) || ('dimsIn' in o && o.dimsIn !== look.dimsIn); Object.assign(look, o); if (redim && lastBuilt) buildDims(...lastBuilt); applyLook(); if ('holes' in o || 'bands' in o) applyMarks();
     },
     // тёмная тема: тёмный фон сцены (голограмма потом вернётся к этому же фону)
     setDark(on) { bgDay.set(on ? '#2A2D31' : '#ECE6DD'); if (!holo.on && holo.t === 0) scene.background.copy(bgDay); applyQuality(); lens(); },
@@ -1792,11 +1816,14 @@ export function createView(host, { onPick, onHolo = () => {}, onMove = () => {},
         if (!cw || !ch) camera.updateProjectionMatrix();
       }
     },
-    photo: clean(photo), animKeys, record: clean(record), exportAnim: clean(exportAnim),
+    photo: clean(photo), animKeys, record: clean(record), exportAnim: clean(exportAnim), exportGlb: clean(exportGlb),
     setLevel,
     setOpen: setOpenAll,
     toggleDoors: toggle,
     setMove(v) { moveOn = v; if (!v) renderer.domElement.style.cursor = ''; },
+    // положение камеры в мм изделия — для запомненных видов
+    camera: () => (curM ? { p: [camera.position.x / S, camera.position.y / S, camera.position.z / S].map((v) => Math.round(v)), t: [controls.target.x / S, controls.target.y / S, controls.target.z / S].map((v) => Math.round(v)), o: ortho } : null),
+    fly(c) { setOrtho(!!c.o); nav.smooth(() => { nav.land(); controls.minPolarAngle = 0; controls.maxPolarAngle = Math.PI; controls.maxDistance = Infinity; controls.target.set(...c.t.map((v) => v * S)); camera.position.set(...c.p.map((v) => v * S)); camera.lookAt(controls.target); }); },
     viewPreset, setOrtho, isOrtho: () => ortho, zoomTo,
     edit, setHidden(keys) { if (edit) { edit.st.hidden = new Set(keys); applyLook(); } },
     isOpen: anyOpen,

@@ -3,8 +3,11 @@ import { segPts } from './shape.js';
 import { slotRect } from './drill.js';
 import { zipSync } from 'fflate';
 import { tr, trText } from './i18n.js';
+import { ShapeUtils, Vector2 } from 'three';
+import { facesOf } from './step.js';
+import { xlsx } from './xlsx.js';
 
-export const MAT_NAMES = { body: 'ЛДСП корпус', front: 'ЛДСП фасад', box: 'ЛДСП ящики', back: 'ХДФ', top: 'Столешница', glass: 'Стекло' };
+export const MAT_NAMES = { body: 'ЛДСП корпус', front: 'ЛДСП фасад', box: 'ЛДСП ящики', back: 'ХДФ', top: 'Столешница', glass: 'Стекло', clad: 'Облицовка', trim: 'Металл' };
 // материал детали / строки раскроя / группы листов: фасады из МДФ и покупные — отдельно
 export const matName = (p) => (p.mkName ? p.mkName : p.sheet ? `${p.sheet} фасад` : p.buy ? 'Фасад покупной' : MAT_NAMES[p.mat] || p.mat);
 const fmt = (v) => String(Math.round(v * 10) / 10).replace('.', ',');
@@ -52,17 +55,33 @@ export function toCSV(m, built) {
   return '﻿' + rows.map((r) => r.map((c) => `"${String(c ?? '').replace(/"/g, '""')}"`).join(';')).join('\r\n');
 }
 
-// 3D-модель OBJ: каждая деталь — отдельный объект-параллелепипед (мм).
+// 3D-модель OBJ: каждая деталь — отдельный объект с настоящим контуром, вырезами и карманами (мм)
 export function toOBJ(m, built) {
-  let out = `# ${m.name}\n# единицы: мм\n`, v = 1;
+  let v = 1; const out = [`# ${m.name}`, '# единицы: мм'], n = (x) => Math.round(x * 1000) / 1000 || 0;
   built.parts.forEach((p, i) => {
-    const [x, y, z, w, h, d] = p.box;
-    out += `o ${i + 1}_${p.name.replace(/\s+/g, '_')}\n`;
-    for (const [a, b, c] of [[0, 0, 0], [w, 0, 0], [w, h, 0], [0, h, 0], [0, 0, d], [w, 0, d], [w, h, d], [0, h, d]]) out += `v ${x + a} ${y + b} ${z + c}\n`;
-    for (const f of [[1, 4, 3, 2], [5, 6, 7, 8], [1, 2, 6, 5], [2, 3, 7, 6], [3, 4, 8, 7], [4, 1, 5, 8]]) out += `f ${f.map((k) => k + v - 1).join(' ')}\n`;
-    v += 8;
+    if (p.fake || !p.box) return;
+    out.push(`o ${i + 1}_${p.name.replace(/\s+/g, '_')}`);
+    for (const f of facesOf(p).flatMap((b) => b.faces)) {
+      const all = f.loops.flat(); for (const q of all) out.push(`v ${n(q[0])} ${n(q[1])} ${n(q[2])}`);
+      if (f.loops.length === 1 && f.loops[0].length === 4) out.push(`f ${[0, 1, 2, 3].map((k) => k + v).join(' ')}`);
+      else { // многоугольник с вырезами — треугольниками, в плоскости грани
+        const k = f.n.map(Math.abs).indexOf(Math.max(...f.n.map(Math.abs))), sg = f.n[k] > 0 ? 1 : -1, ax = [[1, 2], [2, 0], [0, 1]][k], flat = f.loops.map((l) => l.map((q) => new Vector2(q[ax[0]] * sg, q[ax[1]])));
+        for (const t of ShapeUtils.triangulateShape(flat[0], flat.slice(1))) out.push(`f ${t.map((q) => q + v).join(' ')}`);
+      }
+      v += all.length;
+    }
   });
-  return out;
+  return `${out.join('\n')}\n`;
+}
+// Книга Excel: раскрой, материалы, фурнитура с артикулами. bill — из costs.js, order — строки hworder.js
+export function toXLSX({ parts, bill, order = [] }) {
+  const mm = (e) => (e ? e : ''), cl = cutList(parts), r1 = (v) => Math.round(v * 10) / 10;
+  return xlsx([
+    { name: 'Раскрой', head: ['№', 'Деталь', 'Группа', 'Материал', 'Декор', 'Толщина', 'Длина чистовая', 'Ширина чистовая', 'Длина пильная', 'Ширина пильная', 'Кол-во', 'Кромка по длине 1', 'Кромка по длине 2', 'Кромка по ширине 1', 'Кромка по ширине 2', 'Текстура', 'Примечание'],
+      rows: cl.map((r, i) => [i + 1, r.name, r.group, matName(r), r.decorName, r.T, r1(r.L), r1(r.Wd), r1(r.cutL), r1(r.cutWd), r.qty, ...[0, 1, 2, 3].map((k) => mm(r.edges?.[k])), r.grained ? (r.across ? 'поперёк длины' : 'вдоль длины') : '', r.note || '']) },
+    { name: 'Материалы', head: ['Раздел', 'Наименование', 'Кол-во', 'Ед.', 'Примечание'], rows: bill.filter((g) => g.group !== 'Фурнитура').flatMap((g) => g.rows.map((r) => [g.group, r.name, r.qty, r.unit, r.note || ''])) },
+    { name: 'Фурнитура', head: ['№', 'Артикул', 'Наименование', 'Кол-во', 'Ед.', 'Марка', 'Где'], rows: order.map((r, i) => [i + 1, r.art, r.name, r.n, r.unit, r.brand, r.where.join(', ')]) },
+  ].filter((s) => s.rows.length));
 }
 
 // DXF (R12 — читает любая CAD-программа): все детали раскроя в ряд, с подписями.

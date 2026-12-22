@@ -69,6 +69,21 @@ function projWrite(file, name, text, base) {
   return { file: f };
 }
 
+// ---------- версии проектов ----------
+// Проекты/.versions/<pid>/<id>.json — запись {meta, text}; имя файла и папки собирает только программа
+const verName = (s) => { const n = String(s || ''); if (!/^[\w-]{1,60}$/.test(n)) throw new Error('Неверный номер версии'); return n; };
+const verDir = (pid) => path.join(projRoot(), '.versions', verName(pid));
+const verFile = (pid, id) => path.join(verDir(pid), `${verName(id)}.json`);
+function verList(pid) {
+  let d; try { d = fs.readdirSync(verDir(pid)); } catch { return []; }
+  return d.filter((f) => /^[\w-]+\.json$/.test(f)).map((f) => { try { const m = JSON.parse(fs.readFileSync(path.join(verDir(pid), f), 'utf8')).meta; return m && { ...m, pid, id: f.slice(0, -5) }; } catch { return null; } }).filter(Boolean);
+}
+function verWrite(pid, id, rec) {
+  const r = JSON.parse(String(rec)); if (!r?.meta || typeof r.text !== 'string') throw new Error('Неверная версия');
+  fs.mkdirSync(verDir(pid), { recursive: true });
+  const p = verFile(pid, id); fs.writeFileSync(`${p}.tmp`, JSON.stringify({ meta: r.meta, text: r.text })); fs.renameSync(`${p}.tmp`, p); return true;
+}
+
 // ---------- журнал выгрузок ----------
 const logFile = () => path.join(app.getPath('userData'), 'exports.json');
 const readLog = () => { try { const a = JSON.parse(fs.readFileSync(logFile(), 'utf8')); return Array.isArray(a) ? a : []; } catch { return []; } };
@@ -93,6 +108,12 @@ function register() {
   ipcMain.handle('proj:here', (e, pid) => { try { sync.presenceSet(projRoot(), String(pid), settings.device()); } catch { /* папка недоступна */ } return true; });
   ipcMain.handle('proj:leave', (e, pid) => { try { sync.presenceClear(projRoot(), String(pid), settings.device().id); } catch { /* нет */ } return true; });
   ipcMain.handle('proj:remove', async (e, file) => { await shell.trashItem(projFile(file)); return true; });
+  ipcMain.handle('ver:list', (e, pid) => verList(pid));
+  ipcMain.handle('ver:read', (e, pid, id) => JSON.parse(fs.readFileSync(verFile(pid, id), 'utf8')).text);
+  ipcMain.handle('ver:write', (e, pid, id, rec) => verWrite(pid, id, rec));
+  ipcMain.handle('ver:remove', (e, pid, id) => { fs.rmSync(verFile(pid, id), { force: true }); return true; });
+  // удаляют проект — его версии уходят в Корзину вместе с ним
+  ipcMain.handle('ver:drop', async (e, pid) => { if (fs.existsSync(verDir(pid))) await shell.trashItem(verDir(pid)); return true; });
   ipcMain.handle('proj:open', () => shell.openPath(projRoot()));
   ipcMain.handle('exp:list', () => expList());
   ipcMain.handle('exp:show', (e, id) => { shell.showItemInFolder(expPath(id)); return true; });
@@ -101,4 +122,4 @@ function register() {
   ipcMain.handle('app:data', () => app.getPath('userData'));
   ipcMain.handle('app:openData', () => shell.openPath(app.getPath('userData')));
 }
-module.exports = { register, logExport, projRoot };
+module.exports = { register, logExport, projRoot, verList, verWrite };

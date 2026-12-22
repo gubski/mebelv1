@@ -5,6 +5,9 @@ import { nestGroups } from './nesting.js';
 import { toOrder } from './materials.js';
 import { MAT_NAMES, matName } from './export.js';
 import { pricesFor } from './standards.js';
+import { addSup, asBill, buyXlsx, bySupplier, dropSup, setGroupSup, setSup, supOf } from './buy.js';
+import { XLSX_TYPE, xlsx } from './xlsx.js';
+import { trText } from './i18n.js';
 import { WORK, estimate, money, loadPrices, savePrices, normPrices, supplierText, quoteHtml } from './prices.js';
 
 const r1 = (x) => Math.round(x * 10) / 10;
@@ -99,6 +102,15 @@ export function billCSV(bill, title = '', est = null, cur = '') {
   return '\ufeff' + lines.join('\r\n');
 }
 
+// Расчёт книгой Excel: материалы и работа, итоги отдельным листом
+export function estXlsx(est, cur = '') {
+  const c = cur ? `, ${cur}` : '';
+  return xlsx([
+    { name: 'Материалы', head: ['Раздел', 'Наименование', 'Кол-во', 'Ед.', 'Примечание', `Цена${c}`, `Сумма${c}`], rows: est.groups.flatMap((g) => g.rows.map((r) => [g.group, r.name, r.qty, r.unit, r.note || '', r.price ?? '', r.sum ?? ''])) },
+    { name: 'Работа', head: ['Работа', 'Кол-во', 'Ед.', `Цена${c}`, `Сумма${c}`], rows: est.work.map((w) => (w.pct ? [w.name, w.price, '% от материалов', '', w.sum] : [w.name, w.qty, w.unit, w.price, w.sum])) },
+    { name: 'Итоги', head: ['Итого', `Сумма${c}`], rows: [['Материалы', est.mat], ['Работа', est.workSum], ['Себестоимость', est.cost], ['Наценка', est.markup], ['Цена для клиента', est.client]], foot: 1, filter: false },
+  ].filter((s) => s.rows.length));
+}
 // Вкладка «Стоимость». get(scope) → { parts, hardware, rules, title, hasRoom, holes, size, img: async () → dataURL }.
 export function createCost(host, { get, download, copy }) {
   const st = { scope: 'item', reserve: 10, pop: null };
@@ -134,8 +146,8 @@ export function createCost(host, { get, download, copy }) {
         <label class="inl">Запас кромки, % <input type="number" min="0" max="50" step="1" value="${st.reserve}" data-cr="1" style="width:64px"></label>
         <span class="sp"></span>
         <button data-cx="quote" class="pri">Коммерческое предложение</button>
-        <button data-cx="order">Заказ поставщику</button>
-        <button data-cx="csv">Excel</button><button data-cx="print">Печать</button>
+        <button data-cx="order" title="Кто что поставляет, список и сообщение каждому">Закупка</button>
+        <button data-cx="xls">Excel</button><button data-cx="csv" title="Таблица с разделителями — для других программ">CSV</button><button data-cx="print">Печать</button>
       </div>
       <div class="cost-body">
         <h2>${esc(d.title)}: расчёт</h2>
@@ -179,13 +191,23 @@ export function createCost(host, { get, download, copy }) {
   function popHtml() {
     const p = st.pop;
     if (p.kind === 'order') {
-      const groups = cur.bill.map((g) => g.group);
-      return `<div class="ct-pop" role="dialog" aria-label="Заказ поставщику"><div class="ct-box">
-        <div class="mh"><h2>Заказ поставщику</h2><button class="x" data-cx="close" aria-label="Закрыть">×</button></div>
-        <p class="hint">Только количества, без ваших цен. Отметьте, что заказываете у этого поставщика.</p>
-        <div class="row2 ct-chk">${groups.map((g) => `<label class="inl"><input type="checkbox" data-og="${esc(g)}" ${p.groups.includes(g) ? 'checked' : ''}> ${esc(g)}</label>`).join('')}</div>
-        <textarea class="ct-txt" readonly>${esc(supplierText(cur.bill, { title: cur.d.title, size: cur.d.size, groups: p.groups, arts: cur.d.arts }))}</textarea>
-        <div class="row2"><button class="pri" data-cx="ocopy">Скопировать текст</button><button data-cx="osave">Сохранить в файл</button></div>
+      const list = bySupplier(cur.est, prices), now = list.find((x) => x.id === p.sup) || list[0], sup = prices.sup || [];
+      p.sup = now?.id ?? '';
+      const opts = (v, none) => `<option value="">${none}</option>${sup.map((s) => `<option value="${esc(s.id)}"${s.id === v ? ' selected' : ''}>${esc(s.name)}</option>`).join('')}<option value="+">+ Новый поставщик…</option>`;
+      return `<div class="ct-pop" role="dialog" aria-label="Закупка по поставщикам"><div class="ct-box wide by">
+        <div class="mh"><h2>Закупка по поставщикам</h2><button class="x" data-cx="close" aria-label="Закрыть">×</button></div>
+        ${p.add ? `<form class="by-add" data-by-form><label>Название поставщика<input name="n" maxlength="60" required autocomplete="off"></label><button class="pri">Добавить</button><button type="button" data-cx="byno">Отмена</button></form>` : ''}
+        <div class="by-in"><div class="by-list">
+          ${cur.bill.map((g) => { const set = prices.supOf?.[`g|${g.group}`] || ''; return `<div class="by-g"><b>${esc(g.group)}</b><select data-bys="g|${esc(g.group)}" aria-label="Поставщик раздела «${esc(g.group)}»">${opts(set, 'Кто поставляет?')}</select></div>
+            ${g.rows.map((r) => `<div class="by-r"><span>${esc(r.name)}</span><em>${ru(r.qty)} ${r.unit}</em><select data-bys="${esc(r.key)}" data-byg="${esc(g.group)}" aria-label="Поставщик: ${esc(r.name)}">${opts(supOf(prices, r.key, g.group), '—')}</select></div>`).join('')}`; }).join('')}
+        </div><div class="by-msg">
+          <div class="seg by-tabs">${list.map((x) => `<button data-byt="${esc(x.id)}" aria-pressed="${x.id === p.sup}">${esc(x.name)} <i>${x.rows.length}</i></button>`).join('')}</div>
+          ${now ? `<p class="hint">${now.sum ? `Примерно ${M(now.sum)}${now.miss ? `, без цены: ${now.miss}` : ''}. ` : ''}В сообщении только количества, без ваших цен.</p>
+          ${now.id ? `<label class="by-note">Телефон, почта, скидка<input data-byn="${esc(now.id)}" value="${esc(now.note)}" maxlength="200"></label>` : ''}
+          <textarea class="ct-txt" readonly>${esc(trText(supplierText(asBill(now.rows), { title: cur.d.title, size: cur.d.size, arts: cur.d.arts })))}</textarea>
+          <div class="row2 by-act"><button class="pri" data-cx="ocopy">Скопировать текст</button><button data-cx="osave">Текст в файл</button><button data-cx="oxls">Excel поставщику</button></div>
+          <div class="row2 by-act"><button data-cx="oall" title="Все поставщики по листам, с вашими ценами">Вся закупка в Excel (с ценами)</button>${now.id ? '<button class="link danger" data-cx="bydel">Убрать поставщика</button>' : ''}</div>` : ''}
+        </div></div>
       </div></div>`;
     }
     return `<div class="ct-pop" role="dialog" aria-label="Коммерческое предложение"><div class="ct-box wide">
@@ -208,21 +230,28 @@ export function createCost(host, { get, download, copy }) {
     render();
   }
   host.addEventListener('click', (e) => {
-    const t = e.target.closest('[data-cs],[data-cx]');
+    const t = e.target.closest('[data-cs],[data-cx],[data-byt]');
     if (!t) return;
+    if (t.dataset.byt !== undefined) { st.pop.sup = t.dataset.byt; render(); return; }
     if (t.dataset.cs) { st.scope = t.dataset.cs; render(); return; }
     const a = t.dataset.cx;
     if (a === 'close') { st.pop = null; render(); return; }
     if (a === 'csv') { const { d, bill, est } = calc(); download(`${d.title} — расчёт.csv`, billCSV(bill, d.title, est, prices.cur), 'text/csv'); }
+    if (a === 'xls') { const { d, est } = calc(); download(`${d.title} — расчёт.xlsx`, estXlsx(est, prices.cur), XLSX_TYPE); }
     if (a === 'print') { document.body.classList.add('print-cost'); window.print(); }
     if (a === 'quote') openQuote();
-    if (a === 'order') { calc(); st.pop = { kind: 'order', groups: cur.bill.map((g) => g.group) }; render(); }
+    if (a === 'order') { calc(); st.pop = { kind: 'order', sup: null }; render(); }
+    const list = () => bySupplier(cur.est, prices), now = () => list().find((x) => x.id === st.pop.sup), file = (n) => `${cur.d.title} — ${n}`;
+    if (a === 'byno') { st.pop.add = null; render(); }
+    if (a === 'bydel') { if (confirm(`Убрать поставщика «${now().name}»? Его позиции останутся без поставщика.`)) { dropSup(prices, st.pop.sup); save(); st.pop.sup = null; render(); } }
+    if (a === 'oxls') download(`${file(now().name)}.xlsx`, buyXlsx([now()], { arts: cur.d.arts }), XLSX_TYPE);
+    if (a === 'oall') download(`${file('закупка')}.xlsx`, buyXlsx(list(), { arts: cur.d.arts, money: true, cur: prices.cur }), XLSX_TYPE);
     if (a === 'ocopy') {
       const ta = host.querySelector('.ct-txt');
       const done = () => { t.textContent = 'Скопировано'; setTimeout(() => { t.textContent = 'Скопировать текст'; }, 1500); };
       (copy ? copy(ta.value) : navigator.clipboard.writeText(ta.value)).then(done, () => { ta.focus(); ta.select(); });
     }
-    if (a === 'osave') download(`${cur.d.title} — заказ поставщику.txt`, host.querySelector('.ct-txt').value, 'text/plain');
+    if (a === 'osave') download(`${file(now()?.name || 'заказ поставщику')}.txt`, host.querySelector('.ct-txt').value, 'text/plain');
     if (a === 'qsave') download(`${st.pop.title} — коммерческое предложение.html`, st.pop.html, 'text/html');
     if (a === 'qprint') { try { host.querySelector('.ct-frame').contentWindow.print(); } catch { download(`${st.pop.title} — коммерческое предложение.html`, st.pop.html, 'text/html'); } }
     if (a === 'psave') download('Прайс мастерской.json', JSON.stringify({ prices: 'mebel3d', ...prices }, null, 1), 'application/json');
@@ -234,12 +263,15 @@ export function createCost(host, { get, download, copy }) {
       fi.click();
     }
   });
+  const putSup = (key, g, id) => { if (g == null) setGroupSup(prices, cur.bill, key.slice(2), id); else setSup(prices, key, id, g); if (id) st.pop.sup = id; save(); };
+  host.addEventListener('submit', (e) => { if (!e.target.closest('[data-by-form]')) return; e.preventDefault(); const s = addSup(prices, new FormData(e.target).get('n')), q = st.pop.add; if (s && q) putSup(q.key, q.g, s.id); st.pop.add = null; render(); });
   const num = (v) => (v === '' ? undefined : Math.max(0, +v));
   host.addEventListener('input', (e) => {
     const el = e.target, ds = el.dataset;
     if (ds.pk !== undefined) { const v = num(el.value); if (v === undefined || !Number.isFinite(v)) delete prices.items[ds.pk]; else prices.items[ds.pk] = v; }
     else if (ds.pw) { const v = num(el.value); if (v === undefined || !Number.isFinite(v)) delete prices.work[ds.pw]; else prices.work[ds.pw] = v; }
     else if (ds.pm) { const v = num(el.value); prices[ds.pm] = Number.isFinite(v) ? v : (ds.pm === 'days' ? 14 : 0); }
+    else if (ds.byn) { const q = prices.sup.find((x) => x.id === ds.byn); if (q) q.note = el.value; save(); return; }
     else if (ds.pf) prices.firm[ds.pf] = el.value;
     else if (ds.pc) prices.cur = el.value.slice(0, 6);
     else return;
@@ -247,10 +279,11 @@ export function createCost(host, { get, download, copy }) {
   });
   host.addEventListener('change', (e) => {
     if (e.target.dataset.cr) { st.reserve = Math.max(0, Math.min(50, +e.target.value || 0)); render(); }
-    if (e.target.dataset.og !== undefined) {
-      const g = e.target.dataset.og; const s = new Set(st.pop.groups);
-      if (e.target.checked) s.add(g); else s.delete(g);
-      st.pop.groups = cur.bill.map((x) => x.group).filter((x) => s.has(x)); render();
+    const { bys, byg } = e.target.dataset;
+    if (bys !== undefined) {
+      const at = host.querySelector('.by-list')?.scrollTop || 0;
+      if (e.target.value === '+') { st.pop.add = { key: bys, g: byg ?? null }; render(); host.querySelector('.by-add input').focus(); return; }
+      putSup(bys, byg, e.target.value); render(); host.querySelector('.by-list').scrollTop = at;
     }
     if (e.target.dataset.pc) render(); // валюта — перерисовать все суммы
   });

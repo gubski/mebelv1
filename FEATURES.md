@@ -9,7 +9,7 @@ Status of every feature from the task list, judged by what the code does. The ID
 | Stage | Features | Done | Partial | Missing |
 |---|---|---|---|---|
 | 1 | 85 | 85 | 0 | 0 |
-| 2 | 76 | 46 | 21 | 9 |
+| 2 | 76 | 53 | 17 | 6 |
 | 3 | 42 | 7 | 18 | 17 |
 
 ## CFG: levels and settings
@@ -61,9 +61,9 @@ Status of every feature from the task list, judged by what the code does. The ID
 | CAM-6 | 1 | done | editui.js, view3d.js setHidden | Hide (H), only this (I), show all (Shift+H). The hidden set is not saved with the project. |
 | CAM-7 | 2 | done | view3d.js setOpen, anim.js | All at once or one by double click; video export too. |
 | CAM-8 | 2 | done | view3d.js look.explode | Slider. |
-| CAM-9 | 2 | missing | view3d.js | No section plane. |
-| CAM-10 | 2 | partial | view3d.js setLook | Dimensions and hardware can be toggled. Holes and banding cannot. |
-| CAM-11 | 2 | missing | - | No saved cameras. |
+| CAM-9 | 2 | done | cut3d.js, cutui.js | Side, front or top section at a typed depth, hatched cut faces, either half; opens the matching drawing. |
+| CAM-10 | 2 | done | view3d.js, marks.js | Dimensions, hardware, holes and edge banding by thickness. |
+| CAM-11 | 2 | done | cutui.js | Saved views keep the camera and the section, with the project. |
 | CAM-12 | 3 | partial | view3d.js eyeView | Eye-level view, no walking. |
 | CAM-13 | 3 | missing | - | Needs a phone app or a public web link. |
 
@@ -252,7 +252,7 @@ Status of every feature from the task list, judged by what the code does. The ID
 | OUT-2 | 1 | done | export.js, main.js | Finished and cut size, material, banding, grain, quantity. |
 | OUT-3 | 1 | done | export.js, costs.js |  |
 | OUT-4 | 1 | done | partdraw.js, workshop.js | Holes, cut-outs, grooves, banding, dimensions, grain; same size with different holes gets a letter. |
-| OUT-5 | 2 | partial | workshop.js, assembly.js | Front / side views and numbered exploded view; no sections. |
+| OUT-5 | 2 | done | sheet.js, workshop.js | A3 sheet with title block, front view without fronts, two sections, numbered parts; SVG, PNG, print. |
 | OUT-6 | 3 | done | assembly.js |  |
 | OUT-7 | 2 | done | nesting.js |  |
 | OUT-8 | 2 | done | workshop.js |  |
@@ -263,7 +263,7 @@ Status of every feature from the task list, judged by what the code does. The ID
 | OUT-13 | 2 | done | barcode.js |  |
 | OUT-14 | 2 | done | costs.js, prices.js |  |
 | OUT-15 | 2 | done | prices.js quoteHtml |  |
-| OUT-16 | 2 | partial | prices.js supplierText | One supplier text, not grouped by supplier. |
+| OUT-16 | 2 | done | buy.js, costs.js | Suppliers per group or item, list and message for each, Excel with or without prices. |
 | OUT-17 | 3 | missing | - |  |
 
 ## PRJ: project, files and sharing
@@ -271,11 +271,11 @@ Status of every feature from the task list, judged by what the code does. The ID
 | ID | Stage | Status | Files | What is lacking / notes |
 |---|---|---|---|---|
 | PRJ-1 | 1 | done | projects.js, recover.js, main.js | Autosave, recovery after a crash, undo history survives a restart (last 60 steps). |
-| PRJ-2 | 2 | missing | - |  |
+| PRJ-2 | 2 | done | versions.js, verui.js | Automatic and named versions, comparison, restore with undo, open as a copy. |
 | PRJ-3 | 1 | done | main.js treeModel | Select, rename (double-click or F2), hide with the eye. Hiding is for the view and is not saved. |
 | PRJ-4 | 1 | done | editui.js partHtml, main.js selHtml | Name, size, position, edges, grain, material, shape, holes, doors. |
 | PRJ-5 | 2 | partial | basis.js | Basis .b3d only. Other formats were dropped on your decision. |
-| PRJ-6 | 2 | partial | export.js, prices.js | PNG, CSV, DXF, SVG, print to PDF, glTF for Blender. No XLSX, STEP. |
+| PRJ-6 | 2 | done | step.js, xlsx.js, export.js | PNG, CSV, XLSX, DXF, SVG, STEP with holes, GLB, OBJ, print to PDF. |
 | PRJ-7 | 2 | missing | - | Needs hosting. |
 | PRJ-8 | 3 | missing | - |  |
 | PRJ-9 | 3 | partial | syncfs.cjs | Shared folder with conflict protection, not simultaneous editing. |

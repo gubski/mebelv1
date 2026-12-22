@@ -6,6 +6,7 @@
 // Старые файлы, где изделие и помещение лежали вместе (поле room у изделия), тоже открываются.
 import { migrate } from './model.js';
 import { migrateRoom } from './room.js';
+import { verDropAll } from './versions.js';
 
 export const newPid = () => `p${Date.now().toString(36)}${Math.random().toString(36).slice(2, 7)}`;
 const clone = (o) => JSON.parse(JSON.stringify(o));
@@ -134,6 +135,7 @@ export async function projWrite(data, { base = null } = {}) {
 }
 export async function projDelete(pid) {
   const D = DP();
+  await verDropAll(pid).catch(() => {});
   if (D) { const f = fileOf.get(pid); if (f) await D.remove(f); fileOf.delete(pid); return; }
   if (db()) await tx('readwrite', (s) => s.delete(pid)); else mem.delete(pid);
 }

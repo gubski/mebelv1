@@ -8,7 +8,10 @@ import { code128Svg } from './barcode.js';
 import { panelSvg, panelLegend, variantsOf } from './partdraw.js';
 import { assemblySvg, assemblySteps } from './assembly.js';
 import { drillMap, holeCount, holeName } from './drill.js';
-import { MAT_NAMES, matName } from './export.js';
+import { MAT_NAMES, matName, download } from './export.js';
+import { extent, autoCut, sectionSvg, assemblySheets } from './sheet.js';
+import { loadPrices } from './prices.js';
+import { trText } from './i18n.js';
 
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const R = Math.round;
@@ -18,7 +21,7 @@ const SECTIONS = { cut: 'Раскрой', draw: 'Чертежи', drill: 'При
 // в «Мастерской» всего помещения — только то, что имеет смысл для набора модулей
 const ROOM_SECTIONS = ['cut', 'drill', 'labels'];
 export function createWorkshop(host, { get, commit, goto3d, setScope = () => {}, setRule = (k, v) => commit((m) => { m.rules[k] = v; }) }) {
-  const st = { sec: 'cut', asmK: 0.35, cutLines: true, drawView: 'front', drawFronts: true, drillRow: 0 };
+  const st = { sec: 'cut', asmK: 0.35, cutLines: true, drawView: 'sheet', drawFronts: true, drillRow: 0, cut: {}, nums: true };
   host.innerHTML = `<nav class="ws-nav" role="tablist"><span class="ws-scope seg" hidden><button data-wsscope="item">Модуль</button><button data-wsscope="room">Всё помещение</button></span>${Object.entries(SECTIONS).map(([k, v]) => `<button role="tab" data-ws="${k}">${v}</button>`).join('')}
     <button class="ws-print" data-wsa="print" title="Напечатать или сохранить в PDF текущий раздел">Печать / PDF</button></nav><div class="ws-body"></div>`;
   const body = host.querySelector('.ws-body');
@@ -98,10 +101,25 @@ export function createWorkshop(host, { get, commit, goto3d, setScope = () => {},
 
   // ---------- 2. Чертежи ----------
   function renderDraw(m, built) {
-    const views = { front: 'Вид спереди', side: 'Вид сбоку', top: 'Вид сверху', parts: 'Детали' };
+    const views = { sheet: 'Сборочный чертёж', front: 'Вид спереди', side: 'Вид сбоку', top: 'Вид сверху', secV: 'Разрез сбоку', secH: 'Разрез сверху', parts: 'Детали' };
     if (st.drawView === 'parts') return renderPanels(m, built, views);
-    return `<div class="ws-head"><h2>Чертёж с размерами</h2>
-      <div class="seg">${Object.entries(views).map(([k, v]) => `<button data-wsv="${k}" aria-pressed="${st.drawView === k}">${v}</button>`).join('')}</div>
+    const seg = `<div class="seg">${Object.entries(views).map(([k, v]) => `<button data-wsv="${k}" aria-pressed="${st.drawView === k}">${v}</button>`).join('')}</div>`;
+    const save = '<span class="sp"></span><button data-wsa="d-svg">Скачать SVG</button><button data-wsa="d-png">Скачать PNG</button>';
+    // место разреза — у каждого изделия своё; пока не выбрано, режем там, где видно больше всего деталей
+    const c = (st.cut[m.pid || ''] ||= {}), pos = (k, ax) => { const [a, b] = extent(built.parts, ax); return Math.min(Math.floor(b) - 1, Math.max(Math.ceil(a) + 1, c[k] ?? autoCut(m, built, ax))); };
+    if (st.drawView === 'sheet') {
+      const S = assemblySheets(m, built, { cutX: pos('x', 0), cutY: pos('y', 1), firm: loadPrices().firm?.name || '' });
+      return `<div class="ws-head"><h2>Сборочный чертёж</h2>${seg}${save}</div>${S.sheets.map((q) => `<div class="drawing a3">${q}</div>`).join('')}
+        <p class="hint">Лист А3, масштаб 1:${String(S.scale).replace('.', ',')}. Номера деталей — как в раскрое и на этикетках. Для печати и PDF: «Печать», формат А3, альбомная.</p>`;
+    }
+    if (st.drawView === 'secV' || st.drawView === 'secH') {
+      const [k, ax, t] = st.drawView === 'secV' ? ['x', 0, 'От левого края, мм'] : ['y', 1, 'От пола, мм'], [a, b] = extent(built.parts, ax), at = pos(k, ax);
+      return `<div class="ws-head"><h2>${views[st.drawView]}</h2>${seg}${save}</div>
+        <div class="cutpos"><label>${t}<input type="number" data-wscut="${k}" value="${at}" min="${Math.ceil(a)}" max="${Math.floor(b)}"></label><input type="range" data-wscut="${k}" value="${at}" min="${Math.ceil(a) + 1}" max="${Math.floor(b) - 1}" step="1" aria-label="${t}"><label class="tog"><input type="checkbox" data-wsk="nums" ${st.nums ? 'checked' : ''}> Номера деталей</label></div>
+        <div class="drawing" data-secbox>${sectionSvg(m, built, { axis: ax, at, nums: st.nums })}</div>
+        <p class="hint">Штриховка — деталь попала в разрез, без штриховки — видна за ним. Номера — как в раскрое.</p>`;
+    }
+    return `<div class="ws-head"><h2>Чертёж с размерами</h2>${seg}
       ${st.drawView === 'front' ? `<label class="tog"><input type="checkbox" data-wsk="drawFronts" ${st.drawFronts ? 'checked' : ''}> Показывать фасады (снимите, чтобы увидеть полки и отсеки)</label>` : ''}</div>
       <div class="drawing">${drawingSvg(m, built, st.drawView, st.drawFronts)}</div>
       <p class="hint">Размеры в миллиметрах. Цепочки: ширины секций сверху, высоты отсеков справа от каждой секции.</p>`;
@@ -236,6 +254,19 @@ export function createWorkshop(host, { get, commit, goto3d, setScope = () => {},
       <p class="hint">Шейкер, рамки, рифлёные и фрезерованные фасады делаются из МДФ без кромки — в раскрое они на отдельных листах «МДФ фасад». Стекло считается в м², алюминиевые рамки — покупные. Gola: верх фасада ниже на 30 мм, профиль — в фурнитуре.</p>`;
   }
 
+  // чертёж с экрана — в файл: SVG как есть или картинка 300 точек на дюйм для листа А3
+  async function saveDraw(png) {
+    const el = [...host.querySelectorAll('.drawing svg')], nm = get().m.name || 'Чертёж';
+    for (const [i, svg] of el.entries()) {
+      const name = `${nm} — чертёж${el.length > 1 ? ` ${i + 1}` : ''}`, txt = trText(svg.outerHTML);
+      if (!png) { await download(`${name}.svg`, txt, 'image/svg+xml'); continue; }
+      const [, , w, h] = svg.getAttribute('viewBox').split(' ').map(Number), k = 4960 / Math.max(w, h), img = new Image();
+      img.src = URL.createObjectURL(new Blob([txt.replace('<svg ', `<svg width="${w * k}" height="${h * k}" `)], { type: 'image/svg+xml' })); await img.decode();
+      const c = document.createElement('canvas'); c.width = R(w * k); c.height = R(h * k); const g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height); g.drawImage(img, 0, 0); URL.revokeObjectURL(img.src);
+      await download(`${name}.png`, await new Promise((ok) => c.toBlob(ok, 'image/png')), 'image/png');
+    }
+  }
+
   // ---------- события ----------
   host.addEventListener('click', (e) => {
     const b = e.target.closest('button,tr[data-wsr]');
@@ -247,19 +278,27 @@ export function createWorkshop(host, { get, commit, goto3d, setScope = () => {},
     if (b.dataset.style) commit((m) => { m.style[b.dataset.style] = b.dataset.v; });
     if (b.dataset.wsa === 'print') { host.querySelectorAll('details.cuts').forEach((d) => { d.open = true; }); document.body.classList.add('print-ws'); window.print(); }
     if (b.dataset.wsa === 'to3d') goto3d();
+    if (b.dataset.wsa === 'd-svg' || b.dataset.wsa === 'd-png') saveDraw(b.dataset.wsa === 'd-png');
   });
   host.addEventListener('change', (e) => {
     const el = e.target;
     if (el.dataset.wsk) { st[el.dataset.wsk] = el.checked; render(); }
+    if (el.dataset.wscut && Number.isFinite(+el.value) && el.value !== '') { (st.cut[get().m.pid || ''] ||= {})[el.dataset.wscut] = +el.value; render(); }
     if (el.dataset.wsasm) { st.asmK = +el.value; render(); }
     if (el.dataset.wsm) setRule(el.dataset.wsm, el.type === 'checkbox' ? el.checked : el.value);
     if (el.dataset.wsr && el.value !== '' && Number.isFinite(+el.value) && +el.value >= 0) setRule(el.dataset.wsr, +el.value);
     if (el.dataset.room && +el.value > 0) commit((m) => { m.room = { ...roomOf(m), [el.dataset.room]: +el.value }; });
     if (el.dataset.stylec) commit((m) => { m.style[el.dataset.stylec] = el.value; });
   });
+  host.addEventListener('input', (e) => { // ползунок разреза: чертёж меняется сразу
+    const el = e.target; if (!el.dataset.wscut || el.type !== 'range') return;
+    const { m, built } = get(); (st.cut[m.pid || ''] ||= {})[el.dataset.wscut] = +el.value;
+    const n = host.querySelector('input[type=number][data-wscut]'), box = host.querySelector('[data-secbox]'); if (n) n.value = el.value;
+    if (box) box.innerHTML = sectionSvg(m, built, { axis: el.dataset.wscut === 'x' ? 0 : 1, at: +el.value, nums: st.nums });
+  });
   addEventListener('afterprint', () => document.body.classList.remove('print-ws'));
   // setSec — раздел из строки вкладок «Производства»; roomOk — есть ли раздел у всего помещения
-  return { render, st, setSec: (k) => { if (k in SECTIONS) st.sec = k; }, roomOk: (k) => ROOM_SECTIONS.includes(k) };
+  return { render, st, setCut: (k, at) => { (st.cut[get().m.pid || ''] ||= {})[k] = at; }, setSec: (k) => { if (k in SECTIONS) st.sec = k; }, roomOk: (k) => ROOM_SECTIONS.includes(k) };
 }
 
 export const roomOf = (m) => ({ W: Math.max(3000, m.W + 600), D: 3000, H: 2700, x: 300, ...(m.room || {}) });

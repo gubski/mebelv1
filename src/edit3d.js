@@ -134,7 +134,7 @@ export function createEdit3d({ host, renderer, scene, camera, controls, S, tip, 
     }
     return best || { p: raw.map((v) => Math.round(v * 10) / 10), kind: 'пласть', part: p };
   }
-  const hitPart = (e, fronts = false) => { setRay(e); return ray.intersectObjects(get().meshes.filter((q) => q.visible && !q.userData.part.hw && q.userData.part.key && !st.hidden.has(q.userData.part.key)), false).find((h) => fronts ? h.object.material.opacity > 0.05 || !h.object.material.transparent : h.object.userData.part.mat !== 'front' || st.keys.includes(h.object.userData.part.key)); };
+  const hitPart = (e, fronts = false) => { setRay(e); return ray.intersectObjects(get().meshes.filter((q) => q.visible && !q.userData.part.hw && q.userData.part.key && !st.hidden.has(q.userData.part.key)), false).filter((h) => !get().cut?.(h.point)).find((h) => fronts ? h.object.material.opacity > 0.05 || !h.object.material.transparent : h.object.userData.part.mat !== 'front' || st.keys.includes(h.object.userData.part.key)); };
 
   function refresh() {
     wipe(G); if (!drag && !tc.dragging) wipe(hintG);
