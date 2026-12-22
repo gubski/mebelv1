@@ -8,7 +8,8 @@ import { rulesAt, setOwn } from './cfg.js';
 import { freePart, newId } from './model.js';
 import { makeRel } from './edits.js';
 import { thickAx, pair } from './joints.js';
-import { opCenter, setCenter, sizeHV } from './machine.js';
+import { mirPt, opCenter, setCenter, sizeHV } from './machine.js';
+import { isShaped } from './shape.js';
 import { moveShelf } from './designer.js';
 
 const R1 = (v) => Math.round(v * 100) / 100;
@@ -155,13 +156,19 @@ export function mapOp(o, axA, boxA, axB, boxB, dir) {
     return c;
   }
   const flip = h2[0] * v2[1] - h2[1] * v2[0] < 0;
-  if (o.pts && flip) c.pts = o.pts.map(([a, b]) => [-a, b]);
+  if (o.pts && flip) c.pts = o.pts.map((q) => mirPt(q, true));
   let rot = (Math.atan2(v2[1], v2[0]) * 180) / Math.PI - 90 + (flip ? -1 : 1) * (+o.rot || 0);
   rot = ((Math.round(rot * 100) / 100) % 360 + 540) % 360 - 180;
   if (['rect', 'slot', 'hole'].includes(o.t)) { rot = ((rot % 180) + 180) % 180; if (Math.abs(rot - 90) < 0.01 && o.t !== 'hole') { [c.w, c.h] = [o.h, o.w]; rot = 0; } }
   if (rot && o.t !== 'hole') c.rot = rot; else delete c.rot;
   return c;
 }
+// свой контур: каждая точка — как обработка, усы кривых поворачиваются как направления
+function mapNodes(list, axA, boxA, axB, boxB, dir) {
+  const hv = (ax) => [ax === 0 ? 2 : 0, ax === 1 ? 2 : 1], [hA, vA] = hv(axA), [hB, vB] = hv(axB), e = (i) => [0, 1, 2].map((q) => (q === i ? 1 : 0)), H = dir(e(hA)), V = dir(e(vA)), w = (a, b) => [a * H[hB] + b * V[hB], a * H[vB] + b * V[vB]];
+  return list.map((n) => { const { x, y, ax, ay } = mapOp({ t: 'node', x: n.x, y: n.y, ax: n.ax || 0, ay: n.ay || 0 }, axA, boxA, axB, boxB, dir); return { ...n, x, y, ax, ay, ...(n.k ? { k: [...w(n.k[0], n.k[1]), ...w(n.k[2], n.k[3])] } : {}) }; });
+}
+const mapShape = (sh, axA, boxA, axB, boxB, dir) => { if (sh.c) sh.c = mapCorners(sh.c, axA, axB, dir); if (sh.p) sh.p = mapNodes(sh.p, axA, boxA, axB, boxB, dir); };
 // форма углов: [0 (0,0), 1 (U,0), 2 (U,V), 3 (0,V)] в осях детали
 function mapCorners(cs, axA, axB, dir) {
   if (!cs?.some((q) => q)) return cs;
@@ -195,7 +202,7 @@ export function putPart(m, built, t, box = t.fp.box) {
   (m.free ||= []).push(fp);
   bind(m, built, fp);
   if (c.paint) m.paint[fp.id] = c.paint;
-  if (c.shape && (c.shape.c?.some((q) => q) || c.shape.tilt)) (m.shape ||= {})[fp.id] = c.shape;
+  if (c.shape && (isShaped(c.shape) || c.shape.tilt || c.shape.bev)) (m.shape ||= {})[fp.id] = c.shape;
   if (c.ops.length) (m.ops ||= {})[fp.id] = c.ops.map((o) => ({ ...o, id: newId('o') }));
   for (const f of c.fits) (m.fit ||= []).push({ ...f, id: newId('h'), key: fp.id });
   return fp.id;
@@ -237,10 +244,10 @@ function rotateHand(m, built, id, q, pivot, turn = true) {
   fp.box = [...nc.map((v, i) => R1(v - size[i] / 2)), ...size];
   if (m.ops?.[id]) m.ops[id] = m.ops[id].map((o) => mapOp(o, axA, old, axB, fp.box, dir));
   if (m.fit) m.fit = m.fit.map((f) => (f.key === id ? mapOp(f, axA, old, axB, fp.box, dir) : f));
-  if (sh.c) sh.c = mapCorners(sh.c, axA, axB, dir);
+  mapShape(sh, axA, old, axB, fp.box, dir);
   fp.ax = 'xyz'[axB];
   if (tilt) sh.tilt = tilt; else delete sh.tilt;
-  if (!sh.tilt && !sh.c?.some((k) => k)) delete m.shape[id];
+  if (!sh.tilt && !isShaped(sh) && !sh.bev) delete m.shape[id];
   if (tilt) delete fp.rel; else bind(m, built, fp);
 }
 // Деталь «по правилам» → своя: правило её больше не строит
@@ -273,7 +280,7 @@ export function mirrorParts(m, built, keys, axis, at, copy = true) {
     if (twin) {
       (m.ops ||= {})[twin.key] = (m.ops[key] || []).map((o) => ({ ...flip(o), id: newId('o') }));
       m.fit = (m.fit || []).filter((f) => f.key !== twin.key).concat((m.fit || []).filter((f) => f.key === key).map((f) => ({ ...flip(f), id: newId('h'), key: twin.key })));
-      if (m.shape?.[key]?.c) (m.shape[twin.key] ||= {}).c = mapCorners(m.shape[key].c, ax, ax, dir);
+      if (isShaped(m.shape?.[key]) || m.shape?.[key]?.bev) { const s = m.shape[twin.key] = { ...(m.shape[twin.key]?.tilt ? { tilt: m.shape[twin.key].tilt } : {}), ...clone({ ...m.shape[key], tilt: undefined }) }; mapShape(s, ax, b, ax, nb, dir); }
       out.push(twin.key);
       continue;
     }
@@ -282,7 +289,7 @@ export function mirrorParts(m, built, keys, axis, at, copy = true) {
     if (m.ops?.[id]) m.ops[id] = m.ops[id].map(flip);
     if (m.fit) m.fit = m.fit.map((f) => (f.key === id ? flip(f) : f));
     const sh = m.shape?.[id];
-    if (sh?.c) sh.c = mapCorners(sh.c, ax, ax, dir);
+    if (sh) mapShape(sh, ax, b, ax, nb, dir);
     if (sh?.tilt) { const q = tiltQ(sh.tilt), r = q.map((v, i) => (i === 3 || i === axis ? v : -v)), s = splitQ(r); if (s.tilt) sh.tilt = s.tilt; }
     const fp = m.free.find((x) => x.id === id);
     if (fp && axis === 0 && fp.role === 'door') fp.hinge = fp.hinge === 'r' ? 'l' : 'r';

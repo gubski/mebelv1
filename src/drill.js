@@ -24,7 +24,8 @@ export function drillMap(m, built) {
   // 1. Крепёж стыков: отверстия в обеих деталях каждого стыка (joints.js)
   for (const j of built.joints || []) for (const q of j.pts) for (const h of pointHoles(j, q, m.H)) {
     const p = h.p, ax = thickAx(p), [ua, va] = faceAxes(ax), loc = toPart(p, p.box[3 + ua], p.box[3 + va]);
-    const uv = uvOf(p, h.at), [x, y] = loc(uv), o = { x: R1(x), y: R1(y), d: h.d, depth: h.depth, note: h.note, by: h.by };
+    const uv = uvOf(p, h.at), [x, y] = loc(uv), o = { x: R1(x), y: R1(y), d: h.d, depth: h.depth, note: h.note, by: h.by, ...(h.open ? { open: true } : {}) };
+    if (h.len) { const st = [0, 0]; st[h.run === ua ? 0 : 1] = 1; const z = loc([uv[0] + st[0], uv[1] + st[1]]); o.len = R1(h.len); o.dir = Math.abs(z[0] - x) > 0.5 ? 'x' : 'y'; }
     if (h.on !== 'end') { add(p, { ...o, face: 'A', side: SIDES[ax][h.n > 0 ? '+' : '-'] }); continue; }
     // торец: по какой стороне детали стык
     const step = [0, 0]; step[j.ax === ua ? 0 : 1] = -h.n; // внутрь детали
@@ -102,6 +103,13 @@ export function takenHoles(m, parts) {
   return out;
 }
 // сколько сверлений (перфорация — одна запись на много отверстий)
+// Паз под ламель, рейку или скрытую стяжку (h.len) — прямоугольник [x, y, w, h] в системе детали; в торце — вглубь детали
+export function slotRect(h, p) {
+  const L = h.len / 2, r = h.d / 2, d = +h.depth || 0;
+  if (h.face[0] === 'E') return { E1: [0, h.y - L, d, h.len], E2: [p.L - d, h.y - L, d, h.len], E3: [h.x - L, 0, h.len, d], E4: [h.x - L, p.Wd - d, h.len, d] }[h.face];
+  return h.dir === 'x' ? [h.x - L, h.y - r, h.len, h.d] : [h.x - r, h.y - L, h.d, h.len];
+}
+export const holeName = (h) => (h.len ? `паз ${String(Math.round(h.len)).replace('.', ',')}×${String(h.d).replace('.', ',')}` : `Ø${String(Math.round(h.d * 10) / 10).replace('.', ',')}`);
 export const holeCount = (hs) => hs.reduce((a, h) => a + (h.all ? h.all.length : 1), 0);
 
 // Высота ручки на двери (от низа двери): у высоких — около 1000 мм от пола, у навесных — внизу, иначе по центру.
@@ -121,6 +129,8 @@ export function handleGeom(m, p) {
   const cc0 = h0.holes.length > 1 ? h0.holes[1] - h0.holes[0] : 0, cc = cc0 && hp?.cc > 0 ? +hp.cc : cc0;
   const h = cc === cc0 ? h0 : { ...h0, holes: [-cc / 2, cc / 2], len: h0.len + cc - cc0 };
   const g = autoHandle(m, p, h);
+  // длинная ручка на низкой или узкой двери: сдвигаем к середине, чтобы отверстия не вышли за край
+  if (g && h.holes.length) { const e = Math.max(...h.holes.map(Math.abs)) + 20, fit = (v, len) => (len < 2 * e ? len / 2 : Math.min(len - e, Math.max(e, v))); if ((p.name === 'Дверь') === g.vertical) g.x = fit(g.x, p.L); else g.y = fit(g.y, p.Wd); }
   if (!g || !hp) return g;
   // своё место: hp.x — от низа (двери) или от левого края (ящика), hp.y — вторая координата; ax/ay — от какого края
   const at = (a, v, len, d) => (v == null || v === '' ? d : a === 1 ? len / 2 + +v : a === 2 ? len - v : +v);

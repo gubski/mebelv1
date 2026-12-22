@@ -3,6 +3,7 @@
 //   видимые края без кромки, обработка мимо детали. Список показывает checks.js.
 import { drillMap } from './drill.js';
 import { thickAx, contact } from './joints.js';
+import { inside } from './machine.js';
 import { tiltQ } from './partops.js';
 import { noEdgeMat } from './materials.js';
 import { SEEN_TOP } from './rules.js';
@@ -52,8 +53,11 @@ export function collisions(parts, tol = 1) {
 
 // ---------- Отверстия ----------
 const R1 = (v) => Math.round(v * 10) / 10;
+// паз под ламель или рейку — несколько цилиндров подряд
+const along = (h) => { const n = Math.min(80, Math.max(2, Math.ceil(h.len / 14))), s = (h.len - h.d) / (n - 1); return Array.from({ length: n }, (_, i) => -(h.len - h.d) / 2 + i * s); };
 // отверстие → цилиндр в системе детали: x вдоль L, y вдоль Wd, z поперёк пласти (0 — «минусовая» сторона)
 function cyls(p, h) {
+  if (h.len) return along(h).flatMap((d) => { const q = { ...h, len: 0, x: h.x + (h.dir === 'x' ? d : 0), y: h.y + (h.dir === 'y' ? d : 0) }; return cyls(p, q).map((c) => ({ ...c, h })); });
   const T = p.T, r = h.d / 2;
   if (h.face[0] === 'E') {
     const e = +h.face[1], z = h.z ?? T / 2, d = +h.depth || 0;
@@ -103,7 +107,7 @@ const fixable = (p) => !p.prism && !p.tilt && !p.adjustable && !p.buy && !p.orde
 // → { bare: стыки без крепежа, loose: детали, которые ни к чему не прикручены }
 export function looseJoints(m, built) {
   if (m.basisHw) return { bare: [], loose: [] };
-  const J = built.joints || [], bare = J.filter((j) => !j.pts.length && !j.soft), held = new Set(J.filter((j) => j.pts.length).flatMap((j) => [j.end.key, j.face.key]));
+  const J = built.joints || [], bare = J.filter((j) => !j.pts.length && !j.soft && !j.free), held = new Set(J.filter((j) => j.pts.length || j.free).flatMap((j) => [j.end.key, j.face.key]));
   const fit = new Set((m.fit || []).map((f) => f.key));
   const P = built.parts.filter(fixable), any = new Set(J.flatMap((j) => [j.end.key, j.face.key]));
   const loose = P.filter((p) => !held.has(p.key) && !any.has(p.key) && !fit.has(p.key) && P.length > 1);
@@ -144,8 +148,21 @@ export function bareEdges(m, parts) {
 }
 export { EDGE_NAMES };
 
+// Отверстия, которые оказались за контуром детали или в её вырезе (целиком или краем): [{ kind: 'off', a }]
+export function holesOff(p, holes) {
+  const base = p.base || [[0, 0], [p.L, 0], [p.L, p.Wd], [0, p.Wd]], cut = (p.outlineHoles || []).filter((_, i) => !p.outlineCirc?.[i]?.drill), out = [], RING = [0, 1, 2, 3, 4, 5, 6, 7].map((i) => [Math.cos((i * Math.PI) / 4), Math.sin((i * Math.PI) / 4)]);
+  const ok = (x, y) => (p.base ? inside(base, [x, y]) : x > -0.01 && y > -0.01 && x < p.L + 0.01 && y < p.Wd + 0.01) && !cut.some((c) => inside(c, [x, y]));
+  for (const h of holes) {
+    const C = cyls(p, h);
+    if (h.open || C.length > 400) continue; // open — корпус полкодержателя выходит в торец нарочно
+    const bad = C.some((c) => (c.edge ? [0.08, 0.5].some((k) => !ok(c.a[0] + (c.b[0] - c.a[0]) * k, c.a[1] + (c.b[1] - c.a[1]) * k)) : RING.some(([a, b]) => !ok(c.x + a * (c.r - 0.3), c.y + b * (c.r - 0.3)))));
+    if (bad) out.push({ kind: 'off', a: h });
+  }
+  return out;
+}
+
 export function verify(m, built) {
   const map = drillMap(m, built), holes = [];
-  for (const p of built.parts) { const h = map.get(p.key); if (h?.length) for (const c of holeClashes(p, h)) holes.push({ p, ...c }); }
+  for (const p of built.parts) { const h = map.get(p.key); if (h?.length) for (const c of [...holeClashes(p, h), ...(p.prism ? [] : holesOff(p, h))]) holes.push({ p, ...c }); }
   return { hits: collisions(built.parts), holes, ...looseJoints(m, built), bare2: bareEdges(m, built.parts) };
 }

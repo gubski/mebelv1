@@ -1,12 +1,13 @@
 // Фурнитура в конструкторе: каталог с поиском, замена (место / стык / все такие), настройки петель, ручек,
 // направляющих и крепежа стыков. Правила замены — в hwcat.js, здесь только экран.
-import { catalogItems, filterHw, applyHw, HW_TYPES, setJoint, setJointPoint, setAllJoints, setJointN } from './hwcat.js';
-import { JOINT_NAMES, JOINT_RULE } from './joints.js';
+import { catalogItems, filterHw, applyHw, HW_TYPES } from './hwcat.js';
+import { JOINT_RULE } from './joints.js';
+import { createJointUI } from './jointui.js';
 import { handleGeom } from './drill.js';
 import { hingeAt } from './rules.js';
 import { HANDLES, HINGE_KINDS, SLIDES, RUN_LENS, FRONT_FITS, handleOf, slideOf } from './model.js';
 import { FITS } from './fittings.js';
-import { flipJoint, parseLen } from './partops.js';
+import { parseLen } from './partops.js';
 import { loadPrices, savePrices } from './prices.js';
 import { tr } from './i18n.js';
 
@@ -15,7 +16,8 @@ const n1 = (v) => String(Math.round(v * 10) / 10).replace('.', ',');
 const opt = (o, cur) => Object.entries(o).map(([k, v]) => `<option value="${k}" ${String(cur ?? '') === k ? 'selected' : ''}>${esc(v)}</option>`).join('');
 const same = (a) => (a.length && a.every((x) => x === a[0]) ? a[0] : null);
 
-export function createHwUI({ get, commit, note, openModal, modal, closeModal, place, openPart, lang }) {
+export function createHwUI({ get, commit, note, openModal, modal, closeModal, place, openPart, lang, rerender, nameOf }) {
+  const JU = createJointUI({ get, commit, note, rerender, nameOf });
   const q = { text: '', type: '', brand: '', min: '', max: '', price: '', sort: '' };
   let ctx = {};
   // ---------- каталог ----------
@@ -83,14 +85,7 @@ export function createHwUI({ get, commit, note, openModal, modal, closeModal, pl
   function itemHtml(h) {
     const { m, built } = get(), out = [];
     if (h.joint) {
-      const J = built.joints.find((j) => j.id === h.joint); if (!J) return '';
-      const own = m.joints?.[J.id] || {}, name = (p) => esc((p.label || p.name));
-      out.push(`<div class="hu-j"><h4>Стык: ${name(J.end)} ↔ ${name(J.face)}</h4>
-        ${row('Крепёж этого стыка', `<select data-hc="jk">${opt({ '': `По правилу (${JOINT_NAMES[m.rules.joint || 'confirmat']})`, ...JOINT_NAMES }, own.k)}</select>`)}
-        ${row('Только это место', `<select data-hc="jp">${opt(JOINT_NAMES, J.pts[h.pt]?.k)}</select>`)}
-        <div class="ins-grid2">${num('Точек в стыке', 'jn', own.n || '', String(J.pts.length))}</div>
-        <div class="row2"><button data-hu="jall" title="Все стыки изделия — такие же, старые отверстия исчезнут">Во всём изделии так же</button>${J.flip || m.type === 'cabinet' ? '<button data-hu="jflip" title="Какая деталь идёт на всю длину, а какая упирается в неё">Поменять перекрытие</button>' : ''}</div></div>`);
-      return `${out.join('')}<div class="row2"><button data-hu="cat" data-type="joint" class="pri">Заменить из каталога…</button></div>`;
+      return JU.html(h);
     }
     if (h.fit) return `<div class="row2"><button class="pri" data-hu="fitedit" title="Размер, цвет, поворот и точное место">Настроить на чертеже детали</button><button class="danger" data-hu="fitdel">Удалить</button></div>`;
     if (/^Направляющие/.test(h.name)) return `${slideHtml()}<div class="row2"><button data-hu="cat" data-type="slide" class="pri">Заменить из каталога…</button></div>`;
@@ -114,10 +109,10 @@ export function createHwUI({ get, commit, note, openModal, modal, closeModal, pl
   function change(t) {
     if (t.dataset.hq) { if (q[t.dataset.hq] !== t.value) { q[t.dataset.hq] = t.value; list(); } return true; } // то же значение — не перерисовываем: иначе теряется щелчок по кнопке
     if (t.dataset.hp) { const P = loadPrices(), v = parseFloat(t.value.replace(',', '.')); if (v >= 0) P.items[`hw|${t.dataset.hp}`] = v; else delete P.items[`hw|${t.dataset.hp}`]; savePrices(P); return true; }
+    if (JU.change(t)) return true;
     const k = t.dataset.hc; if (!k) return false;
     const h = get().hw, v = t.tagName === 'SELECT' ? t.value : t.value.trim() === '' ? null : parseLen(t.value);
-    if (k === 'jk') commit((m) => setJoint(m, h.joint, v)); else if (k === 'jp') commit((m) => setJointPoint(m, h.joint, h.pt, v)); else if (k === 'jn') commit((m) => setJointN(m, h.joint, Math.min(60, Math.round(v || 0))));
-    else if (k === 'hm') setD((c) => put(c, 'hm', v));
+    if (k === 'hm') setD((c) => put(c, 'hm', v));
     else if (k === 'hn') setD((c) => { delete c.hy; put(c, 'hn', v > 0 ? Math.min(12, Math.round(v)) : null); });
     else if (k === 'hy') { const a = (t.value.match(/\d+(?:[.,]\d+)?/g) || []).map((x) => +x.replace(',', '.')); setD((c) => { delete c.hn; put(c, 'hy', a.length ? a : null); }); }
     else if (/^h(bot|left|rot|cc)$/.test(k)) {
@@ -128,13 +123,12 @@ export function createHwUI({ get, commit, note, openModal, modal, closeModal, pl
     return true;
   }
   function click(b) {
+    if (!b.dataset.hu) return JU.click(b);
     const a = b.dataset.hu, h = get().hw;
     if (a === 'type') { q.type = b.dataset.v; list(); } else if (a === 'scope') { ctx.scope = b.dataset.v; list(); } else if (a === 'use') use(b.dataset.id);
     else if (a === 'cat') openCatalog({ type: b.dataset.type, ...(h?.joint ? { joint: h.joint, pt: h.pt } : {}), keys: h && !h.joint && h.key ? [h.key].filter((k) => get().built.parts.some((p) => p.key === k && p.name === 'Дверь')) : fronts() });
     else if (a === 'hk') setD((c) => put(c, 'hk', b.dataset.v)); else if (a === 'hreset') setD((c) => { delete c.hp; });
     else if (a === 'hmid') { const p = get().built.parts.find((x) => x.key === get().sel[0]), door = p?.name === 'Дверь'; setD((c) => { const hp = (c.hp ||= {}); if (door) { hp.x = 0; hp.ax = 1; } else { hp.x = hp.y = 0; hp.ax = hp.ay = 1; } }); }
-    else if (a === 'jall') { const J = get().built.joints.find((j) => j.id === h.joint), k = J?.pts[h.pt]?.k || J?.kind; commit((m) => setAllJoints(m, k)); note(`Все стыки: ${JOINT_NAMES[k].toLowerCase()}. Отверстия пересчитаны.`); }
-    else if (a === 'jflip') { const J = get().built.joints.find((j) => j.id === h.joint); commit((m) => { flipJoint(m, J); }); }
     else if (a === 'fitedit') openPart(h.key, h.fit); else if (a === 'fitdel') commit((m) => { m.fit = (m.fit || []).filter((f) => f.id !== h.fit); });
     else return false;
     return true;

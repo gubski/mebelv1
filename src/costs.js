@@ -1,5 +1,6 @@
 // «Стоимость»: что и сколько купить (листы, кромка, столешница, фурнитура) и почём.
 // Цены — прайс мастерской (prices.js), расчёт чистый, без DOM.
+import { edgeMm } from './shape.js';
 import { nestGroups } from './nesting.js';
 import { toOrder } from './materials.js';
 import { MAT_NAMES, matName } from './export.js';
@@ -65,7 +66,7 @@ export function billOfMaterials(parts, hardware, rules, opts = {}) {
 
   // кромка по толщинам, с запасом на торцовку
   const edge = {};
-  for (const p of parts) (p.edges || []).forEach((e, i) => { if (e) edge[e] = (edge[e] || 0) + (i < 2 ? p.L : p.Wd) / 1000; });
+  for (const p of parts) for (const [e, mm] of Object.entries(edgeMm(p))) edge[e] = (edge[e] || 0) + mm / 1000;
   const er = Object.entries(edge).sort((a, b) => b[0] - a[0]).map(([e, len]) => ({
     name: `Кромка ${ru(e)} мм`, qty: r1(len * (1 + reserve)), unit: 'м', note: `по деталям ${ru(r1(len))} м + запас ${Math.round(reserve * 100)}%`, key: `edge|${e}`, raw: r1(len),
   }));

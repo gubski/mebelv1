@@ -1,4 +1,6 @@
 import { cutList } from './rules.js';
+import { segPts } from './shape.js';
+import { slotRect } from './drill.js';
 import { zipSync } from 'fflate';
 import { tr, trText } from './i18n.js';
 
@@ -76,7 +78,8 @@ export function toDXF(m, built, holes = null) {
   const mats = [...new Set(rows.map((r) => `CONTOUR_${String(r.mat).toUpperCase()}`))];
   // глухая фрезеровка (пазы, карманы): слой с глубиной в имени — POCKET_A_8 (лицо), POCKET_B_8 (обратная сторона), глубина 8 мм
   const pocket = (q) => `POCKET_${q.face === 'B' || /слева|снизу|сзади/.test(q.side) ? 'B' : 'A'}_${String(Math.round(q.depth * 10) / 10).replace('.', '-')}`;
-  const pockets = [...new Set(rows.flatMap((r) => (r.mill || []).map(pocket)))];
+  const slots = (r) => ((holes && holes.get(r.keys[0])) || []).filter((h) => h.len && h.face[0] !== 'E');
+  const pockets = [...new Set(rows.flatMap((r) => [...(r.mill || []), ...slots(r)].map(pocket)))];
   const layers = { ...Object.fromEntries(mats.map((k) => [k, 7])), ...DXF_LAYERS, ...Object.fromEntries(pockets.map((k) => [k, 6])) };
   add(0, 'SECTION', 2, 'HEADER', 9, '$ACADVER', 1, 'AC1009', 9, '$INSUNITS', 70, 4, 0, 'ENDSEC');
   add(0, 'SECTION', 2, 'TABLES', 0, 'TABLE', 2, 'LAYER', 70, Object.keys(layers).length);
@@ -94,8 +97,15 @@ export function toDXF(m, built, holes = null) {
     if (x + w > maxW) { x = 0; y -= rowH + 200; rowH = 0; }
     // фигурная деталь (ЧПУ): настоящий контур и вырезы; иначе прямоугольник
     const poly = (pts, la = lay) => pts.forEach(([u, v], k) => { const [u2, v2] = pts[(k + 1) % pts.length]; line(la, x + u, y + v, x + u2, y + v2); });
+    // дуги контура — настоящими дугами (ARC), кривые — короткими отрезками
+    const seg = (g, la) => {
+      if (g.t === 'line') return line(la, x + g.a[0], y + g.a[1], x + g.b[0], y + g.b[1]);
+      if (g.t === 'curve') { const P = [...segPts(g), g.b]; for (let k = 1; k < P.length; k++) line(la, x + P[k - 1][0], y + P[k - 1][1], x + P[k][0], y + P[k][1]); return; }
+      const dg = (q) => ((Math.atan2(q[1] - g.c[1], q[0] - g.c[0]) * 180) / Math.PI + 360) % 360, [p0, p1] = g.ccw ? [g.a, g.b] : [g.b, g.a];
+      add(0, 'ARC', 8, la, 10, f(x + g.c[0]), 20, f(y + g.c[1]), 30, 0, 40, f(g.r), 50, (+dg(p0)).toFixed(4), 51, (+dg(p1)).toFixed(4));
+    };
     if (r.outline) {
-      poly(r.outline);
+      if (r.outlineSegs) for (const g of r.outlineSegs) seg(g, lay); else poly(r.outline);
       // круглые вырезы — кругом; сверление (до Ø40) нарисует слой присадки
       (r.outlineHoles || []).forEach((pts, k) => { const q = r.outlineCirc?.[k]; if (q?.drill && holes) return; if (q) circle(lay, x + q.x, y + q.y, q.d / 2); else poly(pts); });
       for (const q of r.mill || []) if (q.c) circle(pocket(q), x + q.c[0], y + q.c[1], q.c[2] / 2); else poly(q.pts, pocket(q));
@@ -103,7 +113,10 @@ export function toDXF(m, built, holes = null) {
     else { line(lay, x, y, x + w, y); line(lay, x + w, y, x + w, y + h); line(lay, x + w, y + h, x, y + h); line(lay, x, y + h, x, y); }
     text(x + 20, y + h / 2, Math.min(40, h / 4), `${i + 1}. ${r.name} ${fmt(r.L)}x${fmt(r.Wd)}x${r.T} - ${r.qty} шт`);
     for (const hl of (holes && holes.get(r.keys[0])) || []) {
-      if (hl.face[0] === 'E') {
+      if (hl.len) { // паз под ламель, рейку, скрытую стяжку
+        const [a, b, c, g] = slotRect(hl, r), la = hl.face[0] === 'E' ? 'DRILL_EDGE' : pocket(hl), q = [[a, b], [a + c, b], [a + c, b + g], [a, b + g]];
+        q.forEach(([u, v], k) => { const [u2, v2] = q[(k + 1) % 4]; line(la, x + u, y + v, x + u2, y + v2); });
+      } else if (hl.face[0] === 'E') {
         const [dx, dy] = { E1: [1, 0], E2: [-1, 0], E3: [0, 1], E4: [0, -1] }[hl.face], dep = typeof hl.depth === 'number' ? hl.depth : 0;
         circle('DRILL_EDGE', x + hl.x, y + hl.y, hl.d / 2);
         if (dep) line('DRILL_EDGE', x + hl.x, y + hl.y, x + hl.x + dx * dep, y + hl.y + dy * dep);

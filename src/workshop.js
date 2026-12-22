@@ -7,7 +7,7 @@ import { nestGroups } from './nesting.js';
 import { code128Svg } from './barcode.js';
 import { panelSvg, panelLegend, variantsOf } from './partdraw.js';
 import { assemblySvg, assemblySteps } from './assembly.js';
-import { drillMap, holeCount } from './drill.js';
+import { drillMap, holeCount, holeName } from './drill.js';
 import { MAT_NAMES, matName } from './export.js';
 
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -120,7 +120,7 @@ export function createWorkshop(host, { get, commit, goto3d, setScope = () => {},
         <div class="drill-list"><table><thead><tr><th>Деталь</th><th>Шт</th><th>Отв.</th></tr></thead><tbody>${rows.map((x, i) => `<tr class="lnk ${i === st.drillRow ? 'cur' : ''}" data-wsr="${i}"><td>${x.pos}. ${esc(x.row.name)} <span class="hint">${R(x.row.L)}×${R(x.row.Wd)}</span></td><td>${x.v.keys.length}</td><td>${x.h.length || '—'}</td></tr>`).join('')}</tbody></table></div>
         <div class="drill-main"><h3>${pos}. ${esc(row.name)} · ${n1(row.L)} × ${n1(row.Wd)} × ${row.T} мм · ${v.keys.length} шт</h3>
           ${panelSvg(p, h)}${p.mill?.length ? `<p class="hint">${esc(panelLegend(p, []).join('; '))}</p>` : ''}
-          ${h.length ? `<table class="holes"><thead><tr><th>№</th><th>X</th><th>Y</th><th>Ø</th><th>Глубина</th><th>Сторона</th><th>Назначение</th></tr></thead><tbody>${h.map((x, i) => `<tr><td>${i + 1}</td><td>${n1(x.x)}</td><td>${n1(x.y)}</td><td>${x.d}</td><td>${typeof x.depth === 'number' ? x.depth : esc(x.depth)}</td><td>${esc(x.side || '')}</td><td>${esc(x.note)}</td></tr>`).join('')}</tbody></table>` : '<p class="hint">На этой детали отверстий нет.</p>'}
+          ${h.length ? `<table class="holes"><thead><tr><th>№</th><th>X</th><th>Y</th><th>Ø</th><th>Глубина</th><th>Сторона</th><th>Назначение</th></tr></thead><tbody>${h.map((x, i) => `<tr><td>${i + 1}</td><td>${n1(x.x)}</td><td>${n1(x.y)}</td><td>${x.len ? holeName(x) : x.d}</td><td>${typeof x.depth === 'number' ? x.depth : esc(x.depth)}</td><td>${esc(x.side || '')}</td><td>${esc(x.note)}</td></tr>`).join('')}</tbody></table>` : '<p class="hint">На этой детали отверстий нет.</p>'}
           <p class="hint">X — вдоль длины от левого края, Y — вдоль ширины от нижнего края (как на рисунке). Сплошной круг — в пласть, пунктир — с внутренней стороны фасада, оранжевый квадрат — в торец. «Правая/левая сторона» — как деталь стоит в шкафу, если смотреть спереди.</p></div></div>`;
   }
   // Чертежи всех деталей: по одному на вид детали и присадки, для печати

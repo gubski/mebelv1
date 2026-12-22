@@ -39,7 +39,8 @@ test('шкаф: косой бок и скруглённая полка — в 3D
   assert.equal(sides.length, 2, 'фигурный бок — отдельной строкой');
   assert.ok(toDXF(m, b).includes('LINE'));
   assert.ok(drawingSvg(m, b, 'side').includes('<path d="M'), 'вид сбоку: контур');
-  assert.deepEqual(check(m, b).filter((i) => i.level === 'error').map((i) => i.text), []);
+  // срез пришёлся на верхнюю петлю — об этом и говорит проверка, другого нет
+  assert.deepEqual(check(m, b).filter((i) => i.level === 'error').map((i) => i.id), ['offhole-side-r']);
   // слишком большой срез — предупреждение, деталь не ломается
   m.shape['side-r'].c[1] = { t: 'cut', a: 400, b: 2000 };
   const b2 = build(m);

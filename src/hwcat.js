@@ -16,6 +16,7 @@ const PIC = {
   confirmat: g('<path d="M4 9v6M4 10h3v4H4M7 11h12l2 1-2 1H7M9 11l1 2M12 11l1 2M15 11l1 2"/>'), cam: g('<circle cx="16" cy="12" r="5"/><path d="M13 12h6M16 9v6M2 12h9M2 10v4"/>'),
   dowel: g('<rect x="3" y="9" width="18" height="6" rx="2"/><path d="M6 11h12M6 13h12"/>'), mix: g('<path d="M3 7v4M3 8h16l2 1-2 1H3"/><rect x="4" y="14" width="15" height="4" rx="1.5"/>'),
   corner: g('<path d="M5 4v15h15M5 4h3v12h12v3"/><circle cx="6.5" cy="8" r=".6"/><circle cx="16" cy="17.5" r=".6"/>'), screw: g('<path d="M4 8v8l3-3h11l3-1-3-1H7zM10 11l1 2M13 11l1 2M16 11l1 2"/>'),
+  pocket: g('<path d="M4 4h6v16H4zM10 9h11v6H10M18 9l-9 5"/>'), rafix: g('<circle cx="13" cy="12" r="6"/><path d="M10 12h6M2 12h5M2 10v4"/>'), bolt: g('<path d="M3 7h3v10H3zM6 10h13v4H6z"/><circle cx="16" cy="12" r="4.5"/>'), hiddenj: g('<path d="M4 4h7v16H4zM11 8h10v8H11z"/><rect x="7" y="10" width="9" height="4" rx="1"/>'), lamel: g('<path d="M3 12c4-6 14-6 18 0-4 6-14 6-18 0zM8 9l3 6M12 8l3 7"/>'), tongue: g('<path d="M4 4h7v5H9v6h2v5H4zM13 4h7v16h-7v-5h3V9h-3z"/>'),
   angle: g('<path d="M5 4v15h15M5 4h3v12h12v3"/>'), hidden: g('<path d="M4 5h3v14H4zM7 10.5h14v3H7z"/>'), pin: g('<path d="M3 10h9v4H3zM12 8h9v8h-9z"/>'), glassclip: g('<path d="M4 6h12M4 10h12M4 6v9M9 8h12"/>'),
   hinge: g('<circle cx="7" cy="12" r="4.5"/><path d="M11 10h7v4h-7M18 7v10h3V7z"/>'), slide: g('<path d="M2 8h20v3H2zM5 13h17v3H5z"/><circle cx="9" cy="12" r=".7"/><circle cx="14" cy="12" r=".7"/>'),
   leg: g('<path d="M8 4h8v2H8zM10 6h4v10h-4zM7 16h10v3H7z"/>'), wheel: g('<path d="M7 4h10M9 4v7M15 4v7"/><circle cx="12" cy="15" r="5"/><circle cx="12" cy="15" r="1.3"/>'), clip: g('<path d="M8 3h8v2H8zM10 5h4v13h-4zM5 11h14M4 8v10"/>'),
@@ -27,7 +28,7 @@ let cache = null;
 export function catalogItems() {
   if (cache) return cache;
   const out = [], add = (o) => out.push({ brand: '', size: null, note: '', ...o });
-  for (const [k, j] of Object.entries(JOINTS)) if (k !== 'none') add({ id: `j:${k}`, type: 'joint', name: j.name, note: j.note, spec: j.hw[0][0], pic: PIC[k], size: { confirmat: 50, cam: 34, dowel: 30, mix: 50, corner: 30, screw: 50 }[k], do: { joint: k } });
+  for (const [k, j] of Object.entries(JOINTS)) if (j.hw.length) add({ id: `j:${k}`, type: 'joint', name: j.name, note: j.note, spec: j.hw[0][0], pic: PIC[k === 'hidden' ? 'hiddenj' : k], size: { confirmat: 50, cam: 34, dowel: 30, mix: 50, corner: 30, screw: 50, pocket: 30, rafix: 20, bolt: 60, hidden: 60, lamel: 56, tongue: 20 }[k], do: { joint: k } });
   for (const sys of Object.keys(HW_SYSTEMS)) {
     const M = { rules: { hwSys: sys } };
     for (const [k, n] of Object.entries(HINGE_KINDS)) add({ id: `h:${sys}:${k}`, type: 'hinge', brand: BRAND[sys], name: `Петля ${n.toLowerCase()}`, note: HW_SYSTEMS[sys].hinge || 'чашка Ø35, 110°', spec: hwName(M, `Петля ${n.toLowerCase()}`), size: 35, pic: PIC.hinge, do: { hinge: k, sys } });

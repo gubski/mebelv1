@@ -7,7 +7,7 @@ import { DECORS, TEXTURES, HANDLES, FRONT_STYLES, GOLA, ACCESSORIES, hwName, hwS
 import { baseH, topH } from './layout.js';
 import { at, partT, rulesAt, shelfT } from './cfg.js';
 import { HINGES, hingeOf } from './compat.js';
-import { bentProfile, flatProfile, slabOutline, halfDisc, rectPts, bbox, arcLen, panelOutline, faceAxes } from './shape.js';
+import { bentProfile, flatProfile, slabOutline, halfDisc, rectPts, bbox, arcLen, faceAxes, shapeTrace, isShaped, bandRuns, mapSeg, edgeMm } from './shape.js';
 import { edgePos, machineFace, opNote, opRings, toPart, sizeHV, SIDES, DRILL_MAX } from './machine.js';
 import { FITS, fitName, fitOps } from './fittings.js';
 import { jointsOf, jointHardware, thickAx, contact, pair } from './joints.js';
@@ -173,16 +173,20 @@ function applyShape(m, p, c) {
   for (const f of fits) c.hw(fitName(f), 1);
   if (p.prism) return;
   const ax = thickAx(p), side = (m.ops?.[p.key] || []).filter((o) => o.t === 'edge'), ops = [...(p.auto || []), ...(m.ops?.[p.key] || []).filter((o) => o.t !== 'edge'), ...fits.flatMap((f) => fitOps(f, ax, p.box, p.box[3 + ax]))];
-  const notes = [], shaped = sh.c?.some((k) => k && k.a > 0);
+  const notes = [], shaped = isShaped(sh);
   if (shaped || ops.length) {
     const [ua, va] = faceAxes(ax), U = p.box[3 + ua], V = p.box[3 + va], T = p.box[3 + ax], loc = toPart(p, U, V);
-    const { pts, fixed, corners } = shaped ? panelOutline(U, V, sh.c) : { pts: [[0, 0], [U, 0], [U, V], [0, V]], corners: [] };
+    const { pts, fixed, corners, trace, own } = shaped ? shapeTrace(sh, U, V, ax) : { pts: [[0, 0], [U, 0], [U, V], [0, V]], corners: [] };
     p.face = { ax, pts, holes: [] };
     if (shaped) {
-      const cut = corners.filter((k) => k?.t === 'cut').length, rr = corners.filter((k) => k?.t === 'round').map((k) => Math.round(k.a));
+      const cut = corners.filter((k) => k?.t === 'cut').length, rr = corners.filter((k) => k?.t === 'round').map((k) => Math.round(k.a)), nn = corners.filter((k) => k?.t === 'notch').map((k) => `${Math.round(k.a)}×${Math.round(k.b)}`);
+      p.base = pts.map(loc); p.flat = { area: trace.area, len: trace.len }; p.band = bandRuns(trace, loc, p.edges);
+      if (trace.cross) p.shapeCross = true;
+      if (own) notes.push(`свой контур, точек: ${sh.p.length}`);
+      if (nn.length) notes.push(`вырез угла ${nn.join(', ')}`);
       if (cut) notes.push(`срез углов: ${cut}`);
       if (rr.length) notes.push(`скругление R${[...new Set(rr)].join('/R')}`);
-      if (fixed) c.warnings.push(`«${p.name}»: срезы углов больше детали — уменьшены, чтобы поместились.`);
+      if (fixed) c.warnings.push(own ? `«${p.name}»: скругления контура больше соседних сторон — уменьшены, чтобы поместились.` : `«${p.name}»: срезы углов больше детали — уменьшены, чтобы поместились.`);
     }
     const r = ops.length ? machineFace({ ax, U, V, T, base: pts, ops }) : { none: true, off: [] };
     if (r.gone) c.warnings.push(`«${p.name}»: вырез больше самой детали — не применён.`);
@@ -217,10 +221,11 @@ function applyShape(m, p, c) {
     if (shaped || (p.opsSig && (p.mill.length || p.face.pts.length > 4 || p.outlineCirc.some((q) => !q?.drill)))) {
       p.outline = p.face.pts.map(loc);
       p.outlineHoles = p.face.holes.map((h) => h.map(loc));
+      if (trace && p.face.pts === pts) p.outlineSegs = trace.segs.map((s) => mapSeg(s, loc)); // вырезы контур не тронули — дуги точные
       notes.push('контур — по DXF');
     }
     if (!shaped && !p.opsSig) delete p.face;
-    p.shapeSig = JSON.stringify(corners.map((k) => k && [k.t, Math.round(k.a), Math.round(k.b)])) + (p.opsSig || '');
+    p.shapeSig = (own ? JSON.stringify([pts.filter((_, i) => pts.length < 200 || i % 2).map((q) => q.map(Math.round)), p.band.map((b) => [b.e, Math.round(b.len)])]) : JSON.stringify(corners.map((k) => k && [k.t, Math.round(k.a), Math.round(k.b)]))) + (p.opsSig || '');
     if (!p.opsSig && !shaped) delete p.shapeSig;
   }
   if (side.length) edgeDrills(p, ax, side, notes);
@@ -854,11 +859,7 @@ export function summarize(m, parts) {
   const area = {}, edge = {};
   for (const p of parts) {
     area[p.mat] = (area[p.mat] || 0) + (p.L * p.Wd) / 1e6;
-    p.edges.forEach((e, i) => {
-      if (!e) return;
-      const len = i < 2 ? p.L : p.Wd;
-      edge[e] = (edge[e] || 0) + len / 1000;
-    });
+    for (const [e, len] of Object.entries(edgeMm(p))) edge[e] = (edge[e] || 0) + len / 1000;
   }
   const count = (name) => parts.filter((p) => p.name === name).length;
   return {
@@ -877,7 +878,7 @@ export function cutList(parts) {
   for (const p of parts) {
     const L = Math.round(p.L * 10) / 10, Wd = Math.round(p.Wd * 10) / 10;
     const nm = p.label || p.name, key = [nm, p.grain || '', p.mat, p.mk || '', p.sheet || '', p.buy ? 1 : 0, p.decorName, L, Wd, p.T, p.edges.join('/'), p.shapeSig || ''].join('|');
-    const row = map.get(key) || { name: nm, ...(p.grain ? { grain: p.grain } : {}), group: p.group, mat: p.mat, cutL: p.cutL ?? L, cutWd: p.cutWd ?? Wd, ...(hasGrain(p) ? { grained: true, across: grainAcross(p) } : {}), ...(p.mk ? { mk: p.mk, mkName: p.mkName, mkKind: p.mkKind } : {}), ...(p.order ? { order: true } : {}), ...(p.sheet ? { sheet: p.sheet } : {}), ...(p.buy ? { buy: true } : {}), decorName: p.decorName, L, Wd, T: p.T, edges: p.edges, note: p.note || '', qty: 0, keys: [], ...(p.outline ? { outline: p.outline, outlineHoles: p.outlineHoles || [], ...(p.outlineCirc ? { outlineCirc: p.outlineCirc } : {}), ...(p.mill?.length ? { mill: p.mill } : {}) } : {}) };
+    const row = map.get(key) || { name: nm, ...(p.grain ? { grain: p.grain } : {}), group: p.group, mat: p.mat, cutL: p.cutL ?? L, cutWd: p.cutWd ?? Wd, ...(hasGrain(p) ? { grained: true, across: grainAcross(p) } : {}), ...(p.mk ? { mk: p.mk, mkName: p.mkName, mkKind: p.mkKind } : {}), ...(p.order ? { order: true } : {}), ...(p.sheet ? { sheet: p.sheet } : {}), ...(p.buy ? { buy: true } : {}), decorName: p.decorName, L, Wd, T: p.T, edges: p.edges, note: p.note || '', qty: 0, keys: [], ...(p.band ? { band: p.band, flat: p.flat } : {}), ...(p.outline ? { outline: p.outline, outlineHoles: p.outlineHoles || [], ...(p.outlineSegs ? { outlineSegs: p.outlineSegs } : {}), ...(p.outlineCirc ? { outlineCirc: p.outlineCirc } : {}), ...(p.mill?.length ? { mill: p.mill } : {}) } : {}) };
     row.qty++;
     row.keys.push(p.key);
     map.set(key, row);

@@ -1983,3 +1983,28 @@ button.cn:hover{color:var(--acc)}
 .paste .chk{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr))}
 .paste-n{font-weight:500}
 @media (max-width:720px){.std-body.std{grid-template-columns:1fr}.std-main{max-height:none}}
+/* ---------- Редактор стыка ---------- */
+.je-svg{display:block;width:100%;height:auto;margin:6px 0 10px;touch-action:none;user-select:none}
+.je-svg .je-face{fill:var(--soft);stroke:var(--line2,var(--line))}.je-svg .je-end{fill:var(--panel);stroke:var(--line2,var(--line))}
+.je-svg text{font:500 10.5px 'IBM Plex Mono',monospace;fill:var(--ink2);text-anchor:middle}.je-svg .je-gap{fill:var(--mut);font-size:10px}
+.je-svg path{stroke:var(--mut);stroke-width:1;fill:none}
+.je-pt{cursor:ew-resize}.je-pt rect{fill:var(--ink2)}.je-pt .je-hit{fill:transparent}.je-pt:hover rect:not(.je-hit){fill:var(--acc)}
+.je-pt.on rect:not(.je-hit){fill:var(--acc)}.je-pt.on text{fill:var(--acc);font-weight:600}
+.je-sc{margin-bottom:10px}.lbl2{font-size:12.5px;color:var(--mut);margin-bottom:5px}
+.hu-j .ins-v{margin-bottom:8px}.hu-j .ins-grid2 .ins-v{margin:0}.hu-j .ins-grid2{margin-bottom:10px}
+.je-one{border-top:1px solid var(--line);margin-top:12px;padding-top:6px}.je-all{width:100%;margin-top:10px}
+.jn button.jn-ed{width:auto;padding:0 10px}
+/* ---------- Форма детали: точки контура ---------- */
+.po-line{fill:none;stroke:var(--acc);stroke-width:2;pointer-events:none}.po-line.bad{stroke:#c2543a}
+.po-seg{fill:none;stroke:transparent;stroke-width:14;cursor:move}.po-seg:hover{stroke:color-mix(in srgb,var(--acc) 22%,transparent)}.po-seg.on{stroke:color-mix(in srgb,var(--acc) 34%,transparent)}
+.po-pt{fill:var(--panel);stroke:var(--acc);stroke-width:2;cursor:grab}.po-pt:hover,.po-pt.on{fill:var(--acc)}
+.po-mid{fill:var(--panel);stroke:var(--acc);stroke-width:1.6;cursor:ns-resize}.po-ctl{fill:var(--acc2);stroke:var(--acc);stroke-width:1.4;cursor:grab}.po-wh{stroke:var(--acc);stroke-dasharray:3 3;fill:none}
+.po-len{font:500 12px 'IBM Plex Mono',monospace;fill:var(--acc);text-anchor:middle;paint-order:stroke;stroke:var(--bg);stroke-width:4px;pointer-events:none}
+.pu[data-tool=form] .pu-svg{cursor:default}.pu[data-tool=form] .pu-dm:not(.big),.pu[data-tool=form] .pu-hit{display:none}
+.po-kv{margin:0 0 10px}.po-pre{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin-bottom:10px}
+.po-pre button{display:grid;justify-items:center;gap:4px;padding:8px 4px;font-size:11.5px;line-height:1.2;height:auto;min-height:62px;white-space:normal}
+.po-pre svg{width:22px;height:22px;fill:var(--acc2);stroke:currentColor;stroke-width:1.4;stroke-linejoin:round}
+.po-tab{width:100%;border-collapse:collapse;margin-top:10px;font-size:12px}.po-tab th{text-align:left;font-weight:500;color:var(--mut);padding:2px 3px}
+.po-tab td{padding:2px 3px}.po-tab input{width:100%;min-width:0;height:30px;padding:0 6px;font:400 12.5px 'IBM Plex Mono',monospace}.po-tab td button{width:26px;min-height:28px;height:28px;padding:0}
+.po-tab tr.on td{background:var(--acc2)}.po-tab .po-t{color:var(--mut);white-space:nowrap;font-size:11px}
+.seg.g2{display:grid;grid-template-columns:1fr 1fr;width:100%}.seg.g2 button{min-width:0;white-space:normal;line-height:1.2}.seg.g2.je-sc button:first-child{grid-column:1/-1}

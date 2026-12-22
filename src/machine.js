@@ -9,7 +9,7 @@
 // отверстие «60 мм от переднего края» остаётся там же, когда деталь меняет размер.
 // depth: 0 — насквозь, иначе глубина в мм с пласти side ('+' — та, что смотрит вперёд / вправо / вверх).
 import polygonClipping from 'polygon-clipping';
-import { area, bbox, ccw } from './shape.js';
+import { area, bbox, ccw, tracePath } from './shape.js';
 
 const TAU = Math.PI * 2;
 const R1 = (v) => Math.round(v * 10) / 10;
@@ -93,6 +93,10 @@ export const PERF_LIMIT = 2500;
 // Ряд отверстий: n штук с шагом s от первого (минус — в обратную сторону), dir 'h' | 'v'
 export const rowOf = (o) => Array.from({ length: Math.max(1, Math.min(200, o.n | 0 || 1)) }, (_, i) => i * (+o.s || 32));
 
+// Точка своего контура: [x, y] или [x, y, { r, h, k }] — скругление, дуга, кривая (как в tracePath)
+export const polyNodes = (pts) => pts.map(([x, y, o]) => ({ x, y, ...(o || {}) }));
+const polyPts = (pts) => (pts.some((q) => q[2]) ? tracePath(polyNodes(pts)).pts : ccw(pts));
+export const mirPt = ([x, y, o], hz) => { const p = hz ? [-x, y] : [x, -y]; if (o) p.push(o.k ? { ...o, k: o.k.map((v, i) => (i % 2 === (hz ? 0 : 1) ? -v : v)) } : { ...o }); return p; };
 // Контуры операции в (h, v): [{ pts, c?: [h, v, d] }] (c — это ровный круг)
 export function opRings(o, H, V) {
   const [cx, cy] = opCenter(o, H, V), a = ((+o.rot || 0) * Math.PI) / 180, cs = Math.cos(a), sn = Math.sin(a);
@@ -116,7 +120,7 @@ export function opRings(o, H, V) {
       return { pts: put(roundRect(lx, +o.d, o.shape === 'slot' ? o.d / 2 : 0).map(([u, v]) => [u + x, v + y])) };
     });
   }
-  if (o.t === 'poly') return o.pts?.length > 2 ? [{ pts: put(ccw(o.pts)) }] : [];
+  if (o.t === 'poly') return o.pts?.length > 1 ? [{ pts: put(polyPts(o.pts)) }] : [];
   if (!(o.w > 0 && o.h > 0)) return [];
   if (o.t === 'figure') return [{ pts: put(ccw(figure(o.fig).map(([x, y]) => [x * o.w, y * o.h]))) }];
   return [{ pts: put(roundRect(+o.w, +o.h, o.t === 'slot' ? Math.min(o.w, o.h) / 2 : o.r)) }];
@@ -125,7 +129,7 @@ export function opRings(o, H, V) {
 export function opSize(o, H, V) {
   if (o.t === 'hole') return [o.d, o.d];
   if (o.t === 'groove') return o.dir === 'v' ? [o.h, V] : [H, o.h];
-  if (o.t === 'poly') { const [x0, y0, x1, y1] = bbox(o.pts || [[0, 0]]); return [x1 - x0, y1 - y0]; }
+  if (o.t === 'poly') { const [x0, y0, x1, y1] = bbox(o.pts?.length > 1 ? polyPts(o.pts) : [[0, 0]]); return [x1 - x0, y1 - y0]; }
   return [o.w, o.h];
 }
 const fmt = (v) => String(R1(v)).replace('.', ',');
@@ -151,6 +155,9 @@ export function inside(pts, [x, y]) {
   for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) { const [xi, yi] = pts[i], [xj, yj] = pts[j]; if (yi > y !== yj > y && x < ((xj - xi) * (y - yi)) / (yj - yi) + xi) r = !r; }
   return r;
 }
+// Есть ли у контуров общий материал: точка одного внутри другого или стороны пересекаются
+const segX = (a, b, c, d) => { const s = (p, q, r) => (q[0] - p[0]) * (r[1] - p[1]) - (q[1] - p[1]) * (r[0] - p[0]); return s(a, b, c) * s(a, b, d) < 0 && s(c, d, a) * s(c, d, b) < 0; };
+export const touches = (A, B) => B.some((p) => inside(A, p)) || A.some((p) => inside(B, p)) || A.some((a, i) => B.some((c, j) => segX(a, A[(i + 1) % A.length], c, B[(j + 1) % B.length])));
 const q = (pts) => pts.map(([x, y]) => [Math.round(x * 1000) / 1000, Math.round(y * 1000) / 1000]);
 const open = (r) => r.slice(0, -1);
 // Вычесть контуры из областей [{pts, holes}] . Контуры целиком внутри и ни с кем не пересекаются — просто дырки
@@ -188,9 +195,9 @@ function subtract(polys, rings) {
 // z — от «минусовой» пласти (сзади / слева / снизу) к «плюсовой».
 export function machineFace({ ax, U, V, T, base, ops }) {
   const [H, W] = ax === 0 ? [V, U] : [U, V];
-  const through = [], blind = [], off = [], pb = bbox(base);
+  const through = [], blind = [], off = [], pb = bbox(base), plain = base.length === 4 && Math.abs(area(base) - (pb[2] - pb[0]) * (pb[3] - pb[1])) < 0.5;
   for (const o of ops) {
-    const rings = opRings(o, H, W).map((r) => ({ pts: ccw(r.pts.map((p) => hv2uv(ax, p))), ...(r.c ? { c: [...hv2uv(ax, r.c), r.c[2]] } : {}) })).filter((r) => hit(pb, bbox(r.pts)));
+    const rings = opRings(o, H, W).map((r) => ({ pts: ccw(r.pts.map((p) => hv2uv(ax, p))), ...(r.c ? { c: [...hv2uv(ax, r.c), r.c[2]] } : {}) })).filter((r) => hit(pb, bbox(r.pts)) && (plain || touches(base, r.pts)));
     if (!rings.length) { off.push(o); continue; }
     if (+o.depth > 0 && o.depth < T - 0.05) blind.push({ o, rings }); else through.push(...rings);
   }
@@ -242,7 +249,7 @@ export function mirrorOp(o, axis = 'h') {
   }
   if (c[a] === 1) c[k] = -c[k]; else c[a] = c[a] === 2 ? 0 : 2;
   if (c.rot) c.rot = -c.rot;
-  if (c.pts) c.pts = c.pts.map(([x, y]) => (hz ? [-x, y] : [x, -y]));
+  if (c.pts) c.pts = c.pts.map((q) => mirPt(q, hz));
   if (c.t === 'hole' && c.n > 1 && (c.dir === 'v') !== hz) c.s = -(+c.s || 32);
   if (c.t === 'groove' && (c.dir === 'v') !== hz) { const q = c.a0; c.a0 = c.a1; c.a1 = q; }
   return c;

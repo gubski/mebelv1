@@ -6,7 +6,8 @@ import { OPS, FIGURES, PERF_SHAPES, SIDES, ANCHORS, sizeHV, opCenter, setCenter,
 import { FITS, FIT_COLORS, fitParams, fitPrims, fitOps, fitName, newFit } from './fittings.js';
 import { thickAx, sameParts } from './rules.js';
 import { matName } from './export.js';
-import { drillMap } from './drill.js';
+import { drillMap, slotRect } from './drill.js';
+import { createOutline } from './outlineui.js';
 import { parseLen } from './partops.js';
 import { newId } from './model.js';
 
@@ -18,6 +19,7 @@ const I = (d) => `<svg viewBox="0 0 24 24" aria-hidden="true">${d}</svg>`;
 // [ключ, название, подсказка, иконка]
 export const PU_TOOLS = [
   ['sel', 'Выбор', 'Выбор: щёлкните по отверстию или вырезу, потяните, чтобы сдвинуть (V)', I('<path d="M6 4l12 9-6 1-3 6z"/>')],
+  ['form', 'Форма', 'Форма детали: тяните точки и стороны, дуги, скругления, вырез угла (B)', I('<path d="M4 20V8h6V4h10v9a7 7 0 0 1-7 7z"/><circle cx="4" cy="20" r="1.6"/><circle cx="20" cy="4" r="1.6"/>')],
   ['hole', 'Отверстие', 'Отверстие: щёлкните по детали (O)', I('<circle cx="12" cy="12" r="6"/><path d="M12 3v4M12 17v4M3 12h4M17 12h4"/>')],
   ['row', 'Ряд', 'Ряд отверстий с шагом 32 мм (R)', I('<circle cx="12" cy="5" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="12" cy="19" r="2"/>')],
   ['edge', 'В торец', 'Отверстие в торце: щёлкните у края детали (E)', I('<path d="M4 7h9v10H4zM13 10h7M13 14h7"/>')],
@@ -29,7 +31,7 @@ export const PU_TOOLS = [
   ['perf', 'Перфорация', 'Перфорация: поле отверстий (N)', I('<g fill="currentColor" stroke="none"><circle cx="6" cy="6" r="1.6"/><circle cx="12" cy="6" r="1.6"/><circle cx="18" cy="6" r="1.6"/><circle cx="6" cy="12" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="18" cy="12" r="1.6"/><circle cx="6" cy="18" r="1.6"/><circle cx="12" cy="18" r="1.6"/><circle cx="18" cy="18" r="1.6"/></g>')],
   ['fit', 'Фурнитура', 'Фурнитура из каталога: ручка, замок, заглушка… (H)', I('<path d="M4 9h16M7 9v5M17 9v5"/><circle cx="7" cy="16" r="1.5"/><circle cx="17" cy="16" r="1.5"/>')],
 ];
-const KEYS = { v: 'sel', o: 'hole', r: 'row', e: 'edge', c: 'rect', s: 'slot', g: 'groove', f: 'figure', p: 'poly', n: 'perf', h: 'fit' };
+const KEYS = { v: 'sel', o: 'hole', r: 'row', e: 'edge', c: 'rect', s: 'slot', g: 'groove', f: 'figure', p: 'poly', n: 'perf', h: 'fit', b: 'form' };
 const DEF = {
   hole: { t: 'hole', d: 5, depth: 12 }, row: { t: 'hole', d: 5, depth: 12, n: 6, s: 32, dir: 'v' }, edge: { t: 'edge', d: 8, depth: 30, z: 0 },
   rect: { t: 'rect', w: 200, h: 100, r: 5, depth: 0 }, slot: { t: 'slot', w: 160, h: 30, depth: 0 }, groove: { t: 'groove', dir: 'h', h: 4, depth: 8, a0: 0, a1: 0 },
@@ -56,6 +58,7 @@ export function createPartUI({ host, side, get, commit, setSel, note, partHtml, 
   const drop = (id) => { const key = st.key; commit((m) => { if (m.ops?.[key]) { m.ops[key] = m.ops[key].filter((o) => o.id !== id); if (!m.ops[key].length) delete m.ops[key]; } if (m.fit) m.fit = m.fit.filter((f) => f.id !== id); }); if (st.id === id) st.id = null; };
 
   // ---------- чертёж ----------
+  const OU = createOutline({ part, get, commit, note, G: () => G, X: (h) => X(h), Y: (v) => Y(v), k: () => G.k });
   const X = (h) => G.ox + h * G.k, Y = (v) => G.oy + (G.V - v) * G.k;
   const toHV = (e) => { const r = svg.getBoundingClientRect(); return [(e.clientX - r.left - G.ox) / G.k, G.V - (e.clientY - r.top - G.oy) / G.k]; };
   const path = (pts) => `M${pts.map(([h, v]) => `${R1(X(h))} ${R1(Y(v))}`).join('L')}Z`;
@@ -117,6 +120,7 @@ export function createPartUI({ host, side, get, commit, setSel, note, partHtml, 
     for (const h of list) {
       if (h.own) continue;
       n++;
+      if (h.len) { const [a, b, c, g] = slotRect(h, G.p), e = h.face[0] === 'E'; out.push(`<path class="pu-au ${e ? 'edge' : ''}" d="${path([[a, b], [a + c, b], [a + c, b + g], [a, b + g]].map(back))}"><title>${esc(h.note)}</title></path>`); continue; }
       const [x, y] = back([h.x, h.y]);
       if (/^E/.test(h.face)) { const d = h.d, L = h.depth === 'насквозь' ? 30 : +h.depth || 30, q = [x < 1 ? [1, 0] : x > G.H - 1 ? [-1, 0] : y < 1 ? [0, 1] : [0, -1]][0]; out.push(`<path class="pu-au edge" d="${path(q[0] ? [[x, y - d / 2], [x + q[0] * L, y - d / 2], [x + q[0] * L, y + d / 2], [x, y + d / 2]] : [[x - d / 2, y], [x - d / 2, y + q[1] * L], [x + d / 2, y + q[1] * L], [x + d / 2, y]])}"><title>${esc(h.note)} Ø${n1(h.d)}</title></path>`); continue; }
       const other = typeof h.depth === 'number' && h.side && !h.side.includes(plus.slice(0, 5)) && !/насквозь/.test(h.side) && !(h.face === 'B' && sideOf(G.p) === '-') && !(h.face === 'A' && !/сторона/.test(h.side) && h.side === plus);
@@ -132,13 +136,13 @@ export function createPartUI({ host, side, get, commit, setSel, note, partHtml, 
   function draw() {
     if (!st.on) return;
     const p = part(); if (!p) return;
-    if (st.key !== p.key) { st.key = p.key; if (!st.keep) st.id = null; st.keep = false; st.draft = []; st.live = null; }
+    if (st.key !== p.key) { st.key = p.key; OU.st.i = -1; OU.st.live = null; if (!st.keep) st.id = null; st.keep = false; st.draft = []; st.live = null; }
     geom(p);
     const { m } = get(), S = SIDES[G.ax], A = ANCHORS[G.ax], c = cur();
     const base = p.face && !p.prism ? [p.face.pts, ...(p.face.holes || [])].map((r) => path(r.map(([u, v]) => (G.ax === 0 ? [v, u] : [u, v])))).join('') : path([[0, 0], [G.H, 0], [G.H, G.V], [0, G.V]]);
     const sw = (o) => (st.live?.id === o.id ? st.live : o);
     const au = p.prism ? { svg: '', n: 0 } : autoHoles();
-    const eg = p.prism ? '' : edgeSides().filter((e) => e.w > 0).map((e) => { const [a, b] = e.s === 'h0' ? [[0, 0], [0, G.V]] : e.s === 'h1' ? [[G.H, 0], [G.H, G.V]] : e.s === 'v0' ? [[0, 0], [G.H, 0]] : [[0, G.V], [G.H, G.V]]; return `<path class="pu-eg ${e.w >= (m.rules.edgeVisible || 2) ? 'th' : ''}" d="M${X(a[0])} ${Y(a[1])}L${X(b[0])} ${Y(b[1])}"><title>кромка ${n1(e.w)} мм</title></path>`; }).join('');
+    const eg = p.prism ? '' : p.band ? p.band.filter((b) => b.e > 0).map((b) => { const bk = fromPart(G.p, G.ax, G.p.box); return `<path class="pu-eg ${b.e >= (m.rules.edgeVisible || 2) ? 'th' : ''}" d="M${b.pts.map((q) => { const [h, v] = bk(q); return `${R1(X(h))} ${R1(Y(v))}`; }).join('L')}"><title>кромка ${n1(b.e)} мм</title></path>`; }).join('') : edgeSides().filter((e) => e.w > 0).map((e) => { const [a, b] = e.s === 'h0' ? [[0, 0], [0, G.V]] : e.s === 'h1' ? [[G.H, 0], [G.H, G.V]] : e.s === 'v0' ? [[0, 0], [G.H, 0]] : [[0, G.V], [G.H, G.V]]; return `<path class="pu-eg ${e.w >= (m.rules.edgeVisible || 2) ? 'th' : ''}" d="M${X(a[0])} ${Y(a[1])}L${X(b[0])} ${Y(b[1])}"><title>кромка ${n1(e.w)} мм</title></path>`; }).join('');
     const hit = (o) => { if (o.t === 'edge') return ''; const [cx, cy] = opCenter(o, G.H, G.V), [w, h] = isFit(o) ? [30, 30] : opSize(o, G.H, G.V), g = o.t === 'groove', q = Math.max(16, 0); const W = Math.max(w * G.k, q), Hh = Math.max(h * G.k, q); return `<rect class="pu-hit" data-op="${o.id}" x="${R1((g && o.dir !== 'v' ? X(0) : X(cx) - W / 2))}" y="${R1(g && o.dir === 'v' ? Y(G.V) : Y(cy) - Hh / 2)}" width="${R1(W)}" height="${R1(Hh)}"/>`; };
     const ops = opsOf(m), fits = fitsOf(m), all = [...ops, ...fits];
     const rowHit = (o) => (o.t === 'hole' && o.n > 1 ? opRings(o, G.H, G.V).map((r) => `<circle class="pu-hit" data-op="${o.id}" cx="${R1(X(r.c[0]))}" cy="${R1(Y(r.c[1]))}" r="9"/>`).join('') : o.t === 'edge' ? opSvg(o, 'pu-hit').replace(/<path/g, `<path data-op="${o.id}"`) : hit(o));
@@ -146,7 +150,7 @@ export function createPartUI({ host, side, get, commit, setSel, note, partHtml, 
       ${ops.map(sw).map((o) => opSvg(o, o.id === st.id ? 'on' : '')).join('')}${fits.map(sw).map((f) => fitOps(f, G.ax, p.box, G.T).map((o) => opSvg(o, f.id === st.id ? 'on' : '')).join('') + fitSvg(f, f.id === st.id ? 'on' : '')).join('')}
       ${dim(X(0), X(G.H), Y(0) + 46, false, n1(G.H), 'big')}${dim(Y(G.V), Y(0), X(0) - 50, true, n1(G.V), 'big')}
       <g class="pu-sd"><text x="${X(G.H / 2)}" y="${Y(G.V) - 34}">${A.v[2]}</text><text x="${X(G.H / 2)}" y="${Y(0) + 74}">${A.v[0]}</text><text x="${X(0) - 74}" y="${Y(G.V / 2)}" transform="rotate(-90 ${X(0) - 74} ${Y(G.V / 2)})">${A.h[0]}</text><text x="${X(G.H) + 40}" y="${Y(G.V / 2)}" transform="rotate(90 ${X(G.H) + 40} ${Y(G.V / 2)})">${A.h[2]}</text></g>
-      ${all.map(rowHit).join('')}${c ? opDims(sw(c)) + handles(sw(c)) : ''}<g class="pu-over"></g>`;
+      ${all.map(rowHit).join('')}${c ? opDims(sw(c)) + handles(sw(c)) : ''}${st.tool === 'form' && !p.prism ? `<g class="po">${OU.svg()}</g>` : ''}<g class="pu-over"></g>`;
     host.querySelector('.pu').dataset.tool = st.tool;
     $('.pu-name').textContent = p.label || nameOf(p);
     $('.pu-dim').textContent = `${n1(p.L)} × ${n1(p.Wd)} × ${n1(p.T)}`;
@@ -168,7 +172,7 @@ export function createPartUI({ host, side, get, commit, setSel, note, partHtml, 
   // операция, которая появится в точке at
   function ghost(at, size) {
     const T = st.tool, sd = sideOf(G.p);
-    if (T === 'sel' || T === 'poly') return null;
+    if (T === 'sel' || T === 'poly' || T === 'form') return null;
     if (T === 'edge') {
       const d = [at[0], G.H - at[0], at[1], G.V - at[1]], i = d.indexOf(Math.min(...d)), s = ['h0', 'h1', 'v0', 'v1'][i], len = i < 2 ? G.V : G.H, u = i < 2 ? at[1] : at[0];
       if (u < 0 || u > len) return null;
@@ -183,7 +187,7 @@ export function createPartUI({ host, side, get, commit, setSel, note, partHtml, 
     return setCenter(o, at[0], at[1], G.H, G.V);
   }
   function hint() {
-    const T = st.tool, q = { sel: st.id ? 'Потяните, чтобы сдвинуть; точные числа — справа. Ctrl+D — копия, Delete — удалить.' : 'Щёлкните по отверстию или вырезу — или выберите инструмент слева.', hole: 'Щёлкните, где сверлить. Диаметр и глубина — справа.', row: 'Щёлкните, где первое отверстие. Шаг и число — справа.', edge: 'Щёлкните у края детали — отверстие будет в торце.', rect: 'Щёлкните или растяните рамку.', slot: 'Щёлкните или растяните рамку.', groove: 'Щёлкните, где середина паза.', figure: 'Щёлкните или растяните рамку.', poly: st.draft.length ? 'Двойной щелчок или Enter — замкнуть, Esc — отменить.' : 'Ставьте точки контура щелчками.', perf: 'Щёлкните или растяните рамку поля.', fit: `Щёлкните, где поставить: ${FITS[st.fit.k].name.toLowerCase()}.` }[T];
+    const T = st.tool, q = { sel: st.id ? 'Потяните, чтобы сдвинуть; точные числа — справа. Ctrl+D — копия, Delete — удалить.' : 'Щёлкните по отверстию или вырезу — или выберите инструмент слева.', hole: 'Щёлкните, где сверлить. Диаметр и глубина — справа.', row: 'Щёлкните, где первое отверстие. Шаг и число — справа.', edge: 'Щёлкните у края детали — отверстие будет в торце.', rect: 'Щёлкните или растяните рамку.', slot: 'Щёлкните или растяните рамку.', groove: 'Щёлкните, где середина паза.', form: 'Тяните точку или сторону. Двойной щелчок по стороне — новая точка, Delete — убрать. Точные числа — справа.', figure: 'Щёлкните или растяните рамку.', poly: st.draft.length ? 'Двойной щелчок или Enter — замкнуть, Esc — отменить.' : 'Ставьте точки контура щелчками.', perf: 'Щёлкните или растяните рамку поля.', fit: `Щёлкните, где поставить: ${FITS[st.fit.k].name.toLowerCase()}.` }[T];
     $('.pu-hint').textContent = G?.p.prism ? 'Гнутая или круглая деталь: её контур задаёт изделие, обработка здесь недоступна.' : q;
   }
   // прилипание: центры других операций, середина детали, целые миллиметры
@@ -211,6 +215,7 @@ export function createPartUI({ host, side, get, commit, setSel, note, partHtml, 
       if (st.id !== op.dataset.op) { st.id = op.dataset.op; draw(); side.render(); }
       const o = clone(cur()); st.drag = { o, at, c: o.t === 'edge' ? null : opCenter(o, G.H, G.V), moved: false }; return;
     }
+    if (st.tool === 'form') { const d = OU.down(e, at); if (d) { st.drag = d; draw(); side.render(); } else { OU.st.i = -1; st.drag = { pan: 1, x: e.clientX, y: e.clientY, v: { ...st.view } }; draw(); side.render(); } return; }
     const s = snap(at, null, e.altKey);
     if (st.tool === 'poly') { const a = st.draft[0]; if (a && st.draft.length > 2 && Math.hypot(s[0] - a[0], s[1] - a[1]) * G.k < 9) return closePoly(); st.draft.push(s); over(); hint(); return; }
     st.drag = { put: s, sz: ['rect', 'slot', 'figure', 'perf'].includes(st.tool) };
@@ -219,6 +224,7 @@ export function createPartUI({ host, side, get, commit, setSel, note, partHtml, 
     if (!G) return;
     const d = st.drag, at = toHV(e);
     if (d?.pan) { st.view = { ...d.v, ox: d.v.ox + e.clientX - d.x, oy: d.v.oy + e.clientY - d.y }; draw(); return; }
+    if (d?.out) { if (!d.moved && Math.hypot(at[0] - d.at[0], at[1] - d.at[1]) * G.k < 3) return; d.moved = true; OU.moveTo(d, at, e); draw(); return; }
     if (d?.hd != null) { // угол тянут — противоположный на месте
       const [a, b] = [[-1, -1], [1, -1], [1, 1], [-1, 1]][d.hd], fx = d.c[0] - (a * d.o.w) / 2, fy = d.c[1] - (b * d.o.h) / 2, p = snap(at, d.o.id, e.altKey);
       const w = Math.max(3, (p[0] - fx) * a), h = Math.max(3, (p[1] - fy) * b);
@@ -237,11 +243,12 @@ export function createPartUI({ host, side, get, commit, setSel, note, partHtml, 
   svg.addEventListener('pointerup', () => {
     const d = st.drag; st.drag = null; st.guide = [];
     if (!d || d.pan) return;
+    if (d.out) { if (!OU.up(d)) draw(); side.render(); return; }
     if (d.o) { const L = st.live; st.live = null; if (L) edit((o) => Object.assign(o, L)); else draw(); return; }
     if (d.put) { const o = d.box ? ghost(d.box.c, { w: d.box.w, h: d.box.h }) : ghost(d.put); if (o) place(o); }
   });
   svg.addEventListener('pointerleave', () => { st.hov = null; st.guide = []; if (G) over(); });
-  svg.addEventListener('dblclick', (e) => { if (st.tool === 'poly') { e.preventDefault(); st.draft.pop(); closePoly(); } });
+  svg.addEventListener('dblclick', (e) => { const sg = st.tool === 'form' && e.target.closest('[data-po-seg]'); if (sg) { e.preventDefault(); OU.insert(+sg.dataset.poSeg, toHV(e)); draw(); side.render(); return; } if (st.tool === 'poly') { e.preventDefault(); st.draft.pop(); closePoly(); } });
   function place(o) {
     if (isFit(o)) { o.id = newId('f'); commit((m) => { (m.fit ||= []).push(o); }); st.id = o.id; } else addOp(o);
     st.hov = null; draw(); side.render();
@@ -306,6 +313,7 @@ export function createPartUI({ host, side, get, commit, setSel, note, partHtml, 
         ${same.length > 1 || tw ? `<div class="row2">${same.length > 1 ? `<button data-pu="same">На такие же (${same.length - 1})</button>` : ''}${tw ? `<button data-pu="twin" title="${esc(tw.label || tw.name)}">На парную деталь</button>` : ''}</div>` : ''}
         <div class="row2"><button class="danger" data-pu="del">Удалить</button><button data-pu="none">Готово</button></div></section>`;
     } else if (st.tool === 'fit') body = `<section class="blk pu-cur"><h3>${esc(FITS[st.fit.k].name)}</h3><p class="hint">Щёлкните по детали — фурнитура встанет туда вместе со своими отверстиями.</p>${fields({ ...st.fit }, 'data-pd', false)}<div class="row2"><button data-pu="cat">Выбрать в каталоге…</button></div></section>`;
+    else if (st.tool === 'form') body = OU.html();
     else if (st.tool !== 'sel') { const o = st.def[st.tool]; body = `<section class="blk pu-cur"><h3>${PU_TOOLS.find((t) => t[0] === st.tool)[1]}</h3>${st.tool === 'hole' ? `<div class="chips">${PRESETS.map(([d, dep, n], i) => `<button data-pu="pre" data-i="${i}" class="${o.d === d && (o.depth || 0) === dep ? 'on' : ''}" title="Ø${d}${dep ? `, глубина ${dep}` : ', насквозь'}">${n}</button>`).join('')}</div>` : ''}${fields(o, 'data-pd', false)}</section>`; }
     const li = (o, n) => `<li class="${o.id === st.id ? 'on' : ''}"><button data-pu="pick" data-id="${o.id}">${esc(n)}</button><button class="x" data-pu="rm" data-id="${o.id}" aria-label="Удалить" title="Удалить">×</button></li>`;
     return `<section class="blk pick"><h3>${esc(p.label || nameOf(p))}</h3><p class="hint">${n1(p.L)} × ${n1(p.Wd)} × ${n1(p.T)} мм · ${esc(matName(p))}${same.length > 1 ? ` · ${same.length} шт` : ''}</p></section>${body}
@@ -338,6 +346,7 @@ export function createPartUI({ host, side, get, commit, setSel, note, partHtml, 
     });
   }
   function specsChange(t) {
+    if (t.dataset.ou) { const r = OU.change(t); draw(); side.render(); return !!r; }
     if (t.dataset.po) { const o = cur(); if (o) setField(o, t.dataset.po, t.value, (fn) => edit(fn)); return true; }
     if (t.dataset.pd) { const o = st.tool === 'fit' ? st.fit : st.def[st.tool]; setField(o, t.dataset.pd, t.value, (fn) => fn(o)); side.render(); return true; }
     return false;
@@ -352,18 +361,19 @@ export function createPartUI({ host, side, get, commit, setSel, note, partHtml, 
   };
   function dup(fn) { const o = fn(clone(cur())); if (isFit(o)) { o.id = newId('f'); commit((m) => { m.fit.push(o); }); st.id = o.id; } else { delete o.id; addOp(o); } }
   function spread(list) { commit((m) => { for (const [k, o] of list) { if (isFit(o)) (m.fit ||= []).push({ ...o, id: newId('f'), key: k }); else ((m.ops ||= {})[k] ||= []).push({ ...o, id: newId('o') }); } }); }
-  function specsClick(b) { const f = act[b.dataset.pu]; if (!f) return false; f(b); draw(); side.render(); return true; }
+  function specsClick(b) { if (!b.dataset.pu) { if (!OU.click(b)) return false; draw(); side.render(); return true; } const f = act[b.dataset.pu]; if (!f) return false; f(b); draw(); side.render(); return true; }
   function key(e) {
     if (!st.on || e.target.closest?.('input,select,textarea')) return false;
     const c = cur(), mod = e.ctrlKey || e.metaKey;
     if (mod && e.code === 'KeyD' && c) { act.copy(); draw(); side.render(); return true; }
     if (mod || e.altKey) return false;
-    if (e.key === 'Escape') { if (st.draft.length) { st.draft = []; draw(); } else if (st.id) { st.id = null; draw(); side.render(); } else setTool('sel'); return true; }
+    if (e.key === 'Escape') { if (st.draft.length) { st.draft = []; draw(); } else if (st.id) { st.id = null; draw(); side.render(); } else if (st.tool === 'form' && OU.st.i >= 0) { OU.st.i = -1; draw(); side.render(); } else setTool('sel'); return true; }
     if (e.key === 'Enter' && st.draft.length) { closePoly(); return true; }
+    if ((e.key === 'Delete' || e.key === 'Backspace') && st.tool === 'form') { OU.remove(); draw(); side.render(); return true; }
     if ((e.key === 'Delete' || e.key === 'Backspace')) { if (st.draft.length) { st.draft.pop(); over(); } else if (c) { drop(st.id); draw(); side.render(); } return true; }
     const ar = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, 1], ArrowDown: [0, -1] }[e.key];
     if (ar && c) { const s = e.shiftKey ? 10 : 1; edit((o) => { if (o.t === 'edge') { const k = o.s[0] === 'v' ? ar[0] : ar[1]; o.u = R1(o.u + (o.au === 2 ? -k : k) * s); return; } const [h, v] = opCenter(o, G.H, G.V); setCenter(o, h + ar[0] * s, v + ar[1] * s, G.H, G.V); }); return true; }
-    const T = Object.entries({ KeyV: 'v', KeyO: 'o', KeyR: 'r', KeyE: 'e', KeyC: 'c', KeyS: 's', KeyG: 'g', KeyF: 'f', KeyP: 'p', KeyN: 'n', KeyH: 'h' }).find(([k]) => k === e.code);
+    const T = Object.entries({ KeyV: 'v', KeyO: 'o', KeyR: 'r', KeyE: 'e', KeyC: 'c', KeyS: 's', KeyG: 'g', KeyF: 'f', KeyP: 'p', KeyN: 'n', KeyH: 'h', KeyB: 'b' }).find(([k]) => k === e.code);
     if (T && !G?.p.prism) { setTool(KEYS[T[1]]); return true; }
     return false;
   }

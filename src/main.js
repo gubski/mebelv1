@@ -3,7 +3,7 @@ import { ISLAND_ENDS, ISLAND_DEFAULT, FRONT_STYLES, HANDLES, HW_SYSTEMS, BACK_MO
 import { solve, setSectionWidth, setCompHeight } from './layout.js';
 import { JOINT_NAMES, JOINTS as JOINT_KINDS } from './joints.js';
 import { build, cutList, sameParts, decorInfo, slideCount, thickAx, TILT_AX } from './rules.js';
-import { CORNER_NAMES, faceAxes, panelOutline } from './shape.js';
+import { CORNER_NAMES, faceAxes, shapeTrace, isShaped } from './shape.js';
 import { ensureConsent, openLegal } from './legal.js';
 import { decorPal } from './decorpal.js';
 import { createView } from './view3d.js';
@@ -264,14 +264,21 @@ function placeFit(p, e, f) {
 const HU = createHwUI({
   get: () => ({ m, built, sel, hw: hwSel }), commit: (fn) => { const h = hwSel; commit(fn); keepHw(h); }, note: (t) => showNote(t), openModal, modal: $('#modal'), closeModal, lang: () => lang,
   place: (k, o) => { if (tab === 'parts') { PU.pickFit(k, o); return; } if (tab !== 'asm') setTab('asm'); EU.S.fit = { k, p: { ...(o.p || {}) }, col: FITS[k].col, name: FITS[k].name }; EU.setTool('drill', true); },
-  openPart: (k, id) => { PU.openAt(k, id); setSel([k]); setTab('parts'); },
+  openPart: (k, id) => { PU.openAt(k, id); setSel([k]); setTab('parts'); }, rerender: () => { renderPanel(); renderSpecs(); }, nameOf: (p) => labelOf(p.key) || p.label || p.name,
 });
 // после замены крепежа выбранное место остаётся выбранным — уже с новой фурнитурой
 function keepHw(h) {
   if (!h?.joint) { if (h && !built.hardware[h.name]) { hwSel = null; renderSpecs(); } return; }
   const n = hardwarePlace(m, built).find((x) => x.joint === h.joint && x.pt === h.pt) || hardwarePlace(m, built).find((x) => x.joint === h.joint);
-  hwSel = n || { ...h, name: 'Без крепежа', label: 'Без крепежа' };
-  renderSpecs();
+  hwSel = n || { ...h, name: 'Без крепежа', label: 'Без крепежа', where: '' };
+  syncLevel(); renderSpecs();
+}
+// открыть редактор стыка из списка соединений детали
+function openJoint(id) {
+  const n = hardwarePlace(m, built).find((x) => x.joint === id);
+  sel = []; node = null; hwSel = n ? { ...n } : { joint: id, pt: 0, name: 'Без крепежа', label: 'Без крепежа', where: '' };
+  if (tab !== 'asm') setTab('asm');
+  view.select(n?.id || null); syncLevel(); renderPanel(); renderSpecs(); $('#specs').scrollTop = 0;
 }
 const MU = createMatUI({
   get: () => ({ m, built, sel, editing: !!editing, room: space === 'room' && RM && RB ? RB : null }), commit: (fn) => commit(fn), note: (t) => showNote(t), openModal, closeModal, modal: $('#modal'),
@@ -536,7 +543,7 @@ function onPick(p, o = {}) {
     view.select(null);
     return;
   }
-  if (p?.hw) { sel = []; node = null; hwSel = p.hw; view.select(p.id); renderPanel(); renderSpecs(); return; }
+  if (p?.hw) { sel = []; node = null; hwSel = p.hw; view.select(p.id); syncLevel(); renderPanel(); renderSpecs(); return; }
   if (!p) { if (!o.add) setSel([]); return; }
   // шкаф: щелчок выбирает предмет того же уровня (сначала — изделие), двойной — глубже; Ctrl/⌘ — сразу деталь
   if (!o.add && levelsOn() && p.key && !p.hand && EU.pickKeys(p.key).length < 2) { selectKey(pick(curPath(), pathAt(m, p, o.pt), false)); return; }
@@ -568,6 +575,8 @@ function dblPick(p, pt) {
 function syncLevel() {
   const on = tab === 'asm' && m.type === 'cabinet' && !objIt() && !document.body.classList.contains('pres'), k = curKey(), sc = LV.scope();
   $('#crumbs').innerHTML = on || (tab === 'asm' && !objIt()) ? LV.crumbs() : '';
+  const jn = on && hwSel?.joint && !paint.on ? built.joints.find((j) => j.id === hwSel.joint) : null;
+  if (jn) { view.setLevel({ box: null, keep: view.look().fade !== false ? new Set([jn.end.key, jn.face.key]) : null, adds: [] }); return; }
   if (!on || k == null || paint.on || EU.S.tool !== 'sel') { view.setLevel(null); return; }
   const fade = !sc && view.look().fade !== false;
   view.setLevel({ box: isNode(k) ? boxOf(m, built, k) : null, keep: fade ? keepOf(m, built, k) : null, adds: emptyIn(m, k) });
@@ -604,7 +613,7 @@ const shareHtml = () => (m.sections.length < 2 ? '' : more('share', `<span class
 function jointsHtml(p) {
   const js = (built.joints || []).filter((j) => j.end.key === p.key || j.face.key === p.key);
   if (!js.length) return '';
-  return more('joints', `Соединения: ${js.length}`, `<div class="jn-list">${js.map((j) => { const end = j.end.key === p.key, o = end ? j.face : j.end; return `<div class="jn"><span><b>${esc(labelOf(o.key))}</b><small>${JOINT_NAMES[j.kind]}${j.pts.length ? ` × ${j.pts.length}` : ''} · ${end ? 'эта деталь упирается торцом' : 'эта деталь накрывает'}</small></span><button data-act="j-flip" data-j="${esc(j.id)}" title="Поменять, какая деталь накрывает другую в этом углу">⇄</button></div>`; }).join('')}</div><p class="hint">⇄ меняет, какая деталь идёт до края, а какая упирается в неё.</p>`);
+  return more('joints', `Соединения: ${js.length}`, `<div class="jn-list">${js.map((j) => { const end = j.end.key === p.key, o = end ? j.face : j.end; return `<div class="jn"><span><b>${esc(labelOf(o.key))}</b><small>${JOINT_NAMES[j.kind]}${j.pts.length ? ` × ${j.pts.length}` : ''} · ${end ? 'эта деталь упирается торцом' : 'эта деталь накрывает'}</small></span><button data-act="j-open" data-j="${esc(j.id)}" class="jn-ed" title="Вид крепежа, шаг, отступ, точные места">Настроить</button><button data-act="j-flip" data-j="${esc(j.id)}" title="Поменять, какая деталь накрывает другую в этом углу">⇄</button></div>`; }).join('')}</div><p class="hint">⇄ меняет, какая деталь идёт до края, а какая упирается в неё.</p>`);
 }
 function secHtml(s, si) {
   return `
@@ -1174,7 +1183,7 @@ function hwCard(name, n) {
 }
 function hwSelHtml() {
   const h = hwSel, n = built.hardware[h.name];
-  return `<section class="blk pick"><h3>Фурнитура: ${esc(h.label || h.name)}</h3><p class="hint">${esc(h.name)} · ${esc(h.where || '')}</p>${HU.itemHtml(h)}${hwCard(h.name, n)}
+  return `<section class="blk pick"><h3>${h.joint ? 'Стык' : 'Фурнитура'}: ${esc(h.label || h.name)}</h3>${h.joint ? '' : `<p class="hint">${esc(h.name)} · ${esc(h.where || '')}</p>`}${HU.itemHtml(h)}${n != null || !h.joint ? (h.joint ? more('hwinfo', 'Справка по крепежу', hwCard(h.name, n)) : hwCard(h.name, n)) : ''}
     <div class="row2"><button data-act="sel-clear">Снять выделение</button></div></section>`;
 }
 function selHtml() {
@@ -1207,7 +1216,7 @@ function selHtml() {
     <div class="row2">${simple() ? '' : `<button data-act="show-part" data-k="${esc(one.key)}">Во вкладке «Детали»</button>`}<button data-act="sel-clear">Снять выделение</button></div>`;
 }
 // «Форма детали»: срезать или скруглить углы, косой торец (срез на всю сторону), наклон в «С нуля».
-const SHP_T = { '': 'Прямой', cut: 'Срез', round: 'Скругление' };
+const SHP_T = { '': 'Прямой', cut: 'Срез', round: 'Скругление', notch: 'Вырез' };
 let shpOpen = false;
 function shapeHtml(p) {
   if (p.prism || p.bent || p.mat === 'hw' || !p.box) return '';
@@ -1215,7 +1224,7 @@ function shapeHtml(p) {
   const U = p.box[3 + ua], V = p.box[3 + va], names = CORNER_NAMES[ax];
   // превью: деталь, как её видно (y вверх), с размерами по сторонам
   const k = 150 / Math.max(U, V), w = U * k, h = V * k, flipV = ax !== 1;
-  const pts = panelOutline(U, V, c).pts.map(([u, v]) => `${(6 + u * k).toFixed(1)},${(6 + (flipV ? V - v : v) * k).toFixed(1)}`).join(' ');
+  const own = sh.p?.length > 1, pts = shapeTrace(sh, U, V, ax).pts.map(([u, v]) => `${(6 + u * k).toFixed(1)},${(6 + (flipV ? V - v : v) * k).toFixed(1)}`).join(' ');
   // углы на превью — места подписей 1–4 (как в списке ниже)
   const P = [[0, 0], [U, 0], [U, V], [0, V]].map(([u, v]) => [6 + u * k, 6 + (flipV ? V - v : v) * k]);
   const svg = `<svg class="shp-svg" viewBox="0 0 ${w + 12} ${h + 12}" width="${w + 12}" height="${h + 12}"><polygon points="${pts}"/>${P.map(([x, y], i) => `<text x="${x + (x > w / 2 ? -9 : 9)}" y="${y + (y > h / 2 ? -5 : 13)}" text-anchor="middle">${i + 1}</text>`).join('')}</svg>`;
@@ -1224,15 +1233,16 @@ function shapeHtml(p) {
     return `<div class="shp-row"><span class="shp-n">${i + 1}</span><div class="shp-c"><span class="shp-l">${names[i]}</span><div class="shp-in">
       <select data-act="shp-t" data-i="${i}">${Object.entries(SHP_T).map(([v, l]) => `<option value="${v}" ${v === t ? 'selected' : ''}>${l}</option>`).join('')}</select>
       ${t ? `<input type="number" min="1" step="1" data-act="shp-a" data-i="${i}" value="${Math.round(q.a)}" title="${t === 'round' ? 'Радиус, мм' : 'Срез по горизонтали на превью, мм'}">` : ''}
-      ${t === 'cut' ? `<input type="number" min="1" step="1" data-act="shp-b" data-i="${i}" value="${Math.round(q.b || q.a)}" title="Срез по вертикали на превью, мм">` : ''}</div></div></div>`;
+      ${t === 'cut' || t === 'notch' ? `<input type="number" min="1" step="1" data-act="shp-b" data-i="${i}" value="${Math.round(q.b || q.a)}" title="Срез по вертикали на превью, мм">` : ''}</div></div></div>`;
   };
   const tilt = m.type === 'free' ? `<label class="lbl">Наклон детали</label><div class="shp-row"><select data-act="shp-tax">${Object.entries(TILT_AX).map(([v, l]) => `<option value="${v}" ${v === (sh.tilt?.ax || 'x') ? 'selected' : ''}>${l}</option>`).join('')}</select>
       <input type="number" min="-80" max="80" step="1" data-act="shp-deg" value="${Math.round(sh.tilt?.deg || 0)}" title="Угол, градусов">°</div>` : '';
-  const any = c.some((q) => q?.a > 0) || +sh.tilt?.deg;
+  const any = isShaped(sh) || +sh.tilt?.deg;
   return `<details class="shp" ${shpOpen || any ? 'open' : ''}><summary>Форма детали${any ? ' · изменена' : ''}</summary>
     <div class="shp-box">${svg}<p class="hint">${Math.round(U)} × ${Math.round(V)} мм. Срез угла на всю сторону — косой торец.</p></div>
-    ${[0, 1, 2, 3].map(row).join('')}
-    <div class="row2"><button data-act="shp-all" data-t="round">Скруглить все углы R50</button><button data-act="shp-all" data-t="cut">Срезать все углы 50</button>${any ? '<button data-act="shp-reset">Сбросить форму</button>' : ''}</div>
+    ${own ? `<p class="hint">Свой контур, точек: ${sh.p.length}. Углы меняются в редакторе контура.</p>` : [0, 1, 2, 3].map(row).join('')}
+    <div class="row2"><button class="pri" data-act="shp-edit">${own ? 'Править контур' : 'Нарисовать свой контур'}</button></div>
+    <div class="row2">${own ? '' : '<button data-act="shp-all" data-t="round">Скруглить все углы R50</button><button data-act="shp-all" data-t="cut">Срезать все углы 50</button>'}${any ? '<button data-act="shp-reset">Сбросить форму</button>' : ''}</div>
     ${tilt}<p class="hint">Форма уходит в раскрой (контур для ЧПУ в DXF), на чертежи и в 3D.</p></details>`;
 }
 const segBtns = (act, f, obj, cur) => `<div class="seg">${Object.entries(obj).map(([k, v]) => `<button data-act="${act}" data-f="${f}" data-v="${k}" aria-pressed="${k === cur}">${esc(v)}</button>`).join('')}</div>`;
@@ -1348,7 +1358,7 @@ document.addEventListener('change', (e) => {
   if (t.closest?.('#specs')) { if (PU.specsChange(t)) return; EU.specsChange(t); }
 });
 document.addEventListener('keydown', (e) => { if (e.key === 'Enter' && e.target.dataset?.pf) { e.preventDefault(); e.target.blur(); } });
-document.addEventListener('click', (e) => { const b = e.target.closest?.('[data-ed2]'); if (b) EU.specsClick(b.dataset.ed2); const h = e.target.closest?.('[data-hu]'); if (h) HU.click(h); const mk = e.target.closest?.('[data-mk],[data-mk-act]'); if (mk) MU.click(mk); const u = e.target.closest?.('[data-pu]'); if (u) PU.specsClick(u); });
+document.addEventListener('click', (e) => { const b = e.target.closest?.('[data-ed2]'); if (b) EU.specsClick(b.dataset.ed2); const h = e.target.closest?.('[data-hu],[data-je-do],[data-je-scope]'); if (h) HU.click(h); const mk = e.target.closest?.('[data-mk],[data-mk-act]'); if (mk) MU.click(mk); const u = e.target.closest?.('[data-pu],[data-ou-do],[data-ou-pre],[data-ou-seg],[data-ou-pt]'); if (u) PU.specsClick(u); });
 document.addEventListener('input', (e) => { if (e.target.dataset?.hq) HU.change(e.target); });
 function rerenderFinish(target) {
   if (target === 'rep') { MU.redraw(); return; }
@@ -1669,7 +1679,7 @@ document.addEventListener('change', (e) => {
       m.shape ||= {};
       const sh = (m.shape[key] ||= {}), c = (sh.c ||= [null, null, null, null]);
       const dflt = Math.round(Math.min(50, (p ? Math.min(...p.box.slice(3).filter((v, j) => j !== thickAx(p))) : 100) / 3));
-      if (a === 'shp-t') c[i] = el.value ? { t: el.value, a: c[i]?.a || dflt, ...(el.value === 'cut' ? { b: c[i]?.b || c[i]?.a || dflt } : {}) } : null;
+      if (a === 'shp-t') c[i] = el.value ? { t: el.value, a: c[i]?.a || dflt, ...(el.value !== 'round' ? { b: c[i]?.b || c[i]?.a || dflt } : {}) } : null;
       if (a === 'shp-a' && c[i]) c[i].a = Math.max(1, +el.value);
       if (a === 'shp-b' && c[i]) c[i].b = Math.max(1, +el.value);
       if (a === 'shp-tax') sh.tilt = { ax: el.value, deg: sh.tilt?.deg || 0 };
@@ -1769,9 +1779,11 @@ document.addEventListener('click', (e) => {
     const key = sel[0], t = el.dataset.t;
     commit((m) => { m.shape ||= {}; const sh = (m.shape[key] ||= {}); sh.c = [0, 1, 2, 3].map(() => (t === 'round' ? { t, a: 50 } : { t, a: 50, b: 50 })); });
   }
+  if (a === 'shp-edit' && sel.length === 1) { const k = sel[0]; PU.openAt(k); setSel([k]); setTab('parts'); PU.setTool('form'); }
   if (a === 'shp-reset' && sel.length === 1) { const key = sel[0]; commit((m) => { if (m.shape) delete m.shape[key]; }); }
   if (a === 'front-grain') commit((m) => { m.rules.frontGrain = el.dataset.v; });
   if (a === 'thk') { const T = +el.dataset.v, k = el.dataset.k; commit((m) => { m.rules[k] = T; }); }
+  if (a === 'j-open') openJoint(el.dataset.j);
   if (a === 'j-flip') { const j = built.joints.find((x) => x.id === el.dataset.j); if (j) commit((m) => { flipJoint(m, j); }); }
   if (a === 'split-go') {
     const box = el.closest('.dvd'), si = +el.dataset.s, t = box.querySelector('[data-split-t]').value, at = box.querySelector('[data-split-at]').value, ci = at === '' ? null : +at, pl = splitPlan(m, si, ci, t);

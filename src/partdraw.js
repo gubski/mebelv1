@@ -1,6 +1,8 @@
 // Чертёж одной детали для мастерской: контур, отверстия, пазы и выемки, вырезы, кромка, размеры.
 // Чистая логика → строка SVG. Система детали: x вдоль L от левого края, y вдоль Wd от нижнего; на экране y вверх.
 import { hasGrain, grainAcross } from './materials.js';
+import { edgeMm } from './shape.js';
+import { slotRect, holeName } from './drill.js';
 
 const r1 = (v) => Math.round(v * 10) / 10;
 const n1 = (v) => String(r1(v)).replace('.', ',');
@@ -10,7 +12,7 @@ const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<
 export function variantsOf(row, holes) {
   const by = new Map();
   for (const k of row.keys) {
-    const h = holes.get(k) || [], sig = h.map((x) => [r1(x.x), r1(x.y), x.d, x.depth, x.face, x.side, x.all?.length || 1].join(',')).sort().join(';');
+    const h = holes.get(k) || [], sig = h.map((x) => [r1(x.x), r1(x.y), x.d, x.depth, x.face, x.side, x.all?.length || 1, x.len || 0].join(',')).sort().join(';');
     (by.get(sig) || by.set(sig, { keys: [], h, letter: '' }).get(sig)).keys.push(k);
   }
   const out = [...by.values()];
@@ -43,7 +45,7 @@ export function panelSvg(p, h, { cls = 'part-svg', numbers = true, k = 1 } = {})
   const out = [], base = p.outline || [[0, 0], [L, 0], [L, Wd], [0, Wd]], cut = (p.outlineHoles || []).filter((_, i) => !p.outlineCirc?.[i]?.drill);
   const xs = [], ys = [], addBox = (pts) => { const a = pts.map((q) => q[0]), b = pts.map((q) => q[1]); xs.push(Math.min(...a), Math.max(...a)); ys.push(Math.min(...b), Math.max(...b)); };
   // номер отверстия — там, где он не ложится на соседние номера и отверстия
-  const busy = h.map((x) => [x.x - x.d / 2, Y(x.y) - x.d / 2, x.d, x.d]);
+  const busy = h.map((x) => { if (!x.len) return [x.x - x.d / 2, Y(x.y) - x.d / 2, x.d, x.d]; const [a, b, c, g] = slotRect(x, p); return [a, Y(b + g), c, g]; });
   const freeSpot = (cx, cy, r, f, n) => {
     const w = f * 0.62 * n, hh = f * 0.8, g = f * 0.2, tr = [];
     for (const q of [1, 2, 3.2]) for (const [ax, ay] of [[1, -1], [1, 1], [-1, -1], [-1, 1], [0, -1], [0, 1], [1, 0], [-1, 0]]) {
@@ -58,6 +60,7 @@ export function panelSvg(p, h, { cls = 'part-svg', numbers = true, k = 1 } = {})
   if (p.outline) out.push(`<rect x="0" y="0" width="${L}" height="${Wd}" class="pt-box"/>`);
   out.push(`<path d="${[base, ...cut].map(poly).join(' ')}" fill-rule="evenodd" class="pt"/>`);
   if (p.outline) addBox(p.outline);
+  for (const g of p.outlineSegs || []) { xs.push(g.a[0], g.b[0]); ys.push(g.a[1], g.b[1]); }
   cut.forEach((c, i) => { const q = (p.outlineCirc || []).filter((z) => !z?.drill)[i]; if (q) { xs.push(q.x); ys.push(q.y); } else addBox(c); });
   // волокна
   if (hasGrain(p)) {
@@ -76,7 +79,11 @@ export function panelSvg(p, h, { cls = 'part-svg', numbers = true, k = 1 } = {})
   // отверстия
   h.forEach((x, i) => {
     const all = x.all || [[x.x, x.y]], r = Math.max(x.d / 2, M / 420);
-    if (x.face[0] === 'E') {
+    if (x.len) {
+      const [a, b, c, g] = slotRect(x, p), e = x.face[0] === 'E';
+      out.push(`<rect x="${r1(a)}" y="${r1(Y(b + g))}" width="${r1(c)}" height="${r1(g)}" class="${e ? 'h-e' : x.face === 'B' ? 'h-b' : 'h-a'}"/>`);
+      if (!e || x.face > 'E2') xs.push(x.x); if (!e || x.face < 'E3') ys.push(x.y);
+    } else if (x.face[0] === 'E') {
       const e = +x.face[1], d = +x.depth || p.T, w = Math.max(x.d, M / 300);
       const [a, b, c, g] = e === 1 ? [0, x.y - w / 2, d, w] : e === 2 ? [L - d, x.y - w / 2, d, w] : e === 3 ? [x.x - w / 2, 0, w, d] : [x.x - w / 2, Wd - d, w, d];
       out.push(`<rect x="${r1(a)}" y="${r1(Y(b + g))}" width="${r1(c)}" height="${r1(g)}" class="h-e"/>`);
@@ -90,8 +97,15 @@ export function panelSvg(p, h, { cls = 'part-svg', numbers = true, k = 1 } = {})
   });
   // кромка: линия вдоль края и толщина
   const E = [[0, Wd, L, Wd], [0, 0, L, 0], [0, 0, 0, Wd], [L, 0, L, Wd]], ew = M / 170;
+  // у фигурной детали — вдоль самого контура
+  if (p.band) for (const b of p.band) if (b.e > 0) {
+    out.push(`<path d="M${b.pts.map(([x, y]) => `${r1(x)} ${r1(Y(y))}`).join(' L')}" fill="none" class="eb${b.e >= 1 ? ' thick' : ''}" stroke-width="${r1(ew)}"/>`);
+  }
+  if (p.band) { const by = edgeMm(p), t = Object.entries(by).map(([e, l]) => `кромка ${n1(+e)}: ${n1(l / 1000)} м`).join(', '); if (t) out.push(`<text x="${L / 2}" y="${r1(Y(Wd * 0.5))}" font-size="${fs * 0.85}" text-anchor="middle" dominant-baseline="central" class="el">${t}</text>`); }
+  // радиусы дуг — на самой дуге
+  for (const g of p.outlineSegs || []) if (g.t === 'arc') { const a0 = Math.atan2(g.a[1] - g.c[1], g.a[0] - g.c[0]), a = a0 + ((g.ccw ? 1 : -1) * g.sweep) / 2, k2 = g.r + (g.ccw ? -1 : 1) * fs * 1.5; out.push(`<text x="${r1(g.c[0] + k2 * Math.cos(a))}" y="${r1(Y(g.c[1] + k2 * Math.sin(a)))}" font-size="${fs * 0.9}" text-anchor="middle" dominant-baseline="central" class="ml">R${n1(g.r)}</text>`); }
   p.edges.forEach((e, i) => {
-    if (!(e > 0)) return;
+    if (!(e > 0) || p.band) return;
     const [x1, y1, x2, y2] = E[i], v = i > 1, ox = i === 2 ? -ew : i === 3 ? ew : 0, oy = i === 0 ? -ew : i === 1 ? ew : 0;
     out.push(`<line x1="${x1 + ox}" y1="${Y(y1) + oy}" x2="${x2 + ox}" y2="${Y(y2) + oy}" class="eb${e >= 1 ? ' thick' : ''}" stroke-width="${r1(ew)}"/>`);
     const tx = v ? (i === 2 ? fs * 0.9 : L - fs * 0.9) : L * 0.5, ty = v ? Wd * 0.5 : i === 0 ? Wd - fs * 0.9 : fs * 0.9;
@@ -114,6 +128,6 @@ export function panelSvg(p, h, { cls = 'part-svg', numbers = true, k = 1 } = {})
 // Что на какой стороне: короткие строки под чертежом
 export function panelLegend(p, h) {
   const by = new Map();
-  for (const x of h) { const k = `Ø${n1(x.d)} × ${typeof x.depth === 'number' ? n1(x.depth) : x.depth} — ${String(x.note || 'отверстие').replace(/ [→←].*$/, '')}, ${x.side}`; by.set(k, (by.get(k) || 0) + (x.all?.length || 1)); }
+  for (const x of h) { const k = `${holeName(x)} × ${typeof x.depth === 'number' ? n1(x.depth) : x.depth} — ${String(x.note || 'отверстие').replace(/ [→←].*$/, '')}, ${x.side}`; by.set(k, (by.get(k) || 0) + (x.all?.length || 1)); }
   return [...[...by].map(([k, n]) => `${n} × ${k}`), ...(p.mill || []).map((q) => `${q.note}, ${q.side}`)];
 }

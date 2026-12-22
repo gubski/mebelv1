@@ -83,14 +83,20 @@ export function checkWorkshop(m, built, add) {
   const byPart = new Map();
   for (const h of v.holes) (byPart.get(h.p.key) || byPart.set(h.p.key, []).get(h.p.key)).push(h);
   for (const [key, hs] of [...byPart].slice(0, 8)) {
-    const p = hs[0].p, meet = hs.filter((h) => h.kind === 'meet'), thin = hs.filter((h) => h.kind !== 'meet');
-    const where = (h) => `${h.note || 'отверстие'} Ø${mm(h.d)}`;
+    const p = hs[0].p, meet = hs.filter((h) => h.kind === 'meet'), thin = hs.filter((h) => h.kind !== 'meet' && h.kind !== 'off'), off = hs.filter((h) => h.kind === 'off');
+    const where = (h) => `${h.note || 'отверстие'} ${h.len ? '' : `Ø${mm(h.d)}`}`.trim();
     if (meet.length) {
       const f = meet[0], own = [f.a, f.b].find((h) => h.op), jt = [f.a, f.b].map((h) => h.by && built.joints.find((j) => h.by.startsWith(`${j.id}#`))).find(Boolean);
       const fixes = [];
       if (own) fixes.push({ label: `Удалить отверстие Ø${mm(own.d)}`, apply: (m) => { const L = m.ops?.[key]; if (L) { m.ops[key] = L.filter((o) => o.id !== own.op); if (!m.ops[key].length) delete m.ops[key]; } } });
       if (jt?.fixed) fixes.push({ label: 'Расставить крепёж по правилу', apply: (m) => { if (m.joints?.[jt.id]) delete m.joints[jt.id].pts; } });
       add({ id: `hole-${key}`, level: 'error', keys: [key], text: `«${nameOf(p)}»: отверстия встречаются — ${where(f.a)} и ${where(f.b)}${meet.length > 1 ? ` (таких мест: ${meet.length})` : ''}.`, why: 'Сверло попадёт в другое отверстие: крепёж не будет держать, плиту может вырвать. Сдвиньте одно из них.', fixes });
+    }
+    if (off.length) {
+      const h = off[0].a, own = off.map((q) => q.a.op).filter(Boolean), jt = off.map((q) => q.a.by && built.joints.find((j) => q.a.by.startsWith(`${j.id}#`))).filter((j) => j?.fixed), fixes = [];
+      if (own.length) fixes.push({ label: own.length > 1 ? `Удалить отверстия: ${own.length}` : `Удалить отверстие Ø${mm(h.d)}`, apply: (m) => { const L = m.ops?.[key]; if (L) { m.ops[key] = L.filter((o) => !own.includes(o.id)); if (!m.ops[key].length) delete m.ops[key]; } } });
+      if (jt.length) fixes.push({ label: 'Расставить крепёж по правилу', apply: (m) => { for (const j of jt) if (m.joints?.[j.id]) delete m.joints[j.id].pts; } });
+      add({ id: `offhole-${key}`, level: 'error', keys: [key], text: `«${nameOf(p)}»: отверстий за контуром детали — ${off.length} (${where(h)}).`, why: 'Отверстие попадает в вырез, в скругление или выходит за край детали. Подвиньте его или измените контур.', fixes });
     }
     if (thin.length) {
       const f = thin[0], op = f.a.op;
@@ -116,6 +122,7 @@ export function checkWorkshop(m, built, add) {
   // обработка мимо детали или разрезавшая её
   for (const p of built.parts) {
     if (p.opsOff) add({ id: `off-${p.key}`, keys: [p.key], text: `«${nameOf(p)}»: обработок мимо детали — ${p.opsOff}.`, why: 'После изменения размеров отверстие или вырез оказались за краем. Они не попадут в чертёж. Откройте «Обработать деталь» и подвиньте их.' });
+    if (p.shapeCross) add({ id: `cross-${p.key}`, level: 'error', keys: [p.key], text: `«${nameOf(p)}»: контур пересекает сам себя.`, why: 'Такую деталь нельзя вырезать. Подвиньте точки контура так, чтобы линии не пересекались.', fixes: [{ label: 'Вернуть прямоугольник', apply: (m) => { if (m.shape?.[p.key]) { delete m.shape[p.key].p; if (!Object.keys(m.shape[p.key]).length) delete m.shape[p.key]; } } }] });
     if (p.opsSplit) add({ id: `cut-${p.key}`, level: 'error', keys: [p.key], text: `«${nameOf(p)}»: вырез разрезал деталь на ${p.opsSplit} части.`, why: 'В изделии останется только самый большой кусок. Уменьшите вырез или оставьте перемычку.' });
   }
   // стеклянная дверь: обычная чашка Ø35 в закалённом стекле не сверлится
