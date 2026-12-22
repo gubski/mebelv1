@@ -63,7 +63,7 @@ export function collisions(parts, tol = 1) {
   for (let i = 0; i < P.length; i++) for (let j = i + 1; j < P.length; j++) {
     let by = hitDepth(P[i], P[j]);
     if (by > tol && (P[i].outline || P[j].outline)) by = Math.min(by, shadowHit(P[i], P[j]), shadowHit(P[j], P[i]));
-    if (by > tol && !planned(P[i], P[j])) out.push({ a: P[i], b: P[j], by });
+    if (by > tol && !planned(P[i], P[j]) && !((P[i].slope && P[j].under) || (P[j].slope && P[i].under))) out.push({ a: P[i], b: P[j], by });
   }
   return out;
 }

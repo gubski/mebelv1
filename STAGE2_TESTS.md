@@ -98,7 +98,7 @@ A block with 3 drawers is placed in 4 openings: **12** drawers.
 - Two variants of one product, 18 mm and 16 mm. Opening one and then the other loses nothing. The comparison shows different weight and price, but the same size.
 - Settings of section 1 are pasted into section 2 without its width. The width of section 2 does not change. The app shows the number of changed parts first. One undo returns everything.
 
-## 9. Sloped ceiling — to build
+## 9. Sloped ceiling — passes
 
 Cabinet 1000 wide, 2400 high on the left and 1800 on the right, 18 mm board.
 

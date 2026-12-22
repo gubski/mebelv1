@@ -180,6 +180,7 @@ export function createDesigner(host, { get, commit, show3d, gotoFree = () => {} 
       const [x, y, , w, h] = p.box;
       const am0 = p.adjustable && p.key.match(/^(.*-c(\d+))-adj(\d+)$/), r0 = am0 && rects.find((q) => q.node === am0[1]), am = r0 && [0, r0.si, r0.ci, am0[3]];
       if (am) s += `<g class="dz-agrip" data-dzs="${am[1]}" data-dzc="${am[2]}" data-j="${am[3]}"><rect x="${x}" y="${Y(y + h) - 12}" width="${w}" height="${h + 24}" class="dz-hit"/>${rect(x, y, w, h, 'dz-adj')}<title>Съёмная полка — потяните вверх или вниз (шаг 32 мм)</title></g>`;
+      else if (p.wpoly) s += `<path d="M${p.wpoly.map(([a, b]) => `${a} ${Y(b)}`).join(' L')} Z" class="dz-body" fill="${esc(p.color)}"/>`; // крыша по скату
       else if (p.group === 'Корпус') s += rect(x, y, w, h, 'dz-body', `fill="${esc(p.color)}"`);
       if (p.name === 'Фасад внутр. ящика') s += rect(x, y, w, h, 'dz-inner') + `<text x="${x + w / 2}" y="${Y(y + h / 2)}" class="dz-acc-t" font-size="${Math.min(u * 0.8, h * 0.45)}">внутренний ящик</text>`;
       if (p.name === 'Фасад ящика') s += rect(x, y, w, h, 'dz-drw');
@@ -190,7 +191,7 @@ export function createDesigner(host, { get, commit, show3d, gotoFree = () => {} 
       const hx = p.hinge === 'r' ? x + w : x, fx = p.hinge === 'r' ? x : x + w;
       // знак открывания: вершина «галочки» — на стороне петель (у подъёмной — сверху, у откидной — снизу)
       const sw = p.mech === 'lift' ? `M${x} ${Y(y)} L${x + w / 2} ${Y(y + h)} L${x + w} ${Y(y)}` : p.mech === 'flap' ? `M${x} ${Y(y + h)} L${x + w / 2} ${Y(y)} L${x + w} ${Y(y + h)}` : `M${fx} ${Y(y + h)} L${hx} ${Y(y + h / 2)} L${fx} ${Y(y)}`;
-      s += rect(x, y, w, h, 'dz-door') + `<path d="${sw}" class="dz-swing"/>`;
+      s += (p.under && p.form?.p ? `<path d="M${p.form.p.map((q) => `${x + q.x} ${Y(y + q.y)}`).join(' L')} Z" class="dz-door"/>` : rect(x, y, w, h, 'dz-door')) + `<path d="${sw}" class="dz-swing"/>`;
     }
     if (st.doors) for (const p of built.parts.filter((q) => q.name === 'Дверь-купе')) {
       const [x, y, , w, h] = p.box;

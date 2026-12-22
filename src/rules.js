@@ -14,6 +14,7 @@ import { GLUE_EXTRA } from './shape.js';
 import { edgePos, machineFace, opNote, opRings, toPart, sizeHV, SIDES, DRILL_MAX, byV } from './machine.js';
 import { FITS, fitName, fitOps, fitQty, resolveFit } from './fittings.js';
 import { jointsOf, jointHardware, thickAx, contact, pair } from './joints.js';
+import { applySlope } from './slope.js';
 import { applyEdits, relBox, setBox } from './edits.js';
 import { buildCorner } from './corner.js';
 import { matFields, cutSize, toOrder, hasGrain, grainAcross } from './materials.js';
@@ -196,7 +197,7 @@ function edgeDrills(p, ax, ops, notes) {
   p.edgeSig = JSON.stringify(ops.map(({ id, note, ...o }) => o)); p.shapeSig = (p.shapeSig || '') + p.edgeSig;
 }
 export function applyShape(m, p, c) {
-  const ax = thickAx(p), sh = m.shape?.[p.key] || p.form || {}, // p.form — контур по правилам (угловые модули), свой важнее
+  const ax = thickAx(p), sh = p.slope || (p.form?.bev && m.shape?.[p.key]) ? { ...(m.shape?.[p.key] || {}), bev: { ...m.shape?.[p.key]?.bev, ...p.form.bev } } : m.shape?.[p.key] || p.form || {}, // p.form — контур по правилам (угловые модули), свой важнее
      fits = (m.fit || []).filter((f) => f.key === p.key && FITS[f.k]).map((f) => resolveFit(f, ax, p.box));
   for (const f of fits) c.hw(fitName(f), fitQty(f));
   if (p.prism) return;
@@ -209,8 +210,8 @@ export function applyShape(m, p, c) {
     if (bev) {
       p.face.bev = bev; // торцы под углом: [u0, u1, v0, v1], знак — какая пласть короче
       const fl = byV(p, U, V), [x0, x1, y0, y1] = fl ? [bev[2], bev[3], bev[0], bev[1]] : bev;
-      p.bevel = [y1, y0, x0, x1].map((d) => ({ deg: Math.abs(d), short: SIDES[ax][d > 0 ? '-' : '+'] }));
-      const by = new Map(); for (const [k, d] of Object.entries(sh.bev)) if (+d) { const t = `${Math.abs(d)}°, короче ${SIDES[ax][d > 0 ? '-' : '+']}`; by.set(t, [...(by.get(t) || []), SIDES[k[0] === 'v' ? (ax === 1 ? 2 : 1) : ax === 0 ? 2 : 0][k[1] === '1' ? '+' : '-']]); }
+      p.bevel = [y1, y0, x0, x1].map((d) => ({ deg: Math.round(Math.abs(d) * 100) / 100, short: SIDES[ax][d > 0 ? '-' : '+'] }));
+      const by = new Map(); for (const [k, d] of Object.entries(sh.bev)) if (+d) { const t = `${String(Math.round(Math.abs(d) * 100) / 100).replace('.', ',')}°, короче ${SIDES[ax][d > 0 ? '-' : '+']}`; by.set(t, [...(by.get(t) || []), SIDES[k[0] === 'v' ? (ax === 1 ? 2 : 1) : ax === 0 ? 2 : 0][k[1] === '1' ? '+' : '-']]); }
       for (const [t, l] of by) notes.push(`торец ${l.join(', ')} под углом ${t}`);
     }
     if (shaped) {
@@ -313,6 +314,7 @@ function finish(m, c) {
   if (m.raw) return c; // корпус острова: крепёж, форма и проверки — один раз, вместе со всем островом
   for (const a of m.hwAdd || []) if (a.n > 0) c.hw(addedName(a), +a.n); // добавлено из своих каталогов
   if (m.type !== 'free' && m.free?.length) handParts(m, c);
+  if (m.slope) applySlope(m, c, { hinges: (p, h) => (isBlum(at(m, p.key)) ? blumHinges(h, p.kg) : hingesFor(h)), hingeAt });
   applyEdits(m, c);
   if (m.flip) applyFlips(m, c);
   // волокна на фасадах: вертикально / горизонтально на всех, если так выбрано (своя настройка детали важнее)
@@ -418,15 +420,17 @@ function buildCabinet(m) {
   // Ряд секций в проёме x0…, y0…y1. Проём — весь корпус или отсек, который снова разделили (cm.sub): вложенность не ограничена.
   // b — что вокруг проёма: { l, r, d, u: { t — толщина детали, out — это край изделия } } — от этого зависит, насколько фасад её накрывает.
   // hid — проём закрыт дверью верхнего уровня: своих фасадов внутри нет.
-  const bay = (list, X, y0b, y1b, pre, b, si0, hid) => {
+  // bz — где начинается глубина в этом проёме: у секции с отступом сзади (короб, труба, колонна) — дальше от стены
+  const stepOf = (i) => (groove ? 0 : Math.max(0, Math.min(+m.sections[i]?.step || 0, D - 150)));
+  const bay = (list, X, y0b, y1b, pre, b, si0, hid, bz0 = BZ) => {
     let x = X;
     const nl = list.length;
     list.forEach((s, li) => {
-      const k = `${pre}s${li}`, si = si0 ?? li, tp = li ? partT(m, `${k}-partition`) : 0, nm = pre ? `${nodeLabel(k)}` : `Секция ${si + 1}`;
+      const k = `${pre}s${li}`, si = si0 ?? li, tp = li ? partT(m, `${k}-partition`) : 0, st = pre ? 0 : stepOf(li), BZ = bz0 + st, pz = pre ? bz0 : bz0 + Math.min(st, li ? stepOf(li - 1) : st), nm = pre ? `${nodeLabel(k)}` : `Секция ${si + 1}`;
       if (li) {
         // перегородка вложенного ряда: за вкладной дверью она короче
-        const dp = D - BZ - (hid && inset ? r.tFront + 3 : 0);
-        part({ key: `${k}-partition`, name: 'Перегородка', group: 'Корпус', mat: 'body', L: y1b - y0b, Wd: dp, T: tp, edges: [ev, 0, 0, 0], box: [x, y0b, BZ, tp, y1b - y0b, dp], ...(pre ? { sec: si } : {}) });
+        const dp = D - pz - (hid && inset ? r.tFront + 3 : 0);
+        part({ key: `${k}-partition`, name: 'Перегородка', group: 'Корпус', mat: 'body', L: y1b - y0b, Wd: dp, T: tp, edges: [ev, 0, 0, 0], box: [x, y0b, pz, tp, y1b - y0b, dp], ...(pre ? { sec: si } : {}) });
         x += tp;
       }
       const x0 = x, x1 = x + s.w;
@@ -458,23 +462,23 @@ function buildCabinet(m) {
         if (cm.h < 100) warnings.push(`${nm}: отсек ${ci + 1} ниже 100 мм.`);
         if (sub) {
           const dn = ci ? { t: shelfT(m, k, ci - 1), out: false } : b.d, up = ci < s.comps.length - 1 ? { t: shelfT(m, k, ci), out: false } : b.u;
-          bay(cm.sub, x0, y0, y1, `${kc}-`, { l: L0, r: R0, d: dn, u: up }, si, hid || cm.front === 'door');
+          bay(cm.sub, x0, y0, y1, `${kc}-`, { l: L0, r: R0, d: dn, u: up }, si, hid || cm.front === 'door', BZ);
         } else {
           if (cm.fill === 'rail') {
             hw('Штанга Ø25, мм', Math.round(s.w - 4));
             hw('Штангодержатель', 2);
-            extras.push({ type: 'rail', x0: x0 + 2, x1: x1 - 2, y: y1 - Math.max(30, Math.min(cm.h - 30, cm.railY ?? 60)), z: D / 2, sec: si, comp: ci, node: kc });
+            extras.push({ type: 'rail', x0: x0 + 2, x1: x1 - 2, y: y1 - Math.max(30, Math.min(cm.h - 30, cm.railY ?? 60)), z: (D + BZ - backZ(r)) / 2, sec: si, comp: ci, node: kc });
           }
           // ящики в проёме, закрытом общей дверью, — внутренние
           const inn = hid && cm.fill === 'drawers' ? { ...cm, inner: cm.inner || cm.drawers, front: 'door' } : hid && cm.front !== 'door' ? { ...cm, front: 'door' } : cm;
-          if (cm.fill !== 'drawers' || hid) interior(m, c, { s, si, ci, cm: inn, k, x0, x1, y0, y1 });
+          if (cm.fill !== 'drawers' || hid) interior(m, c, { s, si, ci, cm: inn, k, x0, x1, y0, y1, BZ });
         }
         return { cm, ci, y0, y1 };
       });
 
       if (r.back && !groove && !pre) {
-        const bx0 = si === 0 ? 0 : x0 - tp / 2, bx1 = si === n - 1 ? W : x1 + R0.t / 2;
-        part({ key: `${k}-back`, name: 'Задняя стенка', group: 'Задняя стенка', mat: 'back', L: Hc - P, Wd: bx1 - bx0 - 2, T: r.tBack, edges: [0, 0, 0, 0], box: [bx0 + 1, P, -r.tBack, bx1 - bx0 - 2, Hc - P, r.tBack] });
+        const nst = li < nl - 1 ? stepOf(li + 1) : st, bx0 = si === 0 ? 0 : st > stepOf(li - 1) ? x0 : x0 - tp / 2, bx1 = si === n - 1 ? W : st > nst ? x1 : x1 + R0.t / 2; // у глубокой перегородки стенка мелкой секции встаёт рядом с ней
+        part({ key: `${k}-back`, name: 'Задняя стенка', group: 'Задняя стенка', mat: 'back', L: Hc - P, Wd: bx1 - bx0 - 2, T: r.tBack, edges: [0, 0, 0, 0], box: [bx0 + 1, P, st - r.tBack, bx1 - bx0 - 2, Hc - P, r.tBack] });
         hw('Гвоздь для ХДФ', Math.ceil(((Hc - P) * 2 + (bx1 - bx0) * 2) / 150));
       }
       x = x1;
@@ -540,10 +544,34 @@ function buildCabinet(m) {
     }
     if (Math.min(bw, bh) > r.sheetW || Math.max(bw, bh) > r.sheetL) warnings.push(`Задняя стенка ${rebate ? '«в четверть»' : '«в паз»'} ${Math.round(bh)} × ${Math.round(bw)} мм больше листа — сделайте накладную.`);
   }
+  stepBack(m, c, stepOf, P);
   hingedDoors(m, c, doorGroups);
   if (r.doors === 'slide') slidingDoors(m, c, P, Hc);
   if (Object.keys(c.hardware).some((h) => h.startsWith('Светодиодная'))) hw('Блок питания LED', 1);
   return finish(m, c);
+}
+
+// Секция с отступом сзади (короб, труба, колонна): дно, крыша и столешница с вырезом, крайний бок мельче, задние опоры ближе
+function stepBack(m, c, stepOf, P) {
+  const n = m.sections.length, st = m.sections.map((_, i) => stepOf(i));
+  if (m.sections.some((s) => s.step > 0) && !st.some((v) => v > 0)) c.warnings.push('Отступ секции от стены работает только с накладной задней стенкой: выберите «Накладная».');
+  if (!st.some((v) => v > 0)) return;
+  const by = (k) => c.parts.find((p) => p.key === k);
+  for (const [k, v] of [['side-l', st[0]], ['side-r', st[n - 1]]]) { const p = by(k); if (v > 0) { p.box[2] += v; setShelfDepth(p, p.box[5] - v); } }
+  // границы ступени в плане: перегородка между мелкой и глубокой секцией идёт на полную глубину
+  const xs = []; let x = by('side-l').T;
+  for (let i = 0; i < n; i++) { const tp = i ? partT(m, `s${i}-partition`) : 0; x += tp; xs.push([i ? (st[i] > st[i - 1] ? x : x - tp) : -1e4, 0]); if (i) xs[i - 1][1] = xs[i][0]; x += m.sections[i].w; }
+  xs[n - 1][1] = 1e4;
+  for (const key of ['top', 'bottom', 'countertop']) {
+    const p = by(key); if (!p) continue;
+    const [bx, , bz, w, , d] = p.box, pts = [];
+    st.forEach((v, i) => { const a = Math.max(0, xs[i][0] - bx), b = Math.min(w, xs[i][1] - bx); if (b - a > 0.5) pts.push([a, v - bz], [b, v - bz]); });
+    const lo = Math.min(...pts.map((q) => q[1])), q = pts.filter((a, i) => !((i && i < pts.length - 1) && a[1] === pts[i - 1][1] && a[1] === pts[i + 1][1]));
+    if (lo > 0) { p.box[2] += lo; setShelfDepth(p, d - lo); }
+    if (q.some((a) => a[1] !== lo)) p.form = { p: [...q.map(([a, z]) => ({ x: a, y: z - lo })), { x: w, y: p.box[5] }, { x: 0, y: p.box[5] }] };
+    p.note = [p.note, 'вырез сзади под короб или трубу'].filter(Boolean).join('; ');
+  }
+  for (const e of c.extras) if ((e.type === 'leg' || e.type === 'wheel') && e.z < m.D / 2) { const i = xs.findIndex(([a, b]) => e.x >= a && e.x < b); e.z += Math.min(st[i] || 0, m.D - 160); }
 }
 
 // ---------- Остров с круглым торцом ----------
@@ -743,11 +771,10 @@ function slidingDoors(m, c, P, Hc) {
 
 // Наполнение отсека от дизайнера: внутренние ящики (снизу), съёмные полки на полкодержателях, аксессуары.
 // Всё необязательно: у старых проектов этих полей нет, и шкаф строится как раньше.
-function interior(m, c, { s, si, ci, cm, k, x0, x1, y0, y1 }) {
+function interior(m, c, { s, si, ci, cm, k, x0, x1, y0, y1, BZ = backZ(m.rules) }) {
   const r = m.rules, t = r.t, D = m.D - (r.fronts === 'inset' && cm.front === 'door' && r.doors !== 'slide' ? r.tFront : 0), ev = r.edgeVisible, eh = r.edgeHidden;
   const { part, hw, warnings, extras } = c;
-  const kc = `${k}-c${ci}`;
-  const BZ = backZ(r);
+  const kc = `${k}-c${ci}`, bs = BZ - backZ(r); // bs — отступ секции от стены
   let yUsed = y0;
 
   // 1. Внутренние ящики за дверью: свой фасад из корпусного декора, проставки, чтобы не задеть петли.
@@ -774,27 +801,27 @@ function interior(m, c, { s, si, ci, cm, k, x0, x1, y0, y1 }) {
 
   // 2. Аксессуары, которые стоят внизу отсека (корзина, обувь) — над внутренними ящиками.
   const acc = new Set(cm.acc || []);
-  const inset = 10, deep = Math.max(200, D - 80);
+  const inset = 10, deep = Math.max(200, D - bs - 80);
   for (const a of ['basket', 'shoes']) {
     if (!acc.has(a)) continue;
     const h = a === 'basket' ? 150 : 110;
     if (yUsed + h > y1) { warnings.push(`Секция ${si + 1}: ${ACCESSORIES[a].name.toLowerCase()} не помещается в отсек ${ci + 1}.`); continue; }
-    extras.push({ type: a, box: [x0 + inset, yUsed + 10, 40, s.w - 2 * inset, h, deep], slide: deep * 0.6, sec: si, comp: ci });
+    extras.push({ type: a, box: [x0 + inset, yUsed + 10, bs + 40, s.w - 2 * inset, h, deep], slide: deep * 0.6, sec: si, comp: ci });
     hw(ACCESSORIES[a].hw, 1);
     yUsed += h + 30;
   }
   if (acc.has('trousers')) {
-    extras.push({ type: 'trousers', box: [x0 + 20, y1 - 120, 40, s.w - 40, 80, deep - 20], slide: deep * 0.6, sec: si, comp: ci });
+    extras.push({ type: 'trousers', box: [x0 + 20, y1 - 120, bs + 40, s.w - 40, 80, deep - 20], slide: deep * 0.6, sec: si, comp: ci });
     hw(ACCESSORIES.trousers.hw, 1);
   }
   if (acc.has('lift')) {
-    extras.push({ type: 'lift', x0: x0 + 2, x1: x1 - 2, y: y1 - 600, z: D / 2, sec: si, comp: ci });
+    extras.push({ type: 'lift', x0: x0 + 2, x1: x1 - 2, y: y1 - 600, z: (D + bs) / 2, sec: si, comp: ci });
     hw(ACCESSORIES.lift.hw, 1);
   }
   if (acc.has('dryer')) {
     const h = Math.min(300, y1 - yUsed - 40);
     if (h < 200) warnings.push(`Секция ${si + 1}: сушка для посуды не помещается в отсек ${ci + 1}.`);
-    else { extras.push({ type: 'dryer', box: [x0 + 15, y1 - h - 20, 60, s.w - 30, h, Math.max(180, D - 120)], sec: si, comp: ci }); hw(ACCESSORIES.dryer.hw, 1); }
+    else { extras.push({ type: 'dryer', box: [x0 + 15, y1 - h - 20, bs + 60, s.w - 30, h, Math.max(180, D - bs - 120)], sec: si, comp: ci }); hw(ACCESSORIES.dryer.hw, 1); }
   }
   if (acc.has('led')) {
     extras.push({ type: 'led', x0: x0 + 10, x1: x1 - 10, y: y1, z: D - 60, sec: si, comp: ci });

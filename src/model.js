@@ -482,6 +482,7 @@ export function migrate(m) {
   m.type ||= 'cabinet';
   m.kind ||= m.type === 'table' ? 'desk' : 'wardrobe';
   m.paint ||= {};
+  if (m.slope) { const h = +m.slope.h; if (h > 0) m.slope = { side: m.slope.side === 'l' ? 'l' : 'r', h }; else delete m.slope; }
   if (m.hwAdd) m.hwAdd = (Array.isArray(m.hwAdd) ? m.hwAdd : []).filter((a) => a && a.name).map((a) => ({ ...a, name: String(a.name), n: Math.max(0, +a.n || 0) }));
   m.decor ||= { body: 'white', front: 'white' };
   m.rules = { ...(m.type === 'table' ? DEFAULT_TABLE : m.type === 'free' ? DEFAULT_FREE : DEFAULT_RULES), ...(m.rules || {}) };
@@ -537,7 +538,8 @@ export function toFree(m, built) {
   const free = parts.map((p) => {
     const fp = freePart({ name: p.name, mat: p.mat, ax: thin(p), box: [...p.box], edges: [...p.edges], role: p.name === 'Дверь' && p.hinge ? 'door' : 'panel', hinge: p.hinge });
     if (m.paint?.[p.key]) paint[fp.id] = m.paint[p.key];
-    if (m.shape?.[p.key]) shape[fp.id] = JSON.parse(JSON.stringify(m.shape[p.key]));
+    const own = m.shape?.[p.key] || p.form; // контур по правилам (угол, скат, ступень) становится своим
+    if (own || p.tilt) shape[fp.id] = JSON.parse(JSON.stringify({ ...own, ...(p.tilt ? { tilt: p.tilt } : {}) }));
     if (m.ops?.[p.key]?.length) ops[fp.id] = JSON.parse(JSON.stringify(m.ops[p.key]));
     ids.set(p.key, fp.id);
     return fp;

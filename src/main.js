@@ -1,3 +1,4 @@
+import { slopeLine, slopeOn, slopeWhy } from './slope.js';
 import { cornerOf, setCornerKind, twoWalls, CORNER_KINDS } from './corner.js';
 import { lang, setLang, tr } from './i18n.js';
 import { ISLAND_ENDS, ISLAND_DEFAULT, FRONT_STYLES, HANDLES, HW_SYSTEMS, BACK_MODES, exampleWardrobe, newProduct, migrate, compartment, newId, presetSection, TEXTURES, splitFinish, joinFinish, effTex, LIB_TEX_NAMES, DOOR_SYSTEMS, DOOR_MECH, HANDLE_DIRS, DECORS, BRAND_DECORS, linkDecorPhotos, FILLS, FRONTS, BASES, TOPS, PRODUCTS, SECTION_PRESETS, DEFAULT_RULES, DEFAULT_TABLE, DEFAULT_FREE, productOptions, normalizeFree, fromBasis } from './model.js';
@@ -640,6 +641,7 @@ function secHtml(s, si) {
     <div class="sec">
       <div class="dims two">
         <label>Створок на дверь<select data-act="leaves" data-s="${si}">${[1, 2, 3].map((k) => `<option ${k === s.leaves ? 'selected' : ''}>${k}</option>`).join('')}</select></label>
+        ${m.type === 'cabinet' && !m.island ? `<label title="Короб, труба или колонна за секцией: секция станет мельче, фасады останутся на одной линии">Отступ от стены, мм<input type="number" min="0" data-act="sec-step" data-s="${si}" value="${Math.round(s.step || 0)}"></label>` : ''}
       </div>
       <div class="comps">
         ${s.comps.map((c, ci) => ({ c, ci })).reverse().map(({ c, ci }) => `
@@ -680,6 +682,16 @@ function nicheHtml() {
     <h3 class="cl">Ширина ниши</h3><div class="dims">${f('w', 0, 'Вверху')}${f('w', 1, 'В середине')}${f('w', 2, 'Внизу')}</div>
     <h3 class="cl">Высота ниши</h3><div class="dims">${f('h', 0, 'Слева')}${f('h', 1, 'В середине')}${f('h', 2, 'Справа')}</div>
     ${set ? '<button class="wide" data-act="niche-clear">Убрать замеры</button>' : ''}`);
+}
+// Скат потолка: низкая сторона и высота с неё
+function slopeHtml() {
+  if (m.type !== 'cabinet' || m.island) return '';
+  const s = m.slope, L = s && slopeOn(m) ? slopeLine(m, built.parts.find((p) => p.key === 'top')?.T) : null, why = slopeWhy(m);
+  return more('slope', `Под скатом потолка${s ? ' ✓' : ''}`, `
+    <p class="hint">Высота изделия — с высокой стороны. Крыша станет наклонной, боковины, задняя стенка и двери обрежутся по скату.</p>
+    <div class="dims two"><label>Низкая сторона<select data-act="slope-side">${opt({ '': 'Ската нет', r: 'Справа', l: 'Слева' }, s?.side || '')}</select></label>
+    ${s ? `<label>Высота там, мм<input type="number" data-act="slope-h" min="300" value="${Math.round(s.h)}"></label>` : ''}</div>
+    ${s && why ? `<p class="hint warn">${why}</p>` : L ? `<p class="hint">Наклон ${n1(L.deg)}°, крыша по скату ${n1(L.len)} мм.</p>` : ''}`);
 }
 const styleAttr = (k, v) => `data-act="style" data-k="${k}" data-v="${v}"`;
 const more = (id, title, body) => `<details class="more" data-open="${id}" ${openSet.has(id) ? 'open' : ''}><summary>${title}</summary><div class="more-in">${body}</div></details>`;
@@ -1148,7 +1160,7 @@ function productHtml() {
       <label>Ширина<input type="number" data-act="dim" data-k="W" value="${Math.round(m.W)}"></label>
       <label>Высота<input type="number" data-act="dim" data-k="H" value="${Math.round(m.H)}"></label>
       <label>Глубина<input type="number" data-act="dim" data-k="D" value="${Math.round(m.D)}"></label>
-    </div>${nicheHtml()}`;
+    </div>${nicheHtml()}${slopeHtml()}`;
   return `${cap('Изделие')}<h2 class="ins-h">${esc(m.name)}</h2>
     <label class="kindsel">Вид изделия<select data-act="kind" aria-label="Изделие">${productOptions(m.kind)}</select></label>
     ${dims}${cornerHtml()}${islandHtml()}${isCab ? STDU.prodRow() : ''}
@@ -1691,6 +1703,9 @@ document.addEventListener('change', (e) => {
   if (a === 'thk-in') { const T = parseLen(el.value); if (T >= 3 && T <= 60) commit((m) => { m.rules[el.dataset.k] = T; }); else { showNote('Толщина — от 3 до 60 мм.'); renderSpecs(); } }
   if (a === 'shelf-y' && v != null) { const k = `${el.dataset.s}-shelf${+el.dataset.c}`; commit((m) => { moveShelf(m, el.dataset.s, +el.dataset.c, v); }); if (built.parts.some((p) => p.key === k)) setSel([k]); }
   if (a === 'niche') commit((m) => { m.niche = m.niche || { w: [0, 0, 0], h: [0, 0, 0] }; m.niche[el.dataset.k][+el.dataset.i] = v > 0 ? v : 0; });
+  if (a === 'slope-side') commit((m) => { if (!el.value) delete m.slope; else m.slope = { side: el.value, h: m.slope?.h || Math.max(300, Math.round((m.H * 0.75) / 10) * 10) }; });
+  if (a === 'slope-h') { if (v >= 300 && v < m.H) commit((m) => { m.slope.h = v; }); else { showNote(`Низкая сторона — от 300 мм и меньше высоты изделия (${Math.round(m.H)} мм).`); renderSpecs(); } }
+  if (a === 'sec-step') { const max = Math.round(m.D - 150); if (v >= 0 && v <= max) commit((m) => { const s = m.sections[+el.dataset.s]; if (v > 0) { s.step = v; if (m.rules.backMode && m.rules.backMode !== 'nail') { m.rules.backMode = 'nail'; showNote('Задняя стенка стала накладной: у секций разная глубина.'); } } else delete s.step; }); else { showNote(`Отступ от стены — от 0 до ${max} мм.`); renderSpecs(); } }
   // другое изделие из списка: новое с обычными размерами, прежнее вернёт ↶
   if (a === 'kind') {
     const k = el.value, keep = { body: m.decor.body, front: m.decor.front };

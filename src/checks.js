@@ -26,6 +26,7 @@ export function check(m, built, layoutWarnings = []) {
   const lim = LIMITS[m.kind];
   const name = (PRODUCTS[m.kind]?.name || 'изделие').toLowerCase();
 
+  if (m.slope && m.type === 'cabinet' && m.slope.h >= m.H - 1) add({ id: 'slope-h', text: `Скат не построен: высота с низкой стороны (${R(m.slope.h)} мм) не меньше высоты изделия.`, why: 'Высота изделия — это его высокая сторона.', fixes: [{ label: 'Убрать скат', apply: (m) => { delete m.slope; } }] });
   // 1. Габариты: совсем нереальные — ошибка, необычные для этого изделия — предупреждение.
   for (const k of m.type === 'free' ? [] : ['W', 'H', 'D']) {
     const v = m[k];

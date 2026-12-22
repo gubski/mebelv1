@@ -271,7 +271,7 @@ export function drawingSvg(m, built, view, withFronts = true) {
     side: (b) => [b[2], b[1], b[5], b[4], b[0] + b[3]],
     top: (b) => [b[0], b[2], b[3], b[5], b[1] + b[4]],
   }[view];
-  const parts = built.parts.filter((p) => withFronts || view !== 'front' || p.mat !== 'front').map((p) => ({ p, r: proj(p.box) })).sort((a, b) => a.r[4] - b.r[4]);
+  const parts = built.parts.filter((p) => withFronts || view !== 'front' || p.mat !== 'front').map((p) => ({ p, r: proj(p.wbox || p.box) })).sort((a, b) => a.r[4] - b.r[4]);
   const xs = parts.flatMap(({ r }) => [r[0], r[0] + r[2]]), ys = parts.flatMap(({ r }) => [r[1], r[1] + r[3]]);
   const minX = Math.min(...xs), maxX = Math.max(...xs), minY = Math.min(...ys), maxY = Math.max(...ys);
   const Wv = maxX - minX, Hv = maxY - minY, u = Math.max(Wv, Hv) / 60; // u — «единица» для шрифта и отступов
@@ -288,6 +288,8 @@ export function drawingSvg(m, built, view, withFronts = true) {
   if (view === 'front') {
     dimH(0, m.W, Y(minY), fx(m.W), 1.6);
     dimV(Y(maxY), Y(minY), minX, fx(maxY - minY), -1.6);
+    const roof = built.parts.find((p) => p.wpoly); // под скатом — ещё высота с низкой стороны и угол
+    if (roof) { const [a, b] = roof.wpoly, lo = a[1] < b[1] ? a : b; dimV(Y(lo[1]), Y(minY), a[1] < b[1] ? minX : maxX, fx(lo[1]), a[1] < b[1] ? -0.6 : 2.8); dims.push(`<text x="${(a[0] + b[0]) / 2}" y="${Y((a[1] + b[1]) / 2) - u * 1.2}" font-size="${u}" text-anchor="middle" class="sz">${String(R(roof.slope.deg * 10) / 10).replace('.', ',')}° · ${R(roof.slope.len)}</text>`); }
     if (m.type === 'cabinet') {
       let x = m.rules.t + (m.island && (m.island.ends === 'l' || m.island.ends === 'both') ? m.D / 2 : 0);
       const t = m.rules.t;
@@ -314,6 +316,7 @@ export function drawingSvg(m, built, view, withFronts = true) {
     ${parts.map(({ p, r }) => (view === 'top' && p.prism
     // фигурная деталь сверху — её настоящий контур (круглый торец, гнутые двери, рифление)
     ? `<path d="${[p.prism.pts, ...(p.prism.holes || [])].map((pts) => `M${pts.map(([x, z]) => `${R(x * 10) / 10} ${R(z * 10) / 10}`).join(' L')} Z`).join(' ')}" fill-rule="evenodd" class="dp dp-${p.mat}"/>`
+    : p.wpoly && view === 'front' ? `<path d="M${p.wpoly.map(([x, y]) => `${R(x * 10) / 10} ${R(Y(y) * 10) / 10}`).join(' L')} Z" class="dp dp-${p.mat}"/>`
     : faceOn(p) ? `<path d="M${facePts(p).map(([x, y]) => `${R(x * 10) / 10} ${R(y * 10) / 10}`).join(' L')} Z" class="dp dp-${p.mat}"/>`
     : `<rect x="${r[0]}" y="${view === 'top' ? r[1] : Y(r[1] + r[3])}" width="${r[2]}" height="${r[3]}" class="dp dp-${p.mat}"/>`)).join('')}
     ${dims.join('')}

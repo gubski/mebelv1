@@ -197,9 +197,21 @@ function autoPlace(m, built) {
   // уголки от опрокидывания — под крышей у задней стенки, ровно столько, сколько в списке
   const nTip = built.hardware?.[TIP_HW] || 0;
   const roof = nTip && parts.find((p) => p.key === 'top');
-  if (roof) for (let i = 0; i < nTip; i++) {
-    const x = roof.box[0] + 20 + (roof.box[3] - 80) * (nTip > 1 ? i / (nTip - 1) : 0.5);
-    put({ name: TIP_HW, label: 'Уголок к стене', key: null, where: 'под крышей, у задней стенки', mat: 'zinc', prims: [bx([x, roof.box[1] - 40, roof.box[2] + 2, 40, 40, 2]), bx([x, roof.box[1] - 2, roof.box[2] + 2, 40, 2, 40])] });
+  for (const q of parts.find((p) => p.key === 'top')?.ties || []) { // уголки под наклонной крышей
+    const roof = parts.find((p) => p.key === 'top'), S = roof.wpoly, k = (S[2][1] - S[3][1]) / (S[2][0] - S[3][0]), at0 = S[3][1] + k * (q.x - S[3][0]), l = Math.hypot(1, k), nz = q.s * 1;
+    if (q.y == null) put({ name: 'Уголок мебельный 30×30', label: 'Уголок под скат', key: null, where: lc(q.where), mat: 'zinc', prims: [bx([q.s > 0 ? q.x : q.x - 2, at0 - 30 + Math.min(0, k * q.s * 2), q.z, 2, 30, 30])] });
+    put({ name: 'Уголок мебельный 30×30', label: 'Уголок под скат', key: null, where: lc(q.where), mat: 'zinc', count: q.y != null, prims: [bx([0, -2, 0, 30, 2, 30])], frame: { o: [q.x, at0, q.z + (nz < 0 ? 30 : 0)], A: [nz / l, (nz * k) / l, 0], B: [(-k) / l, 1 / l, 0], N: [0, 0, nz] } });
+  }
+  if (roof) {
+    // к стене крепят там, где шкаф до неё доходит: секции с отступом (короб, труба) пропускаем
+    let x = roof.wpoly ? 18 : roof.box[0]; const rows = m.sections.map((q, i) => { const a = x; x += q.w + (m.rules.t || 18); return { a, b: a + q.w, st: +q.step || 0, i }; }), lo = Math.min(...rows.map((q) => q.st)), run = [];
+    for (const q of rows) if (q.st === lo) { const l = run[run.length - 1]; if (l && l.i === q.i - 1) { l.b = q.b; l.i = q.i; } else run.push({ ...q }); }
+    const R = lo === Math.max(...rows.map((q) => q.st)) ? { a: roof.wpoly ? 0 : roof.box[0], b: roof.wpoly ? m.W : roof.box[0] + roof.box[3] } : run.sort((a, b) => b.b - b.a - (a.b - a.a))[0];
+    const S = roof.wpoly, under = (v) => (S ? S[3][1] + ((S[2][1] - S[3][1]) * v) / m.W : roof.box[1]);
+    for (let i = 0; i < nTip; i++) {
+      const x = R.a + 20 + (R.b - R.a - 80) * (nTip > 1 ? i / (nTip - 1) : 0.5), ry = Math.min(under(x), under(x + 40));
+      put({ name: TIP_HW, label: 'Уголок к стене', key: null, where: 'под крышей, у задней стенки', mat: 'zinc', prims: [bx([x, ry - 40, roof.box[2] + 2, 40, 40, 2]), bx([x, ry - 2, roof.box[2] + 2, 40, 2, 40])] });
+    }
   }
   return out;
 }

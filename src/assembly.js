@@ -9,7 +9,7 @@ const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&l
 
 // Сдвиг детали при разлёте: от центра изделия, фасады и ящики — вперёд.
 function explodeBox(p, c, k) {
-  const [x, y, z, w, h, d] = p.box;
+  const [x, y, z, w, h, d] = p.wbox || p.box;
   const cx = x + w / 2, cy = y + h / 2, cz = z + d / 2;
   let dx = (cx - c[0]) * k, dy = (cy - c[1]) * k * 0.6, dz = (cz - c[2]) * k;
   if (p.group === 'Фасады' || /Дверь|Фасад/.test(p.name)) dz += 450 * k * 2;
@@ -33,9 +33,12 @@ export function assemblySvg(m, built, { explode = 0.35, numbers = true } = {}) {
   for (const { p, b } of items) {
     const [x, y, z, w, h, d] = b;
     const P = (a, bb, cc) => iso(a, bb, cc);
-    const top = [P(x, y + h, z), P(x + w, y + h, z), P(x + w, y + h, z + d), P(x, y + h, z + d)];
-    const front = [P(x, y, z + d), P(x + w, y, z + d), P(x + w, y + h, z + d), P(x, y + h, z + d)];
-    const right = [P(x + w, y, z), P(x + w, y, z + d), P(x + w, y + h, z + d), P(x + w, y + h, z)];
+    // под скатом: верх детали слева (yl) и справа (yr) на разной высоте; у наклонной крыши — и низ
+    const wp = p.wpoly, fp = p.under && p.form?.p, side = (k) => (fp ? Math.max(...fp.filter((q) => (k ? q.x > w - 1 : q.x < 1)).map((q) => q.y), 0) : h);
+    const dy = y - (p.wbox || p.box)[1], yl = wp ? wp[0][1] + dy : y + side(0), yr = wp ? wp[1][1] + dy : y + side(1), bl = wp ? wp[3][1] + dy : y, br = wp ? wp[2][1] + dy : y;
+    const top = [P(x, yl, z), P(x + w, yr, z), P(x + w, yr, z + d), P(x, yl, z + d)];
+    const front = [P(x, bl, z + d), P(x + w, br, z + d), P(x + w, yr, z + d), P(x, yl, z + d)];
+    const right = [P(x + w, br, z), P(x + w, br, z + d), P(x + w, yr, z + d), P(x + w, yr, z)];
     for (const q of [...top, ...front, ...right]) { x0 = Math.min(x0, q[0]); y0 = Math.min(y0, q[1]); x1 = Math.max(x1, q[0]); y1 = Math.max(y1, q[1]); }
     const pts = (a) => a.map((q) => q.map((v) => v.toFixed(1)).join(',')).join(' ');
     const col = esc(p.color || '#ddd');

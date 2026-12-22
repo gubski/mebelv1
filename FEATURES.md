@@ -8,18 +8,18 @@ Status of every feature from the task list, judged by what the code does. The ID
 
 | Stage | Features | Done | Partial | Missing |
 |---|---|---|---|---|
-| 1 | 85 | 82 | 3 | 0 |
-| 2 | 76 | 35 | 29 | 12 |
+| 1 | 85 | 85 | 0 | 0 |
+| 2 | 76 | 40 | 26 | 10 |
 | 3 | 42 | 7 | 18 | 17 |
 
 ## CFG: levels and settings
 
 | ID | Stage | Status | Files | What is lacking / notes |
 |---|---|---|---|---|
-| CFG-1 | 1 | partial | cfg.js, levels.js, levelui.js, layout.js | Product → section → opening → drawer or door → part → hole, sections inside openings without limit; path, tree, double click, Esc. The two top levels, "set" and "project", are not there yet; they come with the kitchen batch. |
-| CFG-2 | 1 | partial | cfg.js, levelui.js | Defaults pass down, exceptions are marked, one click resets. Works inside one product, not yet from a set or project. |
+| CFG-1 | 1 | done | cfg.js, levels.js, levelui.js, roomset.js | Project → set → product → section → opening → drawer or door → part → hole. |
+| CFG-2 | 1 | done | cfg.js, roomset.js | Shared sizes pass down from the room or kitchen set; exceptions are kept, marked and reset with one click. |
 | CFG-3 | 1 | done | cfg.js stamp, levelui.js | Dot beside each value: standard, inherited, calculated, you, AI, read from a sketch, guessed. |
-| CFG-4 | 1 | partial | levelui.js, cfg.js scopes | This one / all alike / the whole product, with the number of parts. "This set" and "whole project" are missing. |
+| CFG-4 | 1 | done | levelui.js, roomset.js | This one / all alike / the whole product / the set / the whole room, with the number of modules. |
 | CFG-5 | 1 | done | cfg.js, aicmd.js | Locks hold against recalculation, AI, standards and presets. |
 | CFG-6 | 1 | done | layout.js, levelui.js |  |
 | CFG-7 | 2 | done | layout.js, formula.js, levelui.js | Limits, linked, allowed sizes, formula. |
@@ -38,13 +38,13 @@ Status of every feature from the task list, judged by what the code does. The ID
 
 | ID | Stage | Status | Files | What is lacking / notes |
 |---|---|---|---|---|
-| KIT-1 | 2 | partial | room.js | Shared worktop, plinth and heights in a room. Front lines are not aligned by a rule. |
-| KIT-2 | 2 | missing | room.js | The corner unit is a plain 900 mm cabinet. |
-| KIT-3 | 2 | partial | model.js, room.js | Units for sink, hob, oven, dishwasher, fridge and hood. No ventilation gaps. |
-| KIT-4 | 2 | partial | room.js | Butt joint in the corner, overhang, skirting. The cut-outs are only a note, not a real hole; no splashback. |
-| KIT-5 | 2 | partial | model.js | Tall units exist. No stacking and no connector bolts. |
-| KIT-6 | 2 | missing | - |  |
-| KIT-7 | 2 | partial | rules.js applyFronts | Handle-free profile and lower fronts. The side panels are not cut for the rail. |
+| KIT-1 | 2 | done | room.js, roomset.js | Shared heights, depths, plinth and worktop; fronts of all lower units end on one line. |
+| KIT-2 | 2 | done | corner.js, room.js | L-shaped, diagonal, blind and angled end units, left and right; fitted into the corner with filler strips. |
+| KIT-3 | 2 | done | rules.js, room.js | Units for appliances, air gap behind them and a vent grille in the plinth. Gaps are typical values until a real appliance model is chosen. |
+| KIT-4 | 2 | done | room.js, kitchen.js | Real worktop slabs with sink and hob cut-outs (own size possible), corner joint, splashback, end strips. |
+| KIT-5 | 2 | partial | kitchen.js | Tall units and connector bolts between cabinets. Stacking one unit on another is by hand only. |
+| KIT-6 | 2 | partial | slope.js, rules.js, corner.js | Sloped ceiling, angled end unit, section set back from the wall. Stepped depth at the front: only as two cabinets side by side. |
+| KIT-7 | 2 | done | rules.js golaCuts | Handle-free profiles with lowered fronts and cut-outs in the sides. |
 | KIT-8 | 3 | partial | model.js | Vanity units without siphon and pipe cut-outs. |
 | KIT-9 | 3 | done | rules.js buildIsland |  |
 | KIT-10 | 3 | missing | ai.js | Only AI from a photo, with your own key. |
