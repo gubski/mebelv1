@@ -155,7 +155,7 @@ export function createStdUI(api) {
   function put(std, ver, force = false) {
     let r = null;
     if (commit((m) => { r = applyStd(m, std, { ver, force }); }, { who: 'std' }) === false || !r) return;
-    note(`«${std.name}», версия ${ver}: изменено настроек ${r.set.length}.${r.kept.length ? ` Ваши значения оставлены: ${r.kept.map((p) => fieldName(p).toLowerCase()).join(', ')}.` : ''}`);
+    note(`«${std.name}», версия ${ver}: изменено настроек ${r.set.length}.${r.kept.length ? ` Ваши значения оставлены: ${r.kept.map((p) => `«${fieldName(p)}»`).join(', ')}.` : ''}`);
   }
 
   // ---------- варианты ----------
