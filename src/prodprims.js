@@ -26,5 +26,12 @@ export function productPrims(kind, over = null) {
     }
   }
   for (const e of b.extras || []) if (e.type === 'rail' && e.x1 > e.x0) out.push({ t: 'c', m: 'steel', o: [e.x0, e.y, e.z], r: 12, r2: 12, h: e.x1 - e.x0, ax: 'x' });
+  const cyl = (x, y, z, r, h) => out.push({ t: 'c', m: 'steel', o: [x, y, z], r, r2: r, h, ax: 'y' });
+  if (m.frame) for (const e of b.extras || []) {
+    if (e.type === 'leg') cyl(e.x, 0, e.z, e.r || 20, e.h);
+    if (e.type === 'pole') { cyl(e.x, 12, e.z, 38, e.h - 12); cyl(e.x, 0, e.z, e.base, 12); }
+    if (e.type === 'hook') { out.push({ t: 'b', m: 'handle', s: [e.x - 8, e.y - 45, e.z, 16, 60, 6], r: 2 }, { t: 'b', m: 'handle', s: [e.x - 5, e.y - 40, e.z + 6, 10, 10, 34], r: 3 }); }
+    if (e.type === 'slab') out.push({ t: 'b', m: `${e.color}${e.soft ? '|fabric' : ''}`, s: e.box, r: e.soft || 2 });
+  }
   return { prims: out, size: [m.W, m.H, m.D], place: m.rules?.base === 'none' ? 'wall' : 'floor' };
 }

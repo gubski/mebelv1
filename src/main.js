@@ -1,4 +1,5 @@
 import { slopeLine, slopeOn, slopeWhy } from './slope.js';
+import { FRAMES, frameOf } from './frames.js';
 import { cornerOf, setCornerKind, twoWalls, CORNER_KINDS } from './corner.js';
 import { lang, setLang, tr } from './i18n.js';
 import { ISLAND_ENDS, ISLAND_DEFAULT, FRONT_STYLES, HANDLES, HW_SYSTEMS, BACK_MODES, exampleWardrobe, newProduct, migrate, compartment, newId, presetSection, TEXTURES, splitFinish, joinFinish, effTex, LIB_TEX_NAMES, DOOR_SYSTEMS, DOOR_MECH, HANDLE_DIRS, DECORS, BRAND_DECORS, linkDecorPhotos, FILLS, FRONTS, BASES, TOPS_MIN, PRODUCTS, SECTION_PRESETS, DEFAULT_RULES, DEFAULT_TABLE, DEFAULT_FREE, productOptions, normalizeFree, fromBasis } from './model.js';
@@ -782,6 +783,7 @@ function secHtml(s, si) {
         ${m.type === 'cabinet' && !m.island ? `<label title="Короб, труба или колонна за секцией: секция станет мельче, фасады останутся на одной линии">Отступ от стены, мм<input type="number" min="0" data-act="sec-step" data-s="${si}" value="${Math.round(s.step || 0)}"></label>
         ${m.rules.doors === 'slide' ? '' : `<label title="Секция мельче остальных спереди: её фасады отступают вглубь, соседняя секция выступает">Мельче спереди, мм<input type="number" min="0" data-act="sec-stepf" data-s="${si}" value="${Math.round(s.stepF || 0)}"></label>`}` : ''}
       </div>
+      ${m.type === 'cabinet' && !m.island ? `<label class="tog" title="Место для ног, стиральной машины, велосипеда: у секции нет дна и цоколя, перегородки стоят на полу"><input type="checkbox" data-act="sec-knee" data-s="${si}" ${s.knee ? 'checked' : ''} ${m.slope || m.rules.base === 'none' ? 'disabled' : ''}> Без дна, до пола</label>` : ''}
       <div class="comps">
         ${s.comps.map((c, ci) => ({ c, ci })).reverse().map(({ c, ci }) => `
         <div class="comp">
@@ -888,8 +890,9 @@ const HMODE = {
   plan: { h: ['Перетащите план квартиры —', 'получите комнаты с размерами'], p: 'План от застройщика, скан или PDF. Каждую комнату потом можно обставить.', a: [['file', 'Выбрать план']] },
 };
 // плитки «Или начните с готового»: группы разделов каталога
-const HCATS = [['Шкафы и гардеробные', ['Шкафы', 'Гардеробная']], ['Кухни', ['Кухня: нижние', 'Кухня: верхние', 'Кухня: пеналы и острова']], ['Прихожие', ['Прихожая']],
-  ['Спальня и гостиная', ['Спальня', 'Гостиная']], ['Ванная, офис, детская', ['Ванная', 'Офис', 'Детская']], ['Столы', ['Столы']]];
+const HCATS = [['Шкафы и гардеробные', ['Шкафы', 'Гардеробная', 'Прихожая']], ['Кухни', ['Кухня: нижние', 'Кухня: верхние', 'Кухня: пеналы и острова']], ['Спальня и кровати', ['Спальня', 'Кровати']],
+  ['Гостиная и стеллажи', ['Гостиная', 'Стеллажи и полки']], ['Столы и рабочее место', ['Столы', 'Рабочее место', 'Офис']], ['Ванная и детская', ['Ванная', 'Детская']],
+  ['Хозяйство и питомцы', ['Хозяйство и питомцы']], ['Магазин, кафе, панели', ['Магазин и кафе', 'Панели и перегородки']]];
 const home = { mode: 'piece', q: '', list: [] };
 function homeFile(f) {
   if (!f) return;
@@ -973,7 +976,7 @@ function drawHome() {
     const hc = e.target.closest('[data-hcat]');
     if (hc) {
       st.querySelectorAll('[data-hcat]').forEach((x) => x.setAttribute('aria-pressed', x === hc));
-      showCat(HCATS[+hc.dataset.hcat][1][0]); return;
+      showCat(HCATS[+hc.dataset.hcat][1]); return;
     }
     const b = e.target.closest('[data-st],[data-st-kind]');
     if (!b) return;
@@ -981,7 +984,7 @@ function drawHome() {
       kind = b.dataset.stKind;
       st.querySelectorAll('.cat-card').forEach((x) => x.classList.toggle('on', x === b));
       const P = PRODUCTS[kind], f = st.querySelector('.st-size');
-      f.W.value = P.W; f.H.value = P.H; f.D.value = P.D;
+      for (const k of ['W', 'H', 'D']) { const [lo, hi] = P.lim?.[k] || [50, 6000]; f[k].min = Math.min(lo, P[k]); f[k].max = Math.max(hi, P[k]); f[k].value = P[k]; } // пределы — свои у каждого изделия
       f.querySelector('h3').textContent = `${P.name}: размеры, мм`;
       f.hidden = false; f.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); f.W.focus();
       return;
@@ -1274,7 +1277,15 @@ function constrHtml() {
 }
 const doorSysHtml = () => `<label>Двери<select data-act="rule-s" data-k="doors">${opt(DOOR_SYSTEMS, m.rules.doors)}</select></label>
   ${m.rules.doors === 'slide' ? `<label>Дверей-купе (0 — сами)<input type="number" min="0" max="6" data-act="rule" data-k="slideN" value="${m.rules.slideN}"></label>` : ''}`;
-const tableHtml = () => { const r = m.rules; return `<div class="dims two">${numIn('Толщина столешницы', 'topT', r.topT)}${numIn('Отступ опор от края', 'legInset', r.legInset)}${numIn('Высота царги (0 — нет)', 'modesty', r.modesty)}${numIn('Отступ царги от заднего края', 'modestyInset', r.modestyInset)}</div>`; };
+// Рамные изделия (frames.js): кровати, вешалки, фигурные столы — у каждого вида свои размеры
+function frameHtml() {
+  const F = FRAMES[m.frame.k], o = frameOf(m), at = (k) => `data-act="frame" data-k="${k}"`, E = Object.entries(F.opts);
+  return `<div class="dims two">${E.filter(([, q]) => !q.flag).map(([k, q]) => (q.list ? `<label>${q.label}<select ${at(k)}>${opt(q.list, o[k])}</select></label>` : `<label title="${q.a}–${q.b}">${q.label}<input type="number" min="${q.a}" max="${q.b}" ${at(k)} value="${o[k]}"></label>`)).join('')}
+    ${numIn('Толщина плит', 't', m.rules.t)}${['table', 'desk'].includes(m.frame.k) ? numIn('Толщина столешницы', 'topT', m.rules.topT) : ''}</div>
+    ${E.filter(([, q]) => q.flag).map(([k, q]) => `<label class="tog"><input type="checkbox" ${at(k)} ${o[k] ? 'checked' : ''}> ${q.label}</label>`).join('')}
+    <label>Крепёж корпуса<select data-act="rule-s" data-k="joint">${opt(JOINTS, m.rules.joint || 'confirmat')}</select></label>`;
+}
+const tableHtml = () => { if (m.frame) return frameHtml(); const r = m.rules; return `<div class="dims two">${numIn('Толщина столешницы', 'topT', r.topT)}${numIn('Отступ опор от края', 'legInset', r.legInset)}${numIn('Высота царги (0 — нет)', 'modesty', r.modesty)}${numIn('Отступ царги от заднего края', 'modestyInset', r.modestyInset)}</div>`; };
 const styleMore = () => more('style', `Фасады и ручки: ${esc(FRONT_STYLES[m.style.front]?.name || '')}, ${esc((HANDLES[m.style.handle]?.name || '').toLowerCase())}`, styleHtml(m.style, styleAttr, { compact: true }));
 // Blum: какие направляющие брать и нагрузка на ящик — от неё зависит артикул
 const blumOpts = () => { const r = m.rules; return `<div class="dims two"><label>Направляющие Blum<select data-act="rule-s" data-k="blumRun">${opt(BLUM_RUNS, r.blumRun === 'tandem' ? 'tandem' : 'movento')}</select></label><label>Нагрузка на ящик, кг<input type="number" min="0" max="70" data-act="rule" data-k="drawerKg" value="${+r.drawerKg || ''}" placeholder="до ${r.blumRun === 'tandem' ? 30 : 40}"></label></div>`; };
@@ -1305,11 +1316,11 @@ function productHtml() {
     <label class="kindsel">Вид изделия<select data-act="kind" aria-label="Изделие">${productOptions(m.kind)}</select></label>
     ${dims}${cornerHtml()}${islandHtml()}${isCab ? STDU.prodRow() : ''}
     ${cap('Материалы')}
-    ${matCard('body', isCab || isFree || isCor ? 'Корпус' : 'Опоры и царга')}${matCard('front', isCab || isFree || isCor ? 'Фасады' : 'Столешница')}
+    ${matCard('body', isCab || isFree || isCor ? 'Корпус' : m.frame ? FRAMES[m.frame.k].mats[0] : 'Опоры и царга')}${matCard('front', isCab || isFree || isCor ? 'Фасады' : m.frame ? FRAMES[m.frame.k].mats[1] : 'Столешница')}
     ${islandColors((k, name) => matCard(k, name))}
     <div class="row2"><button data-mk-act="replace" title="Все детали с одним материалом получат другой">Заменить материал…</button></div>
     ${isCab ? shareHtml() + styleMore() + hwSysMore() : isCor ? styleMore() : ''}
-    ${isCab ? more('constr', 'Конструкция: основание, верх, задняя стенка, крепёж', constrHtml() + doorSysHtml()) : isCor ? more('constr', 'Конструкция: основание, верх, крепёж', cornerConstr()) : !isFree ? more('constr', 'Конструкция стола', tableHtml()) : ''}
+    ${isCab ? more('constr', 'Конструкция: основание, верх, задняя стенка, крепёж', constrHtml() + doorSysHtml()) : isCor ? more('constr', 'Конструкция: основание, верх, крепёж', cornerConstr()) : !isFree ? (m.frame ? `<h3>Устройство</h3>${tableHtml()}` : more('constr', 'Конструкция стола', tableHtml())) : ''}
     ${cap('Сводка')}
     <dl class="kv">
       ${isCab ? `<dt>Секций</dt><dd>${s.sections}</dd><dt>Дверей</dt><dd>${s.doors}</dd><dt>Ящиков</dt><dd>${s.drawers}</dd>` : ''}
@@ -1869,6 +1880,8 @@ document.addEventListener('change', (e) => {
   if (a === 'slope-side') commit((m) => { if (!el.value) delete m.slope; else m.slope = { side: el.value, h: m.slope?.h || Math.max(300, Math.round((m.H * 0.75) / 10) * 10) }; });
   if (a === 'slope-h') { if (v >= 300 && v < m.H) commit((m) => { m.slope.h = v; }); else { showNote(`Низкая сторона — от 300 мм и меньше высоты изделия (${Math.round(m.H)} мм).`); renderSpecs(); } }
   if (a === 'sec-stepf') { const x = parseFloat(el.value) || 0, max = Math.round(m.D - 200); if (m.slope) { showNote('Под скатом все секции одной глубины спереди.'); renderSpecs(); } else if (x >= 0 && x <= max) commit((m) => { const s = m.sections[+el.dataset.s]; if (x > 0) s.stepF = x; else delete s.stepF; }); else { showNote(`Секцию можно сделать мельче на 0–${max} мм.`); renderSpecs(); } }
+  if (a === 'sec-knee') commit((m) => { const s = m.sections[+el.dataset.s]; if (el.checked) { s.knee = true; if (m.rules.backMode && m.rules.backMode !== 'nail') m.rules.backMode = 'nail'; } else delete s.knee; });
+  if (a === 'frame') { const k = el.dataset.k, q = FRAMES[m.frame?.k]?.opts[k]; if (q) { const x = q.flag ? +el.checked : q.list ? el.value : parseFloat(el.value); if (typeof x === 'number' && !q.flag && !(x >= q.a && x <= q.b)) { showNote(`${q.label}: от ${q.a} до ${q.b}.`); renderSpecs(); } else commit((m) => { m.frame[k] = x; }); } }
   if (a === 'sec-step') { const max = Math.round(m.D - 150); if (v >= 0 && v <= max) commit((m) => { const s = m.sections[+el.dataset.s]; if (v > 0) { s.step = v; if (m.rules.backMode && m.rules.backMode !== 'nail') { m.rules.backMode = 'nail'; showNote('Задняя стенка стала накладной: у секций разная глубина.'); } } else delete s.step; }); else { showNote(`Отступ от стены — от 0 до ${max} мм.`); renderSpecs(); } }
   // другое изделие из списка: новое с обычными размерами, прежнее вернёт ↶
   if (a === 'kind') {
@@ -1901,7 +1914,7 @@ document.addEventListener('change', (e) => {
     const s = m.sections[+el.dataset.s];
     const front = s.comps.some((c) => c.front === 'door') ? 'door' : 'open';
     s.comps = presetSection(el.value, front, s.leaves).comps;
-    s.preset = el.value;
+    s.preset = el.value; if (SECTION_PRESETS[el.value]?.knee) s.knee = true; else delete s.knee;
   });
   if (a === 'add-sec' && el.value) commit((m) => {
     let s;
@@ -2354,7 +2367,7 @@ const RULE_LABELS = {
 };
 function openRules() {
   const defs = m.type === 'table' ? DEFAULT_TABLE : m.type === 'free' ? DEFAULT_FREE : DEFAULT_RULES;
-  const keys = Object.keys(defs).filter((k) => typeof defs[k] === 'number' && RULE_LABELS[k]);
+  const keys = Object.keys(defs).filter((k) => typeof defs[k] === 'number' && RULE_LABELS[k] && !(m.frame && ['legInset', 'modesty', 'modestyInset', ...(['table', 'desk'].includes(m.frame.k) ? [] : ['topT'])].includes(k)));
   openModal('Правила построения', `<div class="rules">${keys.map((k) => numIn(`${RULE_LABELS[k]}, мм`, k, m.rules[k])).join('')}</div>
     <div class="row2"><button data-act="rules-reset">Сбросить</button><button data-act="close" class="pri">Готово</button></div>`);
   modal.onclick = (e) => { if (e.target.dataset.act === 'rules-reset') { commit((m) => { m.rules = { ...defs, ...(PRODUCTS[m.kind]?.rules || {}) }; }); openRules(); } };
@@ -2380,8 +2393,8 @@ function openWizard(kind = 'wardrobe', form = false) {
     ${f('leaves', 'Створок на секцию', P.sections[0][1])}
     <label>Двери<select name="doors"><option value="1">Да</option><option value="">Без дверей</option></select></label>
     ${f('t', 'Толщина ЛДСП, мм', 18)}` : ''}
-    <label>${isCab || isCor || P.type === 'free' ? 'Корпус' : 'Опоры'}<select name="body">${opt(DECORS, 'white')}</select></label>
-    <label>${isCab || isCor || P.type === 'free' ? 'Фасады' : 'Столешница'}<select name="front">${opt(DECORS, 'white')}</select></label>
+    <label>${isCab || isCor || P.type === 'free' ? 'Корпус' : P.frame ? FRAMES[P.frame.k].mats[0] : 'Опоры'}<select name="body">${opt(DECORS, P.decor?.body || 'white')}</select></label>
+    <label>${isCab || isCor || P.type === 'free' ? 'Фасады' : P.frame ? FRAMES[P.frame.k].mats[1] : 'Столешница'}<select name="front">${opt(DECORS, P.decor?.front || 'white')}</select></label>
     <div class="row2 full"><button type="button" data-act="close">Отмена</button><button class="pri">Создать</button></div>
   </form>`);
   $('#wkind').onchange = (e) => openWizard(e.target.value, true);

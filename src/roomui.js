@@ -5,7 +5,7 @@
 import { createNavHelp } from './navhelp.js';
 import { cornerOf, cornerTop, mirrorPts } from './corner.js';
 import { SCOPES, applySet, countOf, fieldOf, kitOf, markOwn, ownOf, planSet, scopesOf, setFields, setValue } from './roomset.js';
-import { ROOM_TYPES, APPLIANCES, OPENINGS, wallName, wallOf, quadOf, intoNiche, newRoom, nextSpot, addItem, dimsOf, itemName, wallLen, spanOf, placeOf, xf, xfBox, itemBox, itemFrom, isFlat, moveItem, roomFloor, eggerFloors, applyRoomStyle, ROOM_STYLE0, cutOf, stackOn, stackWhy } from './room.js';
+import { ROOM_TYPES, APPLIANCES, OPENINGS, wallName, wallOf, quadOf, intoNiche, newRoom, nextSpot, addItem, dimsOf, itemName, wallLen, spanOf, placeOf, xf, xfBox, itemBox, itemFrom, isFlat, moveItem, roomFloor, eggerFloors, applyRoomStyle, ROOM_STYLE0, cutOf, stackOn, stackWhy, rowOf } from './room.js';
 import { newId, PRODUCTS, CATEGORIES, splitFinish, FRONT_STYLES, HANDLES } from './model.js';
 import { styleHtml, hwSysHtml } from './styleui.js';
 import { decorInfo } from './rules.js';
@@ -455,7 +455,7 @@ export function createRoomUI({ host, get, commit, tpl, onEdit, onSelect, notify,
     if (t.dataset.slot) { paintThing(t.dataset.slot, t.dataset.v); return; }
     if (t.dataset.rswap) { swapThing(t.dataset.rswap); return; }
     if (t.dataset.radd !== undefined) { addFrom(ROOM_TYPES[RM.roomType].catalog[t.dataset.radd][+t.dataset.i]); return; }
-    if (t.dataset.raddK) { const P = PRODUCTS[t.dataset.raddK]; addFrom({ k: t.dataset.raddK, level: P.rules?.base === 'none' ? 'wall' : 'floor' }); return; }
+    if (t.dataset.raddK) { addFrom(rowOf(t.dataset.raddK)); return; }
     if (t.dataset.raddA) { addFrom({ a: t.dataset.raddA }); return; }
     if (t.dataset.rsel) { if (e.target.closest('button')) return; onSelect(t.dataset.rsel === sel ? null : t.dataset.rsel); return; }
     if (t.dataset.rstyle) { const k = t.dataset.rstyle, v = t.dataset.v; commit((RM) => { RM.style = { ...(RM.style || ROOM_STYLE0), [k]: v }; if (fieldOf(k)) said(RM, 'all', k, v); else RM.items.forEach((x) => { if (x.m) applyRoomStyle(x.m, { [k]: v }); }); }); return; }

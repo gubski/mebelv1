@@ -120,7 +120,7 @@ export function holeClashes(p, holes, tol = 0.6) {
 }
 
 // ---------- Крепёж ----------
-const fixable = (p) => !p.prism && !p.tilt && !p.adjustable && !p.buy && !p.order && p.mat !== 'back' && p.mat !== 'glass' && !isFront(p) && p.group !== 'Ящики';
+const fixable = (p) => !p.held && !p.prism && !p.tilt && !p.adjustable && !p.buy && !p.order && p.mat !== 'back' && p.mat !== 'glass' && !isFront(p) && p.group !== 'Ящики';
 // → { bare: стыки без крепежа, loose: детали, которые ни к чему не прикручены }
 export function looseJoints(m, built) {
   if (m.basisHw) return { bare: [], loose: [] };
@@ -157,6 +157,7 @@ export function bareEdges(m, parts, need = 0.01) {
     if (p.prism || p.tilt || p.buy || p.order || p.sheet === 'МДФ' || p.mat === 'back' || p.mat === 'top' || noEdgeMat(p) || p.outline || /купе/.test(p.name) || /^(fascia-b|fill-[lr]-b)$/.test(p.key)) continue; // последние два — скрытые подкладки
     for (const f of edgeFaces(p)) {
       if (p.edges[f.i] >= need - 0.001 || p.hid?.includes(f.i)) continue;
+      if (m.slope && p.key !== 'top' && (f.ax === 1 && f.s > 0 || f.ax === 0 && /shelf/.test(p.key))) continue; // под скатом край упирается в наклонную крышу
       const seen = f.ax === 2 ? f.s > 0 : f.ax === 0 ? true : f.s > 0 && p.box[1] + p.box[4] < SEEN_TOP && m.rules?.base !== 'none';
       if (seen && openShare(p, f, parts) > 0.34) out.push({ p, i: f.i, ax: f.ax, s: f.s });
     }

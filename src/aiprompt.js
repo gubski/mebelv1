@@ -42,7 +42,7 @@ export function checkRequest(m, built, issues) {
   return `Проверь изделие.\n\n${modelSummary(m, built, issues)}\n\nНа картинке — вид изделия в 3D из программы.`;
 }
 
-export const KINDS = Object.keys(PRODUCTS).filter((k) => ['cabinet', 'table'].includes(PRODUCTS[k].type) && k !== 'islandRound');
+export const KINDS = Object.keys(PRODUCTS).filter((k) => ['cabinet', 'table'].includes(PRODUCTS[k].type) && k !== 'islandRound' && !PRODUCTS[k].ext);
 
 export const DESCRIBE_SYSTEM = `Ты технолог корпусной мебели. По фото или эскизу опиши изделие так, чтобы программа построила его по своим правилам. Размеры в мм.
 kind — ближайший вид изделия из каталога программы: ${KINDS.map((k) => `${k} (${PRODUCTS[k].name})`).join(', ')}.

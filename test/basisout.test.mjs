@@ -57,7 +57,7 @@ export function compare(title, parts, file, sh = null) { // sh — на скол
   for (const p of real) {
     const w0 = want(p), w = { ...w0, box: w0.box.map((v, i) => v - (sh?.[i % 3] || 0)) }, g = got.map((s) => [Math.max(...s.box.map((v, i) => Math.abs(v - w.box[i]))) + (s.name === (p.label || p.name) ? 0 : 0.5), s]).sort((a, b) => a[0] - b[0])[0];
     if (!g || g[0] > (p.tilt && p.face?.bev ? 12 /* клин срезан пазом, габарит заготовки больше */ : p.prism ? 0.4 : p.face || p.tilt || p.at ? 0.3 : sh ? 0.12 /* при чтении — до 0,1 мм */ : 0.01)) { bad.push(`${title} «${p.name}» ${p.key}: место отличается на ${g?.[0].toFixed(2)} мм`); continue; }
-    if (Math.abs(g[1].vol - w.vol) > Math.max(60, w.vol * (p.prism ? 0.008 : 0.004)) /* дуги в файле точные, у нас — ломаные */) bad.push(`${title} «${p.name}» ${p.key}: объём ${Math.round(g[1].vol)} вместо ${Math.round(w.vol)}`);
+    if (Math.abs(g[1].vol - w.vol) > Math.max(60, w.vol * (p.prism ? 0.008 : /скат/.test(title) ? 0.012 /* скошенный торец при чтении остаётся прямым — об этом говорит сообщение */ : 0.004)) /* дуги в файле точные, у нас — ломаные */) bad.push(`${title} «${p.name}» ${p.key}: объём ${Math.round(g[1].vol)} вместо ${Math.round(w.vol)}`);
     if (!g[1].closed) bad.push(`${title} «${p.name}» ${p.key}: контур не замкнут`);
   }
   return bad;
@@ -136,7 +136,7 @@ test('ломаная → дуги: прямоугольник и шестиуг�
 // туда и обратно: файл → «С нуля» → те же тела; без правок — тот же файл деталь в деталь; с правкой — правка на месте
 const again = (m, b, title) => {
   const f1 = send(m, b), m2 = fromBasis(b3dToParts(readB3D(f1))), b2 = make(m2), f2 = send(m2, b2);
-  const s1 = solids(f1).filter((s) => s.ty === 4002), s2 = solids(f2), bad = compare(`${title}: чтение`, b2.parts, f2, m2.b3dShift || [0, 0, 0]), k = (s) => JSON.stringify([s.name, s.box.map((v) => Math.round(v * 10) / 10), Math.round(s.vol / 100), s.cuts.length, s.butts.length, s.els.length]);
+  const s1 = solids(f1).filter((s) => s.ty === 4002), s2 = solids(f2), bad = compare(`${title}${m.slope ? ' (скат)' : ''}: чтение`, b2.parts, f2, m2.b3dShift || [0, 0, 0]), k = (s) => JSON.stringify([s.name, s.box.map((v) => Math.round(v * 10) / 10), Math.round(s.vol / 100), s.cuts.length, s.butts.length, s.els.length]);
   if (JSON.stringify(s1.map(k).sort()) !== JSON.stringify(s2.map(k).sort())) bad.push(`${title}: второй файл отличается от первого`);
   return bad;
 };

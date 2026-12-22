@@ -109,6 +109,23 @@ export const ROOM_TYPES = {
     'Для плана': [appl('armchair'), { k: 'coffee', level: 'free', name: 'Столик' }],
   } },
 };
+// Изделия второй части каталога (catalog.js) — отдельными группами в подходящих помещениях
+const MORE = {
+  kitchen: { 'Ещё нижние': 'kbDrawer2doors kb2drawer2door kbInner kbBasket kbCutlery kbWide3 kbSinkDrawer kbSinkWaste kbHob900 kbWasher kbWasherDoor kbWine kbOpen kbTrays kbShallow', 'Ещё верхние и пеналы': 'kwHigh kwTop kwTwoTier kwMicro kwLedBottom kwOpenLong kwWine kwPlate kwAluLift kt400 kt300 ktDrawers ktOvenDoor ktCoffee ktBar ktUtility', 'Столы и острова': 'tbRound tbPill tbSoft tbBook tbBarWall islandDrawers islandBar cartKitchen' },
+  living: { 'Тумбы и стенки': 'tv3drawer tvFluted tvStep tvWall3 livingWall livingShelf fireplace barTall vinyl sideReeded windowSeat radScreen', 'Стеллажи и полки': 'rackAsym rackLed rackDoorsMix cubes2x4 cubes5x5 stairRack zigzagRack wineRack shelfPicture shelfLong pnDivider pnScreen', 'Столики': 'tbCoffeeRound tbCoffeeShelf tbCoffeePill tbC tbNest tbSideRound tbConsoleHalf' },
+  bedroom: { 'Кровати': 'bed90 bed120 bed140 bed160p bed180 bed160box bedHigh bedLow dayBed bedDrawers', 'Комоды и столики': 'chest6 chest7 chestFluted chestNiche vanity1 vanityTall bedside3 bedsideShelf bedBench', 'Ещё шкафы': 'w2drawers w4door wOpenEnd wFluted wAlu wVanity wBedBridge coupeMirror wCornerL' },
+  hall: { 'Вешалки и скамьи': 'hallPanel hallPanelSeat hallPlanks hallHooks hallRack benchShelf benchBack', 'Ещё для прихожей': 'hallBench hallNarrow hallOpenShoes shoeSlim shoeTall shoeBench hallConsole umbrella' },
+  kids: { 'Кровати': 'kidBed kidBunk kidLoft kidLoftLow', 'Игрушки и книги': 'kidToyBox kidToyDrawers kidFrontBooks kidStairs kidTable kidTableRound kidWard2 kidDesk kidDeskShelves cubes2x2' },
+  office: { 'Столы': 'deskR desk2 deskHutch deskSteel deskCornerL deskCornerR ofConf ofRound', 'Ещё для кабинета': 'ofTall2 ofGlass ofLocker ofPrinter ofMobile ofFiles ofCoffee ofMail pnDivider' },
+  dressing: { 'Ещё секции': 'walkDouble walkTrousers walkBasket walkSmall walkBags walkMirror walkLed walkVanity', 'Острова': 'walkIslandGlass walkIslandShoes' },
+  dining: { 'Столы': 'tbRound tbOval tbPill tbSoft tbSteel tbCross tbLong', 'Буфеты': 'sideShaker sideReeded sideTall barTall wineRack high2' },
+  bath: { 'Ещё для ванной': 'baOpenLow baSideDrawers baReeded baSmall baMirrorLed baMirrorOne baPencilWall baPencilOpen baTowels baBench baWasher2' },
+  laundry: { 'Хозяйство': 'utBroom utLaundry utPantry utTools utRecycle utLaundryBox kbWasher baWasher2' },
+  balcony: { 'Ещё для балкона': 'utBalcony utBalconyLow utPlanter utPots utPlantStair benchShelf' },
+};
+// строка каталога помещения для любого изделия
+export const rowOf = (k) => { const P = PRODUCTS[k]; return { k, level: P.free ? 'free' : P.rules?.base === 'none' ? 'wall' : 'floor', ...(P.sink ? { sink: true } : {}), ...(P.hob ? { hob: true } : {}) }; };
+for (const [t, gs] of Object.entries(MORE)) for (const [g, ks] of Object.entries(gs)) ROOM_TYPES[t].catalog[g] = ks.split(' ').map(rowOf);
 
 export const WALLS = { b: 'Задняя стена', l: 'Левая стена', r: 'Правая стена', f: 'Передняя стена' };
 export const OPENINGS = { window: 'Окно', door: 'Дверь', arch: 'Проём', niche: 'Ниша' };
@@ -205,13 +222,13 @@ export function itemFrom(R0, c) {
     if (R0.style) applyRoomStyle(m, R0.style);
     it.level = c.level === 'wall' ? 'wall' : 'floor';
     // кухонные нижние модули в комнате: одна общая столешница на все, у модуля — крыша ЛДСП
-    if (kit && it.level === 'floor' && it.wall !== 'free' && P.rules?.top === 'countertop') {
+    if (kit && it.level === 'floor' && it.wall !== 'free' && P.rules?.top === 'countertop' && (!P.ext || /^Кухня/.test(P.cat))) {
       m.rules.top = 'panel';
       m.H = kitOf(R0).baseH - R0.worktop.T;
       it.underTop = true;
     }
     if (kit && it.level === 'floor' && c.k === 'kitchenPencil') m.H = Math.min(R0.room.H - 300, 2100);
-    if (it.level === 'wall') it.y = c.y ?? (R0.roomType === 'kitchen' ? kitOf(R0).upperY : 1400);
+    if (it.level === 'wall') it.y = c.y ?? (P.y != null ? Math.max(0, Math.min(P.y, R0.room.H - m.H)) : null) ?? (R0.roomType === 'kitchen' ? kitOf(R0).upperY : 1400);
     it.m = m;
     inheritSet(R0, it);
   }

@@ -2,6 +2,7 @@
 // Каждая находка: id, уровень, текст, «почему», детали для подсветки и готовые исправления.
 // Чистые функции: исправление получает модель и меняет её на месте.
 
+import { FRAMES, frameOf, frameSpans } from './frames.js';
 import { blumParts } from './blum.js';
 import { PRODUCTS, ACCESSORIES, INNER_SLOT, newId, runGap } from './model.js';
 import { baseH, topH, topDepth, cabW, solve, innerHeight, innerWidth, openings, setNodeSize } from './layout.js';
@@ -32,7 +33,7 @@ export function check(m, built, layoutWarnings = []) {
   // 1. Габариты: совсем нереальные — ошибка, необычные для этого изделия — предупреждение.
   for (const k of m.type === 'free' ? [] : ['W', 'H', 'D']) {
     const v = m[k];
-    if (v < 100) {
+    if (v < Math.min(100, m.frame && lim ? lim[k][0] : 100)) {
       add({ id: `dim-${k}`, level: 'error', text: `${DIM[k]} ${R(v)} мм — так мало мебель не бывает.`, why: 'Меньше 100 мм не поместится даже корпус из двух стенок.', fixes: lim ? [{ label: `${DIM[k]} ${lim[k][0]} мм`, apply: (m) => { m[k] = lim[k][0]; } }] : [] });
     } else if (lim && (v < lim[k][0] || v > lim[k][1])) {
       const to = v < lim[k][0] ? lim[k][0] : lim[k][1];
@@ -42,6 +43,7 @@ export function check(m, built, layoutWarnings = []) {
 
   if (m.type !== 'free') checkNiche(m, add);
   if (m.type === 'cabinet') checkCabinet(m, add, keysOf, parts);
+  else if (m.frame) checkFrame(m, built, add);
   else if (m.type === 'table') checkTable(m, add);
   else if (m.type === 'free') checkFree(m, add);
 
@@ -202,7 +204,7 @@ function checkRunners(m, parts, add) {
     const kd = a.key.replace(/-side-l$/, ''), b = parts.find((p) => p.key === `${kd}-side-r`), M = at(m, kd); if (!b) continue;
     const y = a.box[1] + a.box[4] / 2, zF = a.box[2] + a.box[5], near = (x, left) => vert.filter((v) => v.box[1] <= y && v.box[1] + v.box[4] >= y && (left ? v.box[0] + v.box[3] <= x + 1 : v.box[0] >= x - 1)).sort((p, q) => (left ? q.box[0] - p.box[0] : p.box[0] - q.box[0]))[0];
     const L = near(a.box[0], true), Q = near(b.box[0] + b.box[3], false); if (!L || !Q) continue;
-    const back = Math.max(L.box[2], Q.box[2], backZ(m.rules)), free = zF - back, W = b.box[0] + b.box[3] - a.box[0], keys = [a.key, b.key];
+    const back = Math.max(L.box[2], Q.box[2], backZ(m.rules, m)), free = zF - back, W = b.box[0] + b.box[3] - a.box[0], keys = [a.key, b.key];
     const si = a.sec ?? 0, s = m.sections[si], C = nodeName(kd);
     if (a.run > free + 0.5) hit(`run-deep-${si}`, { level: 'error', text: `${C}: направляющие ${a.run} мм не помещаются, свободной глубины ${R(free)} мм.`, why: 'Короче 250 мм обычных направляющих не бывает. Нужна секция глубже или полки вместо ящиков.', fixes: [
       ...(s?.stepF || s?.step ? [{ label: 'Секция на всю глубину', apply: (m) => { delete m.sections[si].stepF; delete m.sections[si].step; } }] : [])] }, a.key);
@@ -269,7 +271,7 @@ function checkCabinet(m, add, keysOf, partList) {
     if (s.w < 100) {
       add({ id: `sec-narrow-${si}`, level: 'error', text: `${S}: ширина ${R(s.w)} мм — внутрь ничего не поместится.`, keys: keysOf(inSec),
         fixes: [...(n > 1 ? [{ label: `Убрать секцию ${si + 1}`, apply: (m) => { spliceSections(m, si, 1); } }] : []), { label: 'Разрешить тянуться', apply: unfixAll }] });
-    } else if (s.w < 250) {
+    } else if (s.w < 250 && s.comps.some((c) => c.front !== 'open')) { // открытая ниша под бутылки и полотенца узкой быть может
       add({ id: `sec-narrow-${si}`, text: `${S}: ширина ${R(s.w)} мм — очень узкая.`, keys: keysOf(inSec) });
     }
     if (s.w > 900 && t <= 18 && s.comps.length > 1) {
@@ -282,8 +284,8 @@ function checkCabinet(m, add, keysOf, partList) {
     const joined = s.joinNext || m.sections[si - 1]?.joinNext;
     const hasDoor = r.doors !== 'slide' && !joined && s.comps.some((c) => c.front === 'door');
     if (hasDoor) {
-      const leaf = (s.w + t - r.gap * s.leaves) / s.leaves;
       const doors = keysOf((p) => inSec(p) && p.name === 'Дверь');
+      const leaf = (s.w + t - r.gap * s.leaves) / s.leaves / (partList.some((p) => p.mech === 'fold' && doors.includes(p.key)) ? 2 : 1); // складная — из двух половин
       // подъёмные и откидные двери бывают широкими — у них петли по длинной стороне
       const sideways = !doors.length || partList.filter((p) => doors.includes(p.key)).some((p) => !['lift', 'flap'].includes(p.mech));
       if (leaf > 600 && sideways) {
@@ -416,6 +418,13 @@ function checkInterior(m, s, si, c, ci, C, ck, add) {
   }
 }
 
+// Рамные изделия: длинная плита без опоры снизу
+function checkFrame(m, built, add) {
+  const bad = built ? frameSpans(m, built) : []; if (!bad.length) return;
+  const g = Math.max(...bad.map((x) => x.gap)), F = FRAMES[m.frame.k], o = frameOf(m);
+  add({ id: 'frame-sag', text: `${bad.length > 1 ? 'Плиты' : `«${bad[0].p.name}»`}: ${R(g)} мм без опоры — ${bad.length > 1 ? 'будут' : 'будет'} прогибаться.`, why: 'ЛДСП провисает на пролёте больше 1200 мм. Поставьте среднюю опору, ребро снизу или возьмите плиту толще.', keys: bad.map((x) => x.p.key),
+    fixes: F.opts.mid && !o.mid ? [{ label: 'Добавить среднюю опору', apply: (m) => { m.frame.mid = 1; } }] : [] });
+}
 function checkTable(m, add) {
   const r = m.rules;
   if (r.modesty > m.H - r.topT - 100) add({ id: 'modesty', level: 'error', text: `Царга ${R(r.modesty)} мм почти во всю высоту стола.`, why: 'Под столом не останется места для ног.', fixes: [{ label: 'Царга 300 мм', apply: (m) => { m.rules.modesty = 300; } }] });

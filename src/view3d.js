@@ -515,8 +515,22 @@ export function createView(host, { onPick, onHolo = () => {}, onMove = () => {},
     if (e.type === 'rail') {
       g.add(rod(P(e.x0, e.y, e.z), P(e.x1, e.y, e.z), 12.5));
     }
+    // матрас, основание с ламелями, лежанка; металлическое подстолье; крючок
+    if (e.type === 'slab') {
+      const [x, y, z, w, h, d] = e.box, r = Math.min(e.soft || 2, h / 2.1);
+      const b = new THREE.Mesh(new RoundedBoxGeometry(w * S, h * S, d * S, e.soft ? 5 : 1, r * S), new THREE.MeshStandardMaterial({ color: e.color, roughness: 0.95 }));
+      b.position.set((x + w / 2 - m.W / 2) * S, (y + h / 2) * S, (z + d / 2 - m.D / 2) * S); b.castShadow = b.receiveShadow = true; g.add(b);
+    }
+    if (e.type === 'pole') {
+      const cyl = (r, h, y) => { const c = new THREE.Mesh(new THREE.CylinderGeometry(r * S, r * S, h * S, 40), metal); c.position.set((e.x - m.W / 2) * S, (y + h / 2) * S, (e.z - m.D / 2) * S); c.castShadow = true; g.add(c); };
+      cyl(38, e.h - 12, 12); cyl(e.base, 12, 0); cyl(Math.min(150, e.base), 8, e.h - 8);
+    }
+    if (e.type === 'hook') {
+      const at = (x, y, z) => new THREE.Vector3((x - m.W / 2) * S, y * S, (z - m.D / 2) * S), y = e.y;
+      const pl = new THREE.Mesh(new THREE.BoxGeometry(18 * S, 64 * S, 5 * S), metal); pl.position.copy(at(e.x, y - 8, e.z + 2.5)); g.add(pl, rod(at(e.x, y - 30, e.z + 4), at(e.x, y - 34, e.z + 34), 4), rod(at(e.x, y - 34, e.z + 34), at(e.x, y - 8, e.z + 42), 4), rod(at(e.x, y + 12, e.z + 4), at(e.x, y + 22, e.z + 50), 4));
+    }
     if (e.type === 'leg') {
-      const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.024, e.h * S, 20), metal);
+      const leg = new THREE.Mesh(new THREE.CylinderGeometry((e.r || 20) * S, (e.r || 24) * S, e.h * S, 24), metal);
       leg.position.set((e.x - m.W / 2) * S, (e.h / 2) * S, (e.z - m.D / 2) * S);
       leg.castShadow = true;
       g.add(leg);

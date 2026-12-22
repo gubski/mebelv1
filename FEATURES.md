@@ -220,7 +220,7 @@ Status of every feature from the task list, judged by what the code does. The ID
 
 | ID | Stage | Status | Files | What is lacking / notes |
 |---|---|---|---|---|
-| TPL-1 | 1 | done | model.js PRODUCTS | 112 ready products. |
+| TPL-1 | 1 | done | model.js PRODUCTS, catalog.js, frames.js, test/products.test.mjs | 511 ready products in 18 groups: cabinets, kitchens, beds, tables, desks, shelving, hallway, bathroom, shop furniture. Each is a real design with cut list, holes and hardware. |
 | TPL-2 | 1 | done | rules.js, layout.js | Everything rebuilds. |
 | TPL-3 | 2 | done | wizard.js, wizui.js | Four steps (place, what to store, doors, look) with a live picture; says what did not fit and which width is needed. For wardrobes; other furniture keeps the size form. |
 | TPL-7 | 1 | done | templates.js, tplui.js | A whole piece, one section or a block of parts; holes, paint and hardware come along. Kept in the library, so they sync; usable in rooms too. |

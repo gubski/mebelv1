@@ -202,7 +202,7 @@ function autoPlace(m, built) {
     if (q.y == null) put({ name: 'Уголок мебельный 30×30', label: 'Уголок под скат', key: null, where: lc(q.where), mat: 'zinc', prims: [bx([q.s > 0 ? q.x : q.x - 2, at0 - 30 + Math.min(0, k * q.s * 2), q.z, 2, 30, 30])] });
     put({ name: 'Уголок мебельный 30×30', label: 'Уголок под скат', key: null, where: lc(q.where), mat: 'zinc', count: q.y != null, prims: [bx([0, -2, 0, 30, 2, 30])], frame: { o: [q.x, at0, q.z + (nz < 0 ? 30 : 0)], A: [nz / l, (nz * k) / l, 0], B: [(-k) / l, 1 / l, 0], N: [0, 0, nz] } });
   }
-  if (roof) {
+  if (roof && m.sections?.length) {
     // к стене крепят там, где шкаф до неё доходит: секции с отступом (короб, труба) пропускаем
     let x = roof.wpoly ? 18 : roof.box[0]; const rows = m.sections.map((q, i) => { const a = x; x += q.w + (m.rules.t || 18); return { a, b: a + q.w, st: +q.step || 0, i }; }), lo = Math.min(...rows.map((q) => q.st)), run = [];
     for (const q of rows) if (q.st === lo) { const l = run[run.length - 1]; if (l && l.i === q.i - 1) { l.b = q.b; l.i = q.i; } else run.push({ ...q }); }

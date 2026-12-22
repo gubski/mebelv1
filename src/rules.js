@@ -3,6 +3,7 @@
 // У каждой детали есть постоянный ключ (key): по нему хранится покраска, он не меняется при правках размеров.
 
 import { takenHoles } from './drill.js';
+import { FRAMES, buildFrame } from './frames.js';
 import { DECORS, TEXTURES, HANDLES, FRONT_STYLES, GOLA, GOLA_CUT, ACCESSORIES, hwName, hwSysOf, runGap, BOT_RECESS, INNER_SLOT, DOOR_MECH, PRODUCTS, splitFinish, effTex, texName, HINGE_KINDS, RUN_LENS, handleOf } from './model.js';
 import { baseH, topH } from './layout.js';
 import { at, partT, rulesAt, shelfT } from './cfg.js';
@@ -104,7 +105,8 @@ function applyFronts(m, c) {
 }
 
 // Где петли по высоте двери (мм от её низа): вручную (doorCfg.hy) или поровну с отступом 100 от краёв.
-export const hingeAt = (p, len, n = p.hinges || 2) => (p.hy ? p.hy.slice() : Array.from({ length: n }, (_, i) => (n === 1 ? len / 2 : 100 + ((len - 200) * i) / (n - 1))));
+// от края 100 мм; у низких дверей ближе к краю, чтобы чашки двух петель не встретились
+export const hingeAt = (p, len, n = p.hinges || 2) => { if (p.hy) return p.hy.slice(); const e = Math.min(100, Math.max(45, (len - 96 * (n - 1)) / 2)); return Array.from({ length: n }, (_, i) => (n === 1 ? len / 2 : e + ((len - 2 * e) * i) / (n - 1))); };
 const hingeList = (hy, len) => { const a = (Array.isArray(hy) ? hy : []).map(Number).filter((v) => v >= 30 && v <= len - 30).sort((x, y) => x - y); return a.length ? a : null; };
 // Высоты фасадов ящиков в отсеке (снизу вверх): cm.dh = [мм | 0 — поровну из остатка]. Сумма всегда равна месту.
 export function drawerHeights(cm, room) {
@@ -310,7 +312,7 @@ function finish(m, c) {
   if (m.raw) return c; // корпус острова: крепёж, форма и проверки — один раз, вместе со всем островом
   for (const a of m.hwAdd || []) if (a.n > 0) c.hw(addedName(a), +a.n); // добавлено из своих каталогов
   if (m.type !== 'free' && m.free?.length) handParts(m, c);
-  if (m.slope) applySlope(m, c, { hinges: (p, h) => (isBlum(at(m, p.key)) ? blumHinges(h, p.kg) : hingesFor(h, p.kg)), hingeAt });
+  if (m.slope) { applySlope(m, c, { hinges: (p, h) => (isBlum(at(m, p.key)) ? blumHinges(h, p.kg) : hingesFor(h, p.kg)), hingeAt }); alignHinges(m, c.parts); }
   applyEdits(m, c);
   if (m.flip) applyFlips(m, c);
   // волокна на фасадах: вертикально / горизонтально на всех, если так выбрано (своя настройка детали важнее)
@@ -356,7 +358,8 @@ export function tipBrackets(m) {
 }
 
 // Где начинается внутренняя глубина: за стенкой в пазу или в четверти
-export const backZ = (r) => (!r.back ? 0 : r.backMode === 'groove' ? 10 + r.tBack : r.backMode === 'rebate' ? r.tBack : 0);
+// у шкафа с секцией «без дна» стенка всегда накладная
+export const backZ = (r, m) => (!r.back || (m && !m.slope && m.sections?.some((s) => s.knee)) ? 0 : r.backMode === 'groove' ? 10 + r.tBack : r.backMode === 'rebate' ? r.tBack : 0);
 
 // ---------- Корпусная мебель: шкафы, комоды, тумбы, стеллажи, пеналы ----------
 const LID_SCREW = 'Саморез 3,5×30';
@@ -444,8 +447,11 @@ function buildCabinet(m) {
   // задняя стенка «в паз»: ХДФ в пазу 10 мм от заднего края боков, крыши и дна;
   // перегородки и полки стоят перед ней (BZ — где начинается внутренняя глубина)
   // «в четверть»: ступенька по заднему краю тех же деталей, стенка заподлицо с задним краем корпуса
-  const rebate = !!r.back && r.backMode === 'rebate', groove = (!!r.back && r.backMode === 'groove') || rebate;
-  const BZ = backZ(r);
+  // секция без дна (место для ног, стиральной машины): соседние стойки идут до пола, дно и цоколь — только у остальных
+  const knee = m.sections.map((s) => !!s.knee && !m.slope), anyKnee = knee.some(Boolean);
+  if (anyKnee && r.back && r.backMode !== 'nail') warnings.push('Секция без дна: задняя стенка поставлена накладной — в паз она здесь не встанет.');
+  const rebate = !anyKnee && !!r.back && r.backMode === 'rebate', groove = !anyKnee && ((!!r.back && r.backMode === 'groove') || rebate);
+  const BZ = anyKnee ? 0 : backZ(r);
 
   // верхний торец боков ниже уровня глаз виден — его тоже кромят
   const et = !['countertop', 'cornice'].includes(r.top) && r.base !== 'none' && Hc < SEEN_TOP ? ev : 0;
@@ -454,13 +460,18 @@ function buildCabinet(m) {
   part({ key: 'side-l', name: 'Бок левый', group: 'Корпус', mat: 'body', L: Hc, Wd: D, T: tL, edges: [ev, 0, 0, et], box: [0, 0, 0, tL, Hc, D] });
   part({ key: 'side-r', name: 'Бок правый', group: 'Корпус', mat: 'body', L: Hc, Wd: D, T: tR, edges: [ev, 0, 0, et], box: [W - tR, 0, 0, tR, Hc, D] });
   part({ key: 'top', name: 'Крыша', group: 'Корпус', mat: 'body', L: Wi, Wd: D, T: tT, edges: [ev, 0, 0, 0], box: [tL, Hc - tT, 0, Wi, tT, D] });
-  part({ key: 'bottom', name: 'Дно', group: 'Корпус', mat: 'body', L: Wi, Wd: D, T: tB, edges: [ev, 0, 0, 0], box: [tL, P, 0, Wi, tB, D] });
+  // куски дна между стойками: [x, ширина]
+  const runs = []; let rx = tL;
+  m.sections.forEach((s, i) => { const tp = i ? partT(m, `s${i}-partition`) : 0; if (!knee[i]) { const l = runs[runs.length - 1]; if (i && !knee[i - 1] && l) l[1] += tp + s.w; else runs.push([rx + tp, s.w]); } rx += tp + s.w; });
+  const floorRuns = anyKnee ? runs : [[tL, Wi]];
+  floorRuns.forEach(([x, w], i) => part({ key: i ? `bottom${i}` : 'bottom', name: 'Дно', group: 'Корпус', mat: 'body', L: w, Wd: D, T: tB, edges: [ev, 0, 0, 0], box: [x, P, 0, w, tB, D] }));
 
   // секция мельче спереди: её фасады и передний край корпуса отступают вглубь
   const cutOfS = (i) => (r.doors === 'slide' ? 0 : Math.max(0, Math.min(+m.sections[i]?.stepF || 0, D - 200)));
   const cuts = m.sections.map((_, i) => cutOfS(i)), stepped = cuts.some((v) => v > 0);
   if (r.base === 'plinth' && P > 0) {
-    if (!stepped) part({ key: 'plinth', name: 'Цоколь', group: 'Корпус', mat: 'body', L: Wi, Wd: P, T: t, edges: [ev, 0, 0, 0], box: [tL, 0, D - t - r.plinthSetback, Wi, P, t] });
+    if (anyKnee) floorRuns.forEach(([x, w], i) => part({ key: i ? `plinth${i}` : 'plinth', name: 'Цоколь', group: 'Корпус', mat: 'body', L: w, Wd: P, T: t, edges: [ev, 0, 0, 0], box: [x, 0, D - t - r.plinthSetback, w, P, t] }));
+    else if (!stepped) part({ key: 'plinth', name: 'Цоколь', group: 'Корпус', mat: 'body', L: Wi, Wd: P, T: t, edges: [ev, 0, 0, 0], box: [tL, 0, D - t - r.plinthSetback, Wi, P, t] });
     else plinthStep(m, part, cuts, { P, t, ev, x0: tL, x1: W - tR });
   }
   const legs = ['legs', 'clip', 'wheels'].includes(r.base) && P > 0, wheels = r.base === 'wheels';
@@ -470,7 +481,8 @@ function buildCabinet(m) {
     for (const x of xs) for (const z of [50, D - 50]) extras.push({ type: wheels ? 'wheel' : 'leg', x, z, h: P });
     hw(wheels ? `Колесо мебельное Ø${Math.round(P * 0.75)} мм` : 'Опора регулируемая', xs.length * 2);
     if (r.base === 'clip') { // цоколь приставной: держится клипсами за передние опоры
-      part({ key: 'plinth', name: 'Цоколь', group: 'Корпус', mat: 'body', L: W, Wd: P - 2, T: t, edges: [ev, 0, 0, 0], box: [0, 0, D - t - (r.plinthSetback || 50), W, P - 2, t], clip: true });
+      const list = anyKnee ? floorRuns.map(([x, w]) => { const a = x <= tL + 1 ? 0 : x, b = x + w >= W - tR - 1 ? W : x + w; return [a, b - a]; }) : [[0, W]];
+      list.forEach(([x, w], i) => part({ key: i ? `plinth${i}` : 'plinth', name: 'Цоколь', group: 'Корпус', mat: 'body', L: w, Wd: P - 2, T: t, edges: [ev, 0, 0, 0], box: [x, 0, D - t - (r.plinthSetback || 50), w, P - 2, t], clip: true }));
       hw('Клипса цоколя', xs.length);
     }
     // у изделия на опорах боковины стоят на дне, а не на полу
@@ -507,7 +519,8 @@ function buildCabinet(m) {
       if (li) {
         // перегородка вложенного ряда: за вкладной дверью она короче
         const dp = m.D - (pre ? fc : Math.min(fc, cuts[li - 1])) - pz - (hid && inset ? r.tFront + 3 : 0);
-        part({ key: `${k}-partition`, name: 'Перегородка', group: 'Корпус', mat: 'body', L: y1b - y0b, Wd: dp, T: tp, edges: [ev, 0, 0, 0], box: [x, y0b, pz, tp, y1b - y0b, dp], ...(pre ? { sec: si } : {}) });
+        const lo = !pre && (knee[li] || knee[li - 1]) ? (legs ? P : 0) : y0b;
+        part({ key: `${k}-partition`, name: 'Перегородка', group: 'Корпус', mat: 'body', L: y1b - lo, Wd: dp, T: tp, edges: [ev, 0, 0, 0], box: [x, lo, pz, tp, y1b - lo, dp], ...(pre ? { sec: si } : {}) });
         x += tp;
       }
       const x0 = x, x1 = x + s.w;
@@ -544,7 +557,7 @@ function buildCabinet(m) {
           if (cm.fill === 'rail') {
             hw('Штанга Ø25, мм', Math.round(s.w - 4));
             hw('Штангодержатель', 2);
-            extras.push({ type: 'rail', x0: x0 + 2, x1: x1 - 2, y: y1 - Math.max(30, Math.min(cm.h - 30, cm.railY ?? 60)), z: (D + BZ - backZ(r)) / 2, sec: si, comp: ci, node: kc });
+            extras.push({ type: 'rail', x0: x0 + 2, x1: x1 - 2, y: y1 - Math.max(30, Math.min(cm.h - 30, cm.railY ?? 60)), z: (D + BZ - backZ(r, m)) / 2, sec: si, comp: ci, node: kc });
           }
           // ящики в проёме, закрытом общей дверью, — внутренние
           const inn = hid && cm.fill === 'drawers' ? { ...cm, inner: cm.inner || cm.drawers, front: 'door' } : hid && cm.front !== 'door' ? { ...cm, front: 'door' } : cm;
@@ -555,8 +568,12 @@ function buildCabinet(m) {
 
       if (r.back && !groove && !pre) {
         const nst = li < nl - 1 ? stepOf(li + 1) : st, bx0 = si === 0 ? 0 : st > stepOf(li - 1) ? x0 : x0 - tp / 2, bx1 = si === n - 1 ? W : st > nst ? x1 : x1 + R0.t / 2; // у глубокой перегородки стенка мелкой секции встаёт рядом с ней
-        part({ key: `${k}-back`, name: 'Задняя стенка', group: 'Задняя стенка', mat: 'back', L: Hc - P, Wd: bx1 - bx0 - 2, T: r.tBack, edges: [0, 0, 0, 0], box: [bx0 + 1, P, st - r.tBack, bx1 - bx0 - 2, Hc - P, r.tBack] });
-        hw('Гвоздь для ХДФ', Math.ceil(((Hc - P) * 2 + (bx1 - bx0) * 2) / 150));
+        const kn = knee[li], b0 = !kn ? P : ranges.length > 1 ? ranges[1].y0 - shelfT(m, k, 0) : Hc; // без дна стенка — только над нижней нишей
+        if (kn && ranges.length < 2) { // вместо стенки — царга под крышей: держит стойки
+          const hr = Math.max(60, Math.min(+s.rail || 150, ranges[0].y1 - 300)); part({ key: `${k}-rail`, name: 'Царга', group: 'Корпус', mat: 'body', L: s.w, Wd: hr, T: t, edges: [ev, 0, 0, 0], box: [x0, y1b - hr, BZ, s.w, hr, t], sec: si });
+        }
+        if (Hc - b0 > 30) part({ key: `${k}-back`, name: 'Задняя стенка', group: 'Задняя стенка', mat: 'back', L: Hc - b0, Wd: bx1 - bx0 - 2, T: r.tBack, edges: [0, 0, 0, 0], box: [bx0 + 1, b0, st - r.tBack, bx1 - bx0 - 2, Hc - b0, r.tBack] });
+        if (Hc - b0 > 30) hw('Гвоздь для ХДФ', Math.ceil(((Hc - b0) * 2 + (bx1 - bx0) * 2) / 150));
       }
       x = x1;
       if (hid) return;
@@ -644,7 +661,7 @@ function stepBack(m, c, stepOf, cuts) {
     xs[n - 1][1] = 1e4; return xs;
   };
   const xs = lines(st), xf = lines(cuts);
-  for (const p of c.parts.filter((q) => ['top', 'bottom', 'cornice'].includes(q.key) || q.key.startsWith('countertop'))) {
+  for (const p of c.parts.filter((q) => /^(top|bottom\d*|cornice)$/.test(q.key) || q.key.startsWith('countertop'))) {
     const [bx, , bz, w, , d] = p.box, pts = [];
     st.forEach((v, i) => { const a = Math.max(0, xs[i][0] - bx), b = Math.min(w, xs[i][1] - bx); if (b - a > 0.5) pts.push([a, v - bz], [b, v - bz]); });
     const fr = []; cuts.forEach((v, i) => { const a = Math.max(0, xf[i][0] - bx), b = Math.min(w, xf[i][1] - bx); if (b - a > 0.5) fr.push([a, v], [b, v]); });
@@ -789,9 +806,18 @@ function alignHinges(m, parts) {
   for (const a of ds.filter((p) => p.hinge === 'r')) for (const b of ds.filter((p) => p.hinge === 'l')) {
     const gap = b.box[0] - a.box[0] - a.box[3]; if (gap < -1 || gap > 40) continue;
     const A = hingeAt(a, a.box[4]).map((y) => y + a.box[1]), B = hingeAt(b, b.box[4]).map((y) => y + b.box[1]);
-    const [p, mine, other] = b.hy ? [a, A, B] : [b, B, A]; if (p.hy) continue;
-    const to = mine.map((y) => { const o = other.find((v) => bad(Math.abs(v - y))); return o !== undefined && o - p.box[1] >= 60 && o - p.box[1] <= p.box[4] - 60 ? o : y; });
-    if (to.some((y, i) => y !== mine[i])) p.hy = to.map((y) => Math.round((y - p.box[1]) * 10) / 10);
+    const own = (p) => p.hy && !p.hyAuto, [p, mine, other] = own(b) ? [a, A, B] : [b, B, A]; if (own(p)) continue;
+    const put = (p, mine, other) => {
+      const len = Math.min(p.box[4], p.hs || Infinity), e = len < 300 ? 38 : 60, fit = (y) => y - p.box[1] >= e && y - p.box[1] <= len - e, to = [];
+      for (const y of mine) {
+        const o = other.find((v) => bad(Math.abs(v - y)));
+        // на той же высоте уже стоит своя петля (низкая дверь под скатом) — отходим от неё на 44 мм
+        to.push(o === undefined ? y : fit(o) && !to.some((v) => Math.abs(v - o) < 38) ? o : [y > o ? o + 44 : o - 44, y > o ? o - 44 : o + 44].find((v) => fit(v) && !other.some((q) => bad(Math.abs(q - v))) && !to.some((q) => Math.abs(q - v) < 38)) ?? y);
+      }
+      if (to.some((y, i) => y !== mine[i])) p.hy = to.map((y) => Math.round((y - p.box[1]) * 10) / 10);
+      return to;
+    };
+    const now = put(p, mine, other), q = p === a ? b : a; if (!own(q)) put(q, other, now);
   }
 }
 function hingedDoors(m, c, groups) {
@@ -819,7 +845,7 @@ function hingedDoors(m, c, groups) {
       const side = mech === 'hinge' || mech === 'fold';
       const MB = at(m, key), blum = isBlum(MB), wKg = mech === 'fold' ? wLeaf / 2 : wLeaf;
       const kg = Math.round((blum ? frontKg(hDoor, wKg, r.tFront, !!FRONT_STYLES[m.style?.front]?.mdf) + (g.mirror ? doorKg(hDoor, wKg, 0, { mirror: true }) : 0) : doorKg(hDoor, wKg, r.tFront, { dens: +MB.rules.frontDens || DOOR_DENS, mirror: !!g.mirror })) * 100) / 100;
-      const hnd = HANDLES[handleOf(m, key)], push = hnd?.shape === 'push', lift = blum && mech === 'lift' ? pickLift({ h: yB - yA, w: fx1 - fx0, d: D - backZ(r), kg: kg + (push || hnd?.gola ? 0 : 2 * HANDLE_KG), push }) : null;
+      const hnd = HANDLES[handleOf(m, key)], push = hnd?.shape === 'push', lift = blum && mech === 'lift' ? pickLift({ h: yB - yA, w: fx1 - fx0, d: D - backZ(r, m), kg: kg + (push || hnd?.gola ? 0 : 2 * HANDLE_KG), push }) : null;
       const byRule = (v) => (blum ? blumHinges(v, kg) : hingesFor(v, kg));
       const hy = side ? hingeList(cfg.hy, hDoor) : null, hinges = hy ? hy.length : side ? (cfg.hn > 0 ? Math.min(12, cfg.hn) : byRule(hDoor)) : lift?.ok ? lift.nh : Math.max(2, hingesFor(wLeaf));
       const common = { group: 'Фасады', mat: 'front', ...(g.fc ? { fc: g.fc } : {}), L: hDoor, T: r.tFront, edges: [ev, ev, ev, ev], sec: si, secs: g.secs, ...(g.span ? { span: g.span } : {}), comps: [i, j], hinge, mech, handleDir: cfg.handle || 'auto', hinges, kg, ...(side ? { need: byRule(hDoor), byH: blum ? blumHinges(hDoor) : hingesFor(hDoor) } : {}), ...(hy ? { hy } : {}), ...(lift?.ok ? { lift } : lift ? { liftWhy: lift.why } : {}) };
@@ -870,10 +896,10 @@ function slidingDoors(m, c, P, Hc) {
 
 // Наполнение отсека от дизайнера: внутренние ящики (снизу), съёмные полки на полкодержателях, аксессуары.
 // Всё необязательно: у старых проектов этих полей нет, и шкаф строится как раньше.
-function interior(m, c, { s, si, ci, cm, k, x0, x1, y0, y1, BZ = backZ(m.rules) }) {
+function interior(m, c, { s, si, ci, cm, k, x0, x1, y0, y1, BZ = backZ(m.rules, m) }) {
   const r = m.rules, t = r.t, D = m.D - (r.fronts === 'inset' && cm.front === 'door' && r.doors !== 'slide' ? r.tFront : 0), ev = r.edgeVisible, eh = r.edgeHidden;
   const { part, hw, warnings, extras } = c;
-  const kc = `${k}-c${ci}`, bs = BZ - backZ(r); // bs — отступ секции от стены
+  const kc = `${k}-c${ci}`, bs = BZ - backZ(r, m); // bs — отступ секции от стены
   let yUsed = y0;
 
   // 1. Внутренние ящики за дверью: свой фасад из корпусного декора, проставки, чтобы не задеть петли.
@@ -945,6 +971,7 @@ function interior(m, c, { s, si, ci, cm, k, x0, x1, y0, y1, BZ = backZ(m.rules) 
 
 // ---------- Стол: столешница, две опоры-панели, царга ----------
 function buildTable(m) {
+  if (FRAMES[m.frame?.k]) return buildFrame(m, collector(m), finish);
   const r = m.rules, t = r.t;
   const c = collector(m);
   const { part, hw, warnings } = c;

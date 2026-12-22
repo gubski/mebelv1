@@ -75,7 +75,7 @@ test('каждый вид изделия строится без ошибок и
   for (const kind of Object.keys(PRODUCTS)) {
     const m = newProduct(kind); solve(m);
     const b = build(m);
-    assert.ok(b.parts.length > 2, kind);
+    assert.ok(b.parts.length > (PRODUCTS[kind].frame ? 0 : 2), kind); // у стола на металлических опорах из плиты только столешница
     for (const p of b.parts) assert.ok(p.L > 0 && p.Wd > 0 && p.T > 0, `${kind}: ${p.name}`);
   }
 });

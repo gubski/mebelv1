@@ -35,6 +35,8 @@ function anchor(item, over) {
   if (!pts.length) return null;
   pts.sort((p, q) => p[2] - q[2]); return { x: pts[0][0], y: pts[0][1], see: (pts.length / 49) * (b[2] - b[0]) * (b[3] - b[1]) };
 }
+// Покупные опоры (металлические ножки, подстолья) — не детали, но на чертеже они нужны: коробки [x, y, z, w, h, d]
+const standsOf = (built) => (built.extras || []).flatMap((e) => (e.type === 'leg' ? [[e.x - (e.r || 20), 0, e.z - (e.r || 20), 2 * (e.r || 20), e.h, 2 * (e.r || 20)]] : e.type === 'pole' ? [[e.x - 38, 12, e.z - 38, 76, e.h - 12, 76], [e.x - e.base, 0, e.z - e.base, 2 * e.base, 12, 2 * e.base]] : []));
 // Один вид: axis 2 — спереди, 0 — слева, 1 — сверху; at — где режем (null — без разреза, просто вид).
 // Возвращает фигуры в координатах чертежа (y вниз): { shapes, dims, box, items }
 export function viewOf(m, built, { axis, at = null, fronts = true, u }) {
@@ -46,6 +48,11 @@ export function viewOf(m, built, { axis, at = null, fronts = true, u }) {
   const d = (rings) => rings.map((l) => `M${l.map(([x, y]) => `${r1(x)} ${r1(y)}`).join('L')}Z`).join('');
   const bb = (rings) => { const x = rings.flat().map((q) => q[0]), y = rings.flat().map((q) => q[1]); return [Math.min(...x), Math.min(...y), Math.max(...x), Math.max(...y)]; };
   const items = [];
+  for (const q of standsOf(built)) {
+    if (at != null && (axis === 0 ? q[0] + q[3] <= at : q[1] >= at)) continue; // за плоскостью разреза
+    const a = to([q[0], q[1], q[2]]), b = to([q[0] + q[3], q[1] + q[4], q[2] + q[5]]), box = [Math.min(a[0], b[0]), Math.min(a[1], b[1]), Math.max(a[0], b[0]), Math.max(a[1], b[1])];
+    items.push({ p: { key: '' }, b: box, svg: `<rect x="${r1(box[0])}" y="${r1(box[1])}" width="${r1(box[2] - box[0])}" height="${r1(box[3] - box[1])}"${axis === 1 ? ` rx="${r1((box[2] - box[0]) / 2)}"` : ''} class="dp dp-box"/>` });
+  }
   for (const p of [...behind].sort((a, b) => near(a) - near(b))) {
     const S = solidsOf(p), s0 = S[0], plain = !s0.rot && s0.ax === axis;
     const rings = plain ? S.flatMap((s) => [s.pts, ...s.holes].map((l) => ringAt(s, l, s.n0).map(to))) : [hull(S.flatMap((s) => [...ringAt(s, s.pts, s.n0), ...ringAt(s, s.pts, s.n1)].map(to)))];
@@ -107,7 +114,7 @@ const SCALES = [1, 2, 2.5, 4, 5, 10, 15, 20, 25, 40, 50, 75, 100];
 // Сборочный лист А3 (420 × 297). Возвращает список листов: на втором и дальше — продолжение спецификации.
 export function assemblySheets(m, built, { cutX = null, cutY = null, date = new Date(), firm = '' } = {}) {
   const rows = cutList(built.parts), ax = cutX ?? autoCut(m, built, 0), ay = cutY ?? autoCut(m, built, 1);
-  const [W, H, D] = [0, 1, 2].map((a) => { const [p, q] = extent(built.parts, a); return a === 1 && p > 5 && p < 400 ? q : q - p; });
+  const [W, H, D] = [0, 1, 2].map((a) => { const [p, q] = extent(built.parts, a); return a === 1 && p > 5 && (p < 400 || standsOf(built).length) ? q : q - p; });
   const sc = SCALES.find((k) => (W + D) / k + 84 <= 282 && (H + D) / k + 86 <= 290) || SCALES.at(-1), u = 3 * sc;
   const F = viewOf(m, built, { axis: 2, fronts: false, u }), A = viewOf(m, built, { axis: 0, at: ax, u }), B = viewOf(m, built, { axis: 1, at: ay, u });
   const { picks } = numberViews([F, A, B], rows), k = 1 / sc;

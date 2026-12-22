@@ -1,6 +1,7 @@
 // Описание изделия (проект). Все размеры в миллиметрах.
 // Корпусное изделие = корпус + секции слева направо; секция = отсеки снизу вверх, разделённые полками.
 // Стол = столешница + опоры + царга (отдельный набор правил).
+import { parseSpec, catalogRows } from './catalog.js';
 import { matOfKey } from './packs.js';
 import { EGGER, EGGER_NAMES } from './egger.js';
 import { JOINTS } from './joints.js';
@@ -243,12 +244,18 @@ export const SECTION_PRESETS = {
   railTop: { name: 'Штанга и антресоль', make: (f) => [C(1300, 'rail', false, { front: f }), C(350, 'none', true, { front: f }), C(450, 'none', false, { front: f, split: true })] },
   railOpenLong: { name: 'Открытая штанга для длинной одежды', make: () => [C(1700, 'rail', false, { front: 'open' }), C(300, 'none', true, { front: 'open' })] },
   shoesOpen: { name: 'Открытые полки для обуви', make: () => [C(200, 'none', false, { front: 'open' }), C(200, 'none', false, { front: 'open' }), C(200, 'none', false, { front: 'open' }), C(200, 'none', false, { front: 'open' }), C(200, 'none', false, { front: 'open' }), C(200, 'none', false, { front: 'open' }), C(200, 'none', false, { front: 'open' })] },
+  knee: { name: 'Без дна: место для ног или техники', knee: true, make: () => [C(700, 'none', false, { front: 'open' })] },
+  kneeDrawer: { name: 'Место для ног и ящик сверху', knee: true, make: () => [C(560, 'none', false, { front: 'open' }), C(130, 'drawers', true, { front: 'drawer', drawers: 1 })] },
   benchShoes: { name: 'Банкетка: полка для обуви и ящик', make: () => [C(220, 'none', false, { front: 'open' }), C(160, 'drawers', true, { front: 'drawer', drawers: 1 })] },
 };
 
 export function presetSection(key, front = 'door', leaves = 2) {
+  if (key?.[0] === '@') { // отсеки строкой из каталога (catalog.js)
+    const { knee, comps } = parseSpec(key.slice(1), C); if (front === 'open') comps.forEach((c) => { if (c.front === 'door') c.front = 'open'; });
+    return { ...section(0, comps, leaves), ...(knee ? { knee: true } : {}) };
+  }
   const p = SECTION_PRESETS[key] || SECTION_PRESETS.shelves;
-  return section(0, p.make(front), leaves, false, key);
+  return { ...section(0, p.make(front), leaves, false, key), ...(p.knee ? { knee: true } : {}) };
 }
 
 // Значения по умолчанию для правил (меняются в окне «Правила»).
@@ -266,7 +273,7 @@ export const DEFAULT_RULES = {
 // Виды изделий. Корпусные виды отличаются только начальными параметрами.
 // cat — группа в выпадающем списке; lim — обычные габариты {W,H,D: [от, до]} для проверки;
 // tweak(m) — донастройка после создания (механизм дверей, зеркало и т. п.).
-export const CATEGORIES = ['Шкафы', 'Гардеробная', 'Прихожая', 'Спальня', 'Гостиная', 'Кухня: нижние', 'Кухня: верхние', 'Кухня: пеналы и острова', 'Ванная', 'Офис', 'Детская', 'Столы', 'Своё'];
+export const CATEGORIES = ['Шкафы', 'Гардеробная', 'Прихожая', 'Спальня', 'Кровати', 'Гостиная', 'Стеллажи и полки', 'Кухня: нижние', 'Кухня: верхние', 'Кухня: пеналы и острова', 'Ванная', 'Рабочее место', 'Офис', 'Детская', 'Столы', 'Хозяйство и питомцы', 'Магазин и кафе', 'Панели и перегородки', 'Своё'];
 const door0 = (mech) => (m) => { m.sections.forEach((s, si) => { m.doorCfg[`s${si}-door0-0`] = { mech }; }); };
 // механизм для всех дверей изделия (по одной двери на группу: подъёмные, откидные)
 const doorsAll = (mech) => (m) => { m.sections.forEach((s, si) => { for (let k = 0; k < 4; k++) m.doorCfg[`s${si}-door${k}-0`] = { mech }; }); };
@@ -412,6 +419,8 @@ export const PRODUCTS = {
   dressingTable: { cat: 'Столы', name: 'Туалетный столик', type: 'table', W: 1000, H: 750, D: 450, rules: { modesty: 150, modestyInset: 0, legInset: 40 }, lim: { W: [600, 1600], H: [700, 800], D: [350, 600] } },
   free: { cat: 'Своё', name: 'Своё изделие (с нуля)', type: 'free', W: 800, H: 800, D: 400 },
 };
+// вторая часть каталога (catalog.js) — перед «Своим изделием»
+{ const own = PRODUCTS.free; delete PRODUCTS.free; Object.assign(PRODUCTS, catalogRows(), { free: own }); }
 // Список для выпадающего меню: <optgroup> по группам.
 export const productOptions = (cur, type) => CATEGORIES.map((c) => [c, Object.entries(PRODUCTS).filter(([, p]) => p.cat === c && (!type || p.type === type))]).filter(([, l]) => l.length).map(([c, l]) => `<optgroup label="${c}">${l.map(([k, p]) => `<option value="${k}" ${k === cur ? 'selected' : ''}>${p.name}</option>`).join('')}</optgroup>`).join('');
 
@@ -441,11 +450,11 @@ export function newProduct(kind, over = {}) {
     version: 2, kind, type: P.type, name: over.name || P.name,
     W: +over.W || P.W, H: +over.H || P.H, D: +over.D || P.D,
     linked: true, paint: {}, doorCfg: {}, style: { ...STYLE_DEFAULT },
-    decor: { body: over.body || 'white', front: over.front || 'white' },
+    decor: { body: over.body || P.decor?.body || 'white', front: over.front || P.decor?.front || 'white' },
   };
   if (P.style) base.style = { ...base.style, ...P.style };
   if (P.type === 'corner') { const m = { ...base, rules: { ...DEFAULT_RULES, ...(P.rules || {}), ...(over.t ? { t: +over.t } : {}) }, sections: [], corner: { ...P.corner, ...(over.corner || {}) } }; return m; }
-  if (P.type === 'table') return { ...base, rules: { ...DEFAULT_TABLE, ...(P.rules || {}) }, sections: [] };
+  if (P.type === 'table') return { ...base, rules: { ...DEFAULT_TABLE, ...(P.rules || {}) }, sections: [], ...(P.frame ? { frame: { ...P.frame } } : {}) };
   if (P.type === 'free') return { ...base, rules: { ...DEFAULT_FREE, ...(over.t ? { t: +over.t } : {}) }, sections: [], free: over.empty ? [] : freeBox(base.W, base.H, base.D, +over.t || DEFAULT_FREE.t), hwFree: [] };
   const rules = { ...DEFAULT_RULES, ...P.rules };
   if (over.t) rules.t = +over.t;

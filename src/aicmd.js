@@ -51,7 +51,7 @@ function compFrom(c) {
 function fillSection(s, o, front) {
   if (o.value && SECTION_PRESETS[o.value]) {
     const p = presetSection(o.value, front, o.leaves > 0 ? clamp(o.leaves, 1, 3) : s.leaves);
-    s.comps = p.comps; s.preset = o.value; s.leaves = p.leaves;
+    s.comps = p.comps; s.preset = o.value; s.leaves = p.leaves; if (p.knee) s.knee = true; else delete s.knee;
   } else if ((o.comps || []).length) { s.comps = o.comps.slice(0, 16).map(compFrom); s.preset = 'custom'; }
   if (o.leaves > 0) s.leaves = clamp(o.leaves, 1, 3);
   if (o.w > 0) { s.w = clamp(o.w, 100, 3000); s.fixed = true; }

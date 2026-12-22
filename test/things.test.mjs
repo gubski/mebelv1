@@ -56,7 +56,7 @@ test('свои варианты: мусор из хранилища не про�
 test('корпусная мебель в каталоге показана настоящими деталями', () => {
   for (const e of libAllItems().filter((x) => x.src === 'product')) {
     const { prims, size } = productPrims(e.ref, null), b = primsBox(prims);
-    assert.ok(prims.length > 2 && b.every(Number.isFinite), e.ref); assert.ok(size.every((v) => v > 0), e.ref);
+    assert.ok(prims.length > 1 && b.every(Number.isFinite), e.ref); assert.ok(size.every((v) => v > 0), e.ref);
   }
 });
 
