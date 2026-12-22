@@ -1,0 +1,86 @@
+{
+  "name": "mebel3d-desktop",
+  "productName": "Мебель 3D",
+  "version": "0.1.0",
+  "description": "Мебель 3D — редактор корпусной мебели (настольная версия)",
+  "main": "main.cjs",
+  "author": "mebelv1",
+  "private": true,
+  "scripts": {
+    "prepare-app": "node prepare.cjs",
+    "start": "node prepare.cjs && electron .",
+    "dist": "node prepare.cjs && electron-builder --publish never"
+  },
+  "devDependencies": {
+    "electron": "^33.2.0",
+    "electron-builder": "^25.1.8"
+  },
+  "build": {
+    "appId": "ru.mebel3d.app",
+    "productName": "Мебель 3D",
+    "artifactName": "Mebel3D-${version}-${os}-${arch}.${ext}",
+    "directories": {
+      "output": "release"
+    },
+    "files": [
+      "main.cjs",
+      "preload.cjs",
+      "libfs.cjs",
+      "store.cjs",
+      "settings.cjs",
+      "syncfs.cjs",
+      "syncipc.cjs",
+      "aikey.cjs",
+      "blender.cjs",
+      "assets.cjs",
+      "app/**"
+    ],
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "icon": "build/icon.png"
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "installerLanguages": [
+        "ru_RU"
+      ],
+      "language": "1049",
+      "shortcutName": "Мебель 3D"
+    },
+    "mac": {
+      "target": [
+        {
+          "target": "dmg",
+          "arch": [
+            "universal"
+          ]
+        }
+      ],
+      "category": "public.app-category.graphics-design",
+      "icon": "build/icon.png",
+      "identity": null
+    },
+    "publish": null,
+    "extraResources": [
+      {
+        "from": "assets-pack",
+        "to": "assets",
+        "filter": [
+          "**/*"
+        ]
+      }
+    ]
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/gubski/mebelv1.git"
+  }
+}

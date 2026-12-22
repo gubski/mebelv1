@@ -1,0 +1,142 @@
+// Что входит в базовый пакет моделей и материалов. Всё — CC0 (можно бесплатно, в том числе в коммерции):
+// модели и часть материалов — Poly Haven (polyhaven.com), остальные материалы — ambientCG (ambientcg.com).
+// Сам пакет в репозиторий не кладём: его собирает scripts/assets/build-pack.mjs (локально и в CI).
+
+// place: floor — на пол, wall — на стену, ceiling — к потолку, top — на столешницу/полку (свободно, на высоте)
+export const MODELS = [
+  // стулья и кресла
+  ['dining_chair_02', 'Стул обеденный', 'Стулья и кресла', 'floor'],
+  ['painted_wooden_chair_01', 'Стул деревянный', 'Стулья и кресла', 'floor'],
+  ['gallinera_chair', 'Стул плетёный', 'Стулья и кресла', 'floor'],
+  ['bar_chair_round_01', 'Стул барный', 'Стулья и кресла', 'floor'],
+  ['painted_wooden_stool', 'Табурет', 'Стулья и кресла', 'floor'],
+  ['folding_wooden_stool', 'Табурет складной', 'Стулья и кресла', 'floor'],
+  ['ArmChair_01', 'Кресло мягкое', 'Стулья и кресла', 'floor'],
+  ['GreenChair_01', 'Кресло зелёное', 'Стулья и кресла', 'floor'],
+  ['modern_arm_chair_01', 'Кресло современное', 'Стулья и кресла', 'floor'],
+  ['mid_century_lounge_chair', 'Кресло для отдыха', 'Стулья и кресла', 'floor'],
+  ['Ottoman_01', 'Пуф', 'Стулья и кресла', 'floor'],
+  // диваны
+  ['Sofa_01', 'Диван двухместный', 'Диваны', 'floor'],
+  ['sofa_02', 'Диван', 'Диваны', 'floor'],
+  ['sofa_03', 'Диван большой', 'Диваны', 'floor'],
+  // столы
+  ['round_wooden_table_02', 'Стол круглый обеденный', 'Столы', 'floor'],
+  ['wooden_table_02', 'Стол обеденный', 'Столы', 'floor'],
+  ['gallinera_table', 'Стол небольшой', 'Столы', 'floor'],
+  ['modern_coffee_table_01', 'Журнальный столик', 'Столы', 'floor'],
+  ['modern_coffee_table_02', 'Журнальный столик квадратный', 'Столы', 'floor'],
+  ['coffee_table_round_01', 'Журнальный столик круглый', 'Столы', 'floor'],
+  ['industrial_coffee_table', 'Столик лофт', 'Столы', 'floor'],
+  ['side_table_01', 'Приставной столик', 'Столы', 'floor'],
+  ['side_table_tall_01', 'Столик высокий', 'Столы', 'floor'],
+  // хранение
+  ['modern_wooden_cabinet', 'Комод-буфет', 'Хранение', 'floor'],
+  ['drawer_cabinet', 'Комод с ящиками', 'Хранение', 'floor'],
+  ['wooden_display_shelves_01', 'Стеллаж-витрина', 'Хранение', 'floor'],
+  ['steel_frame_shelves_03', 'Стеллаж металлический', 'Хранение', 'floor'],
+  // свет
+  ['modern_ceiling_lamp_01', 'Светильник подвесной', 'Свет', 'ceiling'],
+  ['Chandelier_01', 'Люстра', 'Свет', 'ceiling'],
+  ['Chandelier_02', 'Люстра классическая', 'Свет', 'ceiling'],
+  ['Chandelier_03', 'Люстра с подвесками', 'Свет', 'ceiling'],
+  ['hanging_industrial_lamp', 'Светильник лофт', 'Свет', 'ceiling'],
+  ['lantern_chandelier_01', 'Люстра-фонарь', 'Свет', 'ceiling'],
+  ['industrial_wall_lamp', 'Бра лофт', 'Свет', 'wall'],
+  ['industrial_wall_sconce', 'Бра', 'Свет', 'wall'],
+  ['vintage_oil_lamp', 'Лампа настольная', 'Свет', 'top'],
+  // декор
+  ['potted_plant_01', 'Растение в горшке большое', 'Декор', 'floor'],
+  ['potted_plant_02', 'Растение в горшке', 'Декор', 'floor'],
+  ['potted_plant_04', 'Растение маленькое', 'Декор', 'top'],
+  ['ceramic_vase_01', 'Ваза керамическая', 'Декор', 'top'],
+  ['ceramic_vase_02', 'Ваза низкая', 'Декор', 'top'],
+  ['ceramic_vase_03', 'Ваза высокая', 'Декор', 'top'],
+  ['ceramic_vase_04', 'Ваза округлая', 'Декор', 'top'],
+  ['brass_vase_01', 'Ваза латунная', 'Декор', 'top'],
+  ['antique_ceramic_vase_01', 'Ваза расписная', 'Декор', 'top'],
+  ['throw_pillows_01', 'Подушки', 'Декор', 'top'],
+  ['decorative_book_set_01', 'Книги', 'Декор', 'top'],
+  ['wicker_basket_02', 'Корзина плетёная', 'Декор', 'top'],
+  ['alarm_clock_01', 'Часы-будильник', 'Декор', 'top'],
+  ['concrete_cat_statue', 'Статуэтка кот', 'Декор', 'top'],
+  ['hanging_picture_frame_01', 'Картина', 'Декор', 'wall'],
+  ['hanging_picture_frame_02', 'Картина горизонтальная', 'Декор', 'wall'],
+  ['hanging_picture_frame_03', 'Картина маленькая', 'Декор', 'wall'],
+  ['ornate_mirror_01', 'Зеркало в раме', 'Декор', 'wall'],
+  // кухня
+  ['tea_set_01', 'Чайный сервиз', 'Кухня', 'top'],
+  ['wooden_bowl_01', 'Миска деревянная', 'Кухня', 'top'],
+  ['wooden_cutting_board', 'Разделочная доска', 'Кухня', 'top'],
+  ['jug_01', 'Кувшин', 'Кухня', 'top'],
+  ['metal_jug', 'Кувшин металлический', 'Кухня', 'top'],
+  ['pot_enamel_01', 'Кастрюля эмалированная', 'Кухня', 'top'],
+  ['wine_bottles_01', 'Бутылки', 'Кухня', 'top'],  // --- расширение до полной библиотеки (декабрь 2026) ---
+  ['chinese_armchair', 'Кресло китайское', 'Стулья и кресла', 'floor'], ['Rockingchair_01', 'Кресло-качалка', 'Стулья и кресла', 'floor'],
+  ['WoodenChair_01', 'Стул с высокой спинкой', 'Стулья и кресла', 'floor'], ['painted_wooden_chair_02', 'Стул крашеный', 'Стулья и кресла', 'floor'],
+  ['SchoolChair_01', 'Стул школьный', 'Стулья и кресла', 'floor'], ['plastic_monobloc_chair_01', 'Стул пластиковый', 'Стулья и кресла', 'floor'],
+  ['chinese_stool', 'Табурет китайский', 'Стулья и кресла', 'floor'], ['wooden_stool_01', 'Табурет круглый', 'Стулья и кресла', 'floor'], ['wooden_stool_02', 'Скамеечка', 'Стулья и кресла', 'floor'],
+  ['metal_stool_01', 'Стул барный металлический', 'Стулья и кресла', 'floor'], ['metal_stool_02', 'Табурет металлический', 'Стулья и кресла', 'floor'], ['metal_stool_03', 'Стул барный лофт', 'Стулья и кресла', 'floor'],
+  ['painted_wooden_bench', 'Скамья со спинкой', 'Стулья и кресла', 'floor'], ['BarberShopChair_01', 'Кресло парикмахерское', 'Стулья и кресла', 'floor'],
+  ['chinese_sofa', 'Диван китайский', 'Диваны', 'floor'], ['painted_wooden_sofa', 'Диван деревянный', 'Диваны', 'floor'], ['vintage_day_bed', 'Кушетка', 'Диваны', 'floor'],
+  ['GothicBed_01', 'Кровать классическая', 'Кровати', 'floor'], ['old_bed_frame', 'Кровать железная', 'Кровати', 'floor'],
+  ['dining_table', 'Стол обеденный большой', 'Столы', 'floor'], ['round_wooden_table_01', 'Стол круглый классический', 'Столы', 'floor'], ['painted_wooden_table', 'Стол крашеный большой', 'Столы', 'floor'],
+  ['WoodenTable_01', 'Стол низкий длинный', 'Столы', 'floor'], ['WoodenTable_02', 'Столик маленький', 'Столы', 'floor'], ['WoodenTable_03', 'Стол резной', 'Столы', 'floor'],
+  ['CoffeeTable_01', 'Журнальный столик классический', 'Столы', 'floor'], ['gothic_coffee_table', 'Журнальный столик резной', 'Столы', 'floor'], ['chinese_tea_table', 'Чайный столик', 'Столы', 'floor'],
+  ['small_wooden_table_01', 'Столик деревянный', 'Столы', 'floor'], ['ClassicConsole_01', 'Консоль классическая', 'Столы', 'floor'], ['chinese_console_table', 'Консоль китайская', 'Столы', 'floor'],
+  ['metal_office_desk', 'Стол офисный металлический', 'Столы', 'floor'], ['SchoolDesk_01', 'Парта', 'Столы', 'floor'],
+  ['ClassicNightstand_01', 'Тумба классическая', 'Хранение', 'floor'], ['painted_wooden_nightstand', 'Тумба крашеная', 'Хранение', 'floor'], ['GothicCabinet_01', 'Шкаф классический', 'Хранение', 'floor'], ['GothicCommode_01', 'Комод классический', 'Хранение', 'floor'],
+  ['chinese_cabinet', 'Шкаф китайский', 'Хранение', 'floor'], ['painted_wooden_cabinet', 'Буфет крашеный', 'Хранение', 'floor'], ['painted_wooden_cabinet_02', 'Шкаф крашеный', 'Хранение', 'floor'], ['painted_wooden_shelves', 'Полки крашеные', 'Хранение', 'floor'],
+  ['vintage_cabinet_01', 'Горка старинная', 'Хранение', 'floor'], ['vintage_wooden_drawer_01', 'Комод старинный', 'Хранение', 'floor'], ['Shelf_01', 'Стеллаж простой', 'Хранение', 'floor'], ['wooden_bookshelf_worn', 'Шкаф книжный старый', 'Хранение', 'floor'],
+  ['steel_frame_shelves_01', 'Стеллаж стальной', 'Хранение', 'floor'], ['steel_frame_shelves_02', 'Стеллаж стальной узкий', 'Хранение', 'floor'], ['worn_metal_rack', 'Стеллаж складской', 'Хранение', 'floor'], ['chinese_screen_panels', 'Ширма', 'Хранение', 'floor'],
+  ['treasure_chest', 'Сундук', 'Хранение', 'floor'], ['vintage_suitcase', 'Чемоданы старинные', 'Хранение', 'floor'],
+  ['chinese_chandelier', 'Люстра китайская', 'Свет', 'ceiling'], ['caged_hanging_light', 'Светильник в сетке', 'Свет', 'ceiling'], ['ceiling_fan', 'Вентилятор потолочный', 'Свет', 'ceiling'],
+  ['desk_lamp_arm_01', 'Лампа настольная на штанге', 'Свет', 'top'], ['industrial_pipe_lamp', 'Лампа из труб', 'Свет', 'top'], ['wooden_lantern_01', 'Фонарь деревянный', 'Свет', 'top'], ['Lantern_01', 'Фонарь', 'Свет', 'top'], ['brass_diya_lantern', 'Лампа латунная', 'Свет', 'top'],
+  ['brass_candleholders', 'Подсвечники', 'Свет', 'top'], ['wooden_candlestick', 'Подсвечник деревянный', 'Свет', 'top'],
+  ['electric_stove', 'Плита старая', 'Техника', 'floor'], ['vintage_microwave', 'Микроволновка ретро', 'Техника', 'top'], ['vintage_electric_kettle', 'Чайник ретро', 'Техника', 'top'], ['CoffeeCart_01', 'Кофейная тележка', 'Техника', 'floor'], ['scandinavian_masonry_heater', 'Печь изразцовая', 'Техника', 'floor'],
+  ['Television_01', 'Телевизор ретро', 'Техника', 'top'], ['television_02', 'Телевизор маленький', 'Техника', 'top'], ['boombox', 'Магнитола', 'Техника', 'top'], ['classic_laptop', 'Ноутбук старый', 'Техника', 'top'], ['gaming_console', 'Приставка', 'Техника', 'top'], ['gamepad', 'Геймпад', 'Техника', 'top'],
+  ['planter_box_01', 'Ящик для цветов', 'Растения', 'floor'], ['planter_box_02', 'Кашпо длинное', 'Растения', 'floor'], ['planter_box_03', 'Кашпо высокое', 'Растения', 'floor'], ['planter_pot_clay', 'Горшок глиняный', 'Растения', 'top'],
+  ['brass_vase_02', 'Ваза латунная высокая', 'Декор', 'top'], ['brass_vase_03', 'Вазочка латунная', 'Декор', 'top'], ['brass_vase_04', 'Кувшинчик латунный', 'Декор', 'top'],
+  ['book_encyclopedia_set_01', 'Книги, собрание', 'Декор', 'top'], ['binder_notebook', 'Папки', 'Декор', 'top'], ['chess_set', 'Шахматы', 'Декор', 'top'], ['mantel_clock_01', 'Часы каминные', 'Декор', 'top'], ['wall_clock', 'Часы настенные', 'Декор', 'wall'], ['vintage_grandfather_clock_01', 'Часы напольные', 'Декор', 'floor'], ['vintage_telephone_wall_clock', 'Телефон настенный', 'Декор', 'wall'],
+  ['marble_bust_01', 'Бюст мраморный', 'Декор', 'top'], ['horse_head', 'Голова коня', 'Декор', 'top'], ['horse_statue_01', 'Статуэтка конь', 'Декор', 'top'], ['bull_head', 'Голова быка', 'Декор', 'top'], ['lion_head', 'Голова льва', 'Декор', 'wall'], ['carved_wooden_elephant', 'Слон резной', 'Декор', 'top'],
+  ['fancy_picture_frame_01', 'Рама узкая', 'Декор', 'wall'], ['fancy_picture_frame_02', 'Рама резная', 'Декор', 'wall'], ['standing_picture_frame_01', 'Фоторамка', 'Декор', 'top'], ['standing_picture_frame_02', 'Фоторамка золотая', 'Декор', 'top'], ['dartboard', 'Дартс', 'Декор', 'wall'], ['standing_chalkboard_01', 'Доска меловая', 'Декор', 'floor'],
+  ['wicker_basket_01', 'Корзина низкая', 'Декор', 'top'], ['garden_gnome', 'Садовый гном', 'Декор', 'floor'], ['Ukulele_01', 'Укулеле', 'Декор', 'top'], ['rubber_duck_toy', 'Уточка', 'Декор', 'top'], ['watering_can_metal_01', 'Лейка', 'Декор', 'top'],
+  ['brass_goblets', 'Кубки латунные', 'Кухня', 'top'], ['brass_pan_01', 'Сковорода латунная', 'Кухня', 'top'], ['brass_pot_01', 'Котелок латунный', 'Кухня', 'top'], ['brass_pot_02', 'Таз латунный', 'Кухня', 'top'], ['ceramic_pot', 'Горшок керамический', 'Кухня', 'top'],
+  ['wooden_bowl_02', 'Миска деревянная малая', 'Кухня', 'top'], ['carved_wooden_plate', 'Тарелка резная', 'Кухня', 'top'], ['wooden_spoon', 'Ложка деревянная', 'Кухня', 'top'], ['carrot_cake', 'Торт', 'Кухня', 'top'], ['strawberry_chocolate_cake', 'Торт с клубникой', 'Кухня', 'top'], ['croissant', 'Круассан', 'Кухня', 'top'], ['lemon', 'Лимон', 'Кухня', 'top'], ['plastic_thermos', 'Термос', 'Кухня', 'top'],
+  ['outdoor_table_chair_set_01', 'Стол со стульями для сада', 'Балкон и сад', 'floor'], ['wooden_picnic_table', 'Стол для пикника', 'Балкон и сад', 'floor'], ['stone_fire_pit', 'Очаг каменный', 'Балкон и сад', 'floor'], ['wine_barrel_01', 'Бочка винная', 'Балкон и сад', 'floor'],
+  ['wooden_crate_01', 'Ящик деревянный', 'Хранение', 'floor'], ['wooden_crate_02', 'Ящик деревянный большой', 'Хранение', 'floor'], ['plastic_crate_02', 'Ящик пластиковый', 'Хранение', 'floor'], ['cardboard_box_01', 'Коробка картонная', 'Хранение', 'floor'],
+  ['wooden_bucket_01', 'Ведро деревянное', 'Декор', 'floor'], ['metal_trash_can', 'Бак металлический', 'Балкон и сад', 'floor'], ['projector_screen', 'Экран для проектора', 'Техника', 'floor'],
+];
+
+// материалы Poly Haven: размер плитки текстуры берём из их данных (мм)
+export const PH_MATERIALS = [
+  ['velour_velvet', 'Велюр', 'Ткани'], ['wool_boucle', 'Букле', 'Ткани'], ['rough_linen', 'Лён', 'Ткани'],
+  ['ribbed_corduroy', 'Вельвет', 'Ткани'], ['poly_wool_herringbone', 'Шерсть ёлочка', 'Ткани'], ['scuba_suede', 'Замша', 'Ткани'],
+  ['quatrefoil_jacquard_fabric', 'Жаккард', 'Ткани'], ['fabric_pattern_07', 'Ткань с узором', 'Ткани'], ['cotton_jersey', 'Трикотаж', 'Ткани'],
+  ['leather_white', 'Кожа белая', 'Кожа'], ['brown_leather', 'Кожа коричневая', 'Кожа'], ['fabric_leather_02', 'Экокожа', 'Кожа'],
+  ['rectangular_parquet', 'Паркет', 'Полы'], ['diagonal_parquet', 'Паркет диагональный', 'Полы'], ['laminate_floor_02', 'Ламинат', 'Полы'],
+  ['plank_flooring_02', 'Доска пола', 'Полы'], ['marble_01', 'Мрамор плитка', 'Камень'], ['terrazzo_tiles', 'Терраццо плитка', 'Плитка'],
+  ['grey_cartago_01', 'Керамогранит серый', 'Плитка'], ['interior_tiles', 'Плитка настенная', 'Плитка'],
+  ['white_stucco', 'Штукатурка белая', 'Стены'], ['plastered_wall_04', 'Штукатурка', 'Стены'], ['smooth_concrete_floor', 'Бетон гладкий', 'Стены'],
+];
+
+// материалы ambientCG: по запросу берём самые популярные; tile — размер текстуры в мм (у них не указан)
+export const ACG = [
+  { q: 'marble', n: 18, cat: 'Камень', tile: 2400, ru: 'Мрамор' },
+  { q: 'onyx', n: 4, cat: 'Камень', tile: 2400, ru: 'Оникс' },
+  { q: 'travertine', n: 4, cat: 'Камень', tile: 2000, ru: 'Травертин' },
+  { q: 'terrazzo', n: 5, cat: 'Плитка', tile: 1500, ru: 'Терраццо' },
+  { q: 'wood', n: 18, cat: 'Дерево', tile: 1200, ru: 'Дерево', id: /^Wood\d/ },
+  { q: 'woodfloor', n: 6, cat: 'Полы', tile: 2000, ru: 'Паркет', id: /^WoodFloor/ },
+  { q: 'metal', n: 12, cat: 'Металл', tile: 600, ru: 'Металл', id: /^Metal\d/ },
+  { q: 'fabric', n: 10, cat: 'Ткани', tile: 400, ru: 'Ткань', id: /^Fabric/ },
+  { q: 'leather', n: 5, cat: 'Кожа', tile: 400, ru: 'Кожа', id: /^Leather/ },
+  { q: 'concrete', n: 5, cat: 'Стены', tile: 2000, ru: 'Бетон', id: /^Concrete/ },
+  { q: 'plaster', n: 4, cat: 'Стены', tile: 2000, ru: 'Штукатурка', id: /^Plaster/ },
+  { q: 'tiles', n: 12, cat: 'Плитка', tile: 1200, ru: 'Плитка', id: /^Tiles\d/ },
+];
+
+// панорамы освещения (HDRI) для реалистичного света
+export const HDRIS = [
+  ['brown_photostudio_02', 'Фотостудия'], ['studio_small_09', 'Студия светлая'], ['cayley_interior', 'Интерьер дневной'], ['fireplace', 'Интерьер вечерний'],
+];
