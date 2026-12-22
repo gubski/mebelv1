@@ -14,13 +14,15 @@ const CLIP = 'mebel3d.clip', UNIT = 'mebel3d.unit', PAD = 'mebel3d.pad';
 const get0 = (k) => { try { return localStorage.getItem(k); } catch { return null; } };
 const set0 = (k, v) => { try { localStorage.setItem(k, v); } catch { /* нет хранилища */ } };
 
+// главные инструменты — в полосе с подписями, остальные — под «Ещё»
+export const MAIN_TOOLS = ['sel', 'move', 'size', 'measure'];
 export const ED_TOOLS = [
   ['sel', 'Выбор (V): щелчок по детали, Cmd / Ctrl + щелчок — несколько', 'Выбор', '<path d="M6 3.5l12 7.2-5.3 1.2 3.2 6.1-2.4 1.3-3.2-6.2L6 17z"/>'],
   ['frame', 'Рамка (S): слева направо — детали целиком внутри, справа налево — все задетые', 'Рамка', '<path d="M4 8V4h4M16 4h4v4M20 16v4h-4M8 20H4v-4" /><path d="M9 9h6v6H9z"/>'],
   0,
   ['move', 'Двигать (M): тяните деталь или стрелки. Shift — по одной оси, Alt — копия, Ctrl — без прилипания', 'Двигать', '<path d="M12 3v18M3 12h18M12 3l-2.5 2.5M12 3l2.5 2.5M12 21l-2.5-2.5M12 21l2.5-2.5M3 12l2.5-2.5M3 12l2.5 2.5M21 12l-2.5-2.5M21 12l-2.5 2.5"/>'],
   ['rotate', 'Повернуть (Q): шаг 15°, с Alt — любой угол', 'Повернуть', '<path d="M19.5 12a7.5 7.5 0 1 1-2.4-5.5"/><path d="M19.5 3.5v4h-4"/>'],
-  ['size', 'Размер (R): тяните ручку на стороне детали или введите число', 'Размер', '<path d="M5 5h14v14H5z"/><path d="M12 2.5v5M12 16.5v5M2.5 12h5M16.5 12h5"/>'],
+  ['size', 'Размер (R): тяните ручку на стороне детали или введите число', 'Растянуть', '<path d="M5 5h14v14H5z"/><path d="M12 2.5v5M12 16.5v5M2.5 12h5M16.5 12h5"/>'],
   ['mirror', 'Зеркало (E): плоскость можно тянуть мышью', 'Зеркало', '<path d="M12 3v18" stroke-dasharray="2.5 2.5"/><path d="M9 6.5v11L3.5 17.5zM15 6.5v11l5.5 0z"/>'],
   0,
   ['panel', 'Панель в проём (P): щёлкните по пустому месту', 'Панель в проём', '<path d="M4 4h16v16H4z"/><path d="M12 8v8M8 12h8"/>'],
@@ -28,7 +30,7 @@ export const ED_TOOLS = [
   ['measure', 'Измерить (T): точка за точкой — расстояние, угол, площадь', 'Измерить', '<path d="M3 15.5L15.5 3 21 8.5 8.5 21z"/><path d="M7 11.5l2 2M10 8.5l3 3M13 5.5l2 2"/>'],
 ];
 
-export function createEditUI({ view, bar, get, setSel, commit, stepBack, note, onDrill, afterTool = () => {}, addPanelExtra = null, labelOf = null }) {
+export function createEditUI({ view, bar, get, setSel, commit, stepBack, note, onDrill, afterTool = () => {}, addPanelExtra = null, labelOf = null, ctx = () => null, onCtx = () => {} }) {
   const S = {
     tool: 'sel', axis: 0, from: 0, sub: null, group: null, hidden: new Set(), last: null, unit: get0(UNIT) || 'mm', pad: get0(PAD) === '1' || matchMedia?.('(pointer:coarse)').matches,
     panel: { kind: 'v', t: '', setback: 0 }, arr: { mode: 'row', n: [2, 1, 1], step: [100, 100, 100], cn: 6, total: 360, axis: 1, turn: true }, drill: { d: 5, depth: 12, n: 1, step: 32, dir: 'v' }, meas: null, angle: 90,
@@ -97,10 +99,10 @@ export function createEditUI({ view, bar, get, setSel, commit, stepBack, note, o
   // ---------- видимость ----------
   function applyHidden() { const has = new Set(get().built.parts.map((p) => p.key)); view.setHidden([...S.hidden].filter((k) => has.has(k))); }
   function hide(keys) { keys.forEach((k) => S.hidden.add(k)); applyHidden(); setSel([]); renderBar(); }
-  function isolate(keys) { ed.st.only = true; S.hidden = new Set(get().built.parts.map((p) => p.key).filter((k) => !keys.includes(k))); applyHidden(); renderBar(); view.zoomTo(keys); }
+  function isolate(keys) { ed.st.only = true; S.hidden = new Set(get().built.parts.map((p) => p.key).filter((k) => !keys.includes(k))); applyHidden(); renderBar(); view.focus(keys); }
   // глаз в дереве: спрятать или показать
   function toggleHidden(keys) { const off = keys.length && keys.every((k) => S.hidden.has(k)); keys.forEach((k) => (off ? S.hidden.delete(k) : S.hidden.add(k))); if (!S.hidden.size) ed.st.only = false; applyHidden(); if (!off && keysNow().some((k) => S.hidden.has(k))) setSel(keysNow().filter((k) => !S.hidden.has(k))); renderBar(); }
-  function showAll() { const back = ed.st.only; ed.st.only = false; S.hidden.clear(); applyHidden(); if (back) view.zoomTo([]); renderBar(); afterTool(); }
+  function showAll() { const back = ed.st.only; ed.st.only = false; S.hidden.clear(); applyHidden(); if (back) view.fit(); renderBar(); afterTool(); }
 
   // ---------- буфер обмена (общий для всех проектов на этом компьютере) ----------
   function copy(cut = false) {
@@ -138,8 +140,9 @@ export function createEditUI({ view, bar, get, setSel, commit, stepBack, note, o
   const lab = (t, h) => `<label class="vb-l"><span>${t}</span>${h}</label>`;
   const btn = (a, t, title = '', cls = '') => `<button class="${cls}" data-ed="${a}" title="${esc(title)}">${t}</button>`;
   function renderBar() {
-    const { m, sel, active } = get(), n = sel.length, on = active && !(S.tool === 'sel' && !n && !S.hidden.size && !S.group);
-    bar.hidden = !on; if (!on) return;
+    const { m, sel, active } = get(), n = sel.length, C = active && S.tool === 'sel' ? ctx() : null, on = active && !(S.tool === 'sel' && !n && !C && !S.hidden.size && !S.group);
+    bar.hidden = !on; bar.classList.toggle('near', !!C); view.setBar(on && C ? bar : null, C?.at); if (!on) return;
+    if (C) { const id = (C.keys || []).join(); if (id !== S.barId) { S.barId = id; S.sub = null; } nearBar(C, n); return; } // «Ещё» закрывается, когда выбрано другое
     const one = n === 1 ? ps()[0] : null, r = [];
     if (S.tool === 'sel' || S.tool === 'frame') {
       if (n) {
@@ -162,6 +165,19 @@ export function createEditUI({ view, bar, get, setSel, commit, stepBack, note, o
     r.push(`<button class="vb-pad ${S.pad ? 'on' : ''}" data-ed="pad" title="Цифровая клавиатура для чисел: мм, см, м" aria-label="Цифровая клавиатура" aria-pressed="${!!S.pad}">${I('<path d="M6 4h12v16H6z"/><path d="M9 8h6M9 12h.01M12 12h.01M15 12h.01M9 16h.01M12 16h.01M15 16h.01"/>')}</button>`);
     bar.innerHTML = (S.sub ? `<div class="vb-sub">${S.sub === 'arr' ? arrHtml() : alignHtml()}</div>` : '') + `<div class="vb-row">${r.filter(Boolean).join('')}</div>`;
   }
+  // Панель рядом с выбранным: названные действия, редкое — под «Ещё»
+  function nearBar(C, n) {
+    const { m, sel } = get(), r = [`<b class="vb-name">${esc(C.name)}${C.size ? `<small>${esc(C.size)}</small>` : ''}</b>`];
+    if (C.open != null) r.push(btn('x-open', C.open ? 'Закрыть' : 'Открыть', 'O или двойной щелчок', 'on'));
+    if (C.add) r.push(btn('x-add', 'Поставить внутрь', 'Полка, ящик, штанга…', 'on'));
+    if (n) r.push(btn('x-move', 'Двигать', 'Стрелки и точное расстояние (M)'), n === 1 ? btn('x-size', 'Растянуть', 'Тянуть за сторону или ввести размер (R)') : btn('sub-align', 'Выровнять', 'Края, середины, равные промежутки'), n > 1 ? btn('group', 'Группа', 'Объединить в группу (Ctrl + G)') : '', btn('dup', 'Копия', 'Сделать копию рядом (Ctrl + D)'));
+    if (n) r.push(btn('del', 'Удалить', 'Delete', 'danger'));
+    r.push(btn('sub-more', 'Ещё', '', S.sub === 'more' ? 'on' : ''));
+    if (C.up) r.push(`<button class="up" data-ed="x-up" title="На уровень выше (Esc)" aria-label="На уровень выше (Esc)">↑</button>`);
+    if (S.hidden.size) r.push(btn('showall', `Показать всё (${S.hidden.size})`, 'Shift + H', 'on'));
+    const more = () => `<div class="vb-row">${[n === 1 ? btn('x-edit', 'Отверстия и вырезы', 'Открыть деталь: отверстия, пазы, кромка, форма') : '', n ? btn('x-rotate', 'Повернуть', 'Q') : '', n ? btn('x-mirror', 'Зеркало', 'E') : '', n ? btn('sub-arr', 'Массив', 'Ряд, сетка или круг копий') : '', P.groupOf(m, sel[0]) ? btn('ungroup', 'Разгруппировать', 'Ctrl + Shift + G') : '', btn('x-hide', 'Скрыть', 'Спрятать в 3D (H). В спецификации деталь остаётся'), btn('x-iso', 'Только это', 'Показать только выбранное (I)'), btn('x-zoom', 'Приблизить', 'Показать выбранное крупно (F)')].filter(Boolean).join('')}</div>`;
+    bar.innerHTML = (S.sub ? `<div class="vb-sub">${S.sub === 'arr' ? arrHtml() : S.sub === 'align' ? alignHtml() : more()}</div>` : '') + `<div class="vb-row">${r.filter(Boolean).join('')}</div>`;
+  }
   const snapHtml = () => `<label class="tog" title="Прилипать к углам, краям и серединам соседних деталей. Ctrl — временно без прилипания"><input type="checkbox" data-ed-c="snap" ${ed.st.snap ? 'checked' : ''}> Прилипать</label><select data-ed-s="grid" title="Сетка">${[0, 1, 5, 10, 32, 50, 100].map((g) => `<option value="${g}" ${ed.st.grid === g ? 'selected' : ''}>${g ? `Сетка ${g}` : 'Без сетки'}</option>`).join('')}</select>`;
   function arrHtml() {
     const a = S.arr;
@@ -175,6 +191,12 @@ export function createEditUI({ view, bar, get, setSel, commit, stepBack, note, o
   function clickAct(a, v) {
     const { m } = get(), k = keysNow();
     if (a === 'dup') dup();
+    if (a === 'sub-more') { S.sub = S.sub === 'more' ? null : 'more'; renderBar(); }
+    if (/^x-/.test(a)) {
+      const C = ctx(), T = { 'x-move': 'move', 'x-size': 'size', 'x-rotate': 'rotate', 'x-mirror': 'mirror' }[a]; if (!C) return;
+      if (T) setTool(T); else if (a === 'x-hide') hide(C.keys); else if (a === 'x-iso') isolate(C.keys); else if (a === 'x-zoom') view.focus(C.keys); else onCtx(a.slice(2));
+      return;
+    }
     if (a === 'sub-arr') { S.sub = S.sub === 'arr' ? null : 'arr'; const b = ps().length && P.bounds(ps().map((p) => p.box)); if (b) S.arr.step = [0, 1, 2].map((i) => Math.round(b[i + 3] + 50)); renderBar(); }
     if (a === 'sub-align') { S.sub = S.sub === 'align' ? null : 'align'; renderBar(); }
     if (a === 'sub0') { S.sub = null; renderBar(); }
@@ -193,7 +215,7 @@ export function createEditUI({ view, bar, get, setSel, commit, stepBack, note, o
     if (a === 'ungroup') { const g = P.groupOf(m, k[0]); if (g) act((q) => { P.ungroup(q, g.id); }); }
     if (a === 'fit-done') setTool('sel');
     if (a === 'gout') { S.group = null; setSel([]); }
-    if (a === 'hide') hide(k); if (a === 'iso') isolate(k); if (a === 'showall') showAll(); if (a === 'zoomsel') view.zoomTo(k); if (a === 'del') del();
+    if (a === 'hide') hide(k); if (a === 'iso') isolate(k); if (a === 'showall') showAll(); if (a === 'zoomsel') view.focus(k); if (a === 'del') del();
     if (a === 'axis') { S.axis = +v; if (S.last) S.last.fresh = false; renderBar(); }
     if (a === 'rot-' || a === 'rot+') { if (ready()) { const pv = ed.st.pivot; act((q, b) => P.rotateParts(q, b, k, S.axis, a === 'rot+' ? 90 : -90, pv)); keepPivot(pv); } }
     if (a === 'pivot') { ed.st.pickPivot = !ed.st.pickPivot; ed.refresh(); renderBar(); }
@@ -261,7 +283,9 @@ export function createEditUI({ view, bar, get, setSel, commit, stepBack, note, o
     if (e.altKey) return false;
     const T = { KeyV: 'sel', KeyS: 'frame', KeyM: 'move', KeyQ: 'rotate', KeyR: 'size', KeyE: 'mirror', KeyP: 'panel', KeyD: 'drill', KeyT: 'measure' }[c];
     if (T) return did(() => { if (S.tool !== T) setTool(T); });
-    if (c === 'KeyH') return did(() => (e.shiftKey ? showAll() : n && hide(keysNow()))); if (c === 'KeyI') return n ? did(() => isolate(keysNow())) : false; if (c === 'KeyF') return did(() => view.zoomTo(keysNow()));
+    if (c === 'KeyH') return did(() => (e.shiftKey ? showAll() : n && hide(keysNow()))); if (c === 'KeyI') return n ? did(() => isolate(keysNow())) : false; if (c === 'KeyF') return did(() => view.focus(ctx()?.keys || keysNow()));
+    if (c === 'Digit0' || c === 'Numpad0') return did(() => view.fit()); if (e.key === '+' || e.key === '=') return did(() => view.zoomBy(1.25)); if (e.key === '-' || e.key === '−') return did(() => view.zoomBy(0.8));
+    if (/^Arrow/.test(c) && S.tool === 'sel') return did(() => view.turn(c === 'ArrowLeft' ? -Math.PI / 12 : c === 'ArrowRight' ? Math.PI / 12 : 0, c === 'ArrowUp' ? -Math.PI / 18 : c === 'ArrowDown' ? Math.PI / 18 : 0));
     const arrow = { ArrowLeft: [0, -1], ArrowRight: [0, 1], ArrowUp: [1, 1], ArrowDown: [1, -1] }[c];
     if (arrow && n && S.tool === 'move') return did(() => { const d = [0, 0, 0]; d[e.shiftKey && arrow[0] ? 2 : arrow[0]] = arrow[1] * (ed.st.grid || 1) * (e.shiftKey && arrow[0] ? -1 : 1); doMove(d, false); });
     return false;

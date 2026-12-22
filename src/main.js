@@ -29,7 +29,7 @@ import { fileBlob, libDel } from './library.js';
 import { createWorkshop } from './workshop.js';
 import { createCost } from './costs.js';
 import { createLevelUI } from './levelui.js';
-import { boxOf, emptyIn, exists as lvExists, isNode, keepOf, nid, nkey, parentOf, partsOf, pathAt, pathOf, pick } from './levels.js';
+import { boxOf, coverOf, direct, emptyIn, exists as lvExists, isNode, keepOf, nid, nkey, parentOf, partsOf, pathAt, pathOf, pick } from './levels.js';
 import { brokenLocks, chain, compAt, lockName, lockedValues, partPatch, sectionAt, spreadPatch, stamp, summary, values } from './cfg.js';
 import { createDesigner, moveShelf } from './designer.js';
 import { parseRoomCommand, ROOM_EX } from './roomcmd.js';
@@ -37,7 +37,8 @@ import { applyRoomCmd, findItem } from './roomops.js';
 import { parseCommand, findDecor, CMD_EX } from './commands.js';
 import { CMD_SCHEMA, wantsAi, applyOps } from './aicmd.js';
 import { aiSettings, setAiSettings, aiKey, ask, aiError, CMD_SYSTEM, cmdRequest } from './ai.js';
-import { createEditUI, ED_TOOLS } from './editui.js';
+import { createEditUI, ED_TOOLS, MAIN_TOOLS } from './editui.js';
+import { createNavHelp } from './navhelp.js';
 import { openingAt, parseLen, drillOps, flipJoint, setThickness, stretchFree } from './partops.js';
 import { createPartUI } from './partui.js';
 import { createHwUI } from './hwui.js';
@@ -229,11 +230,9 @@ const view = createView($('#view'), {
   onPick: (p, o) => { if (objIt()) return; onPick(p, o); },
   onHolo: (on) => { if (on) { sel = []; renderSpecs(); } },
   // перетащили полку или перегородку в режиме «Двигать»: соседние размеры меняются, общий — нет
-  onMove: ({ kind, sec, si, ci, d }) => commit((m) => {
-    if (kind === 'shelf') { const S = sectionAt(m, sec), cs = S.comps; cs[ci].h += d; cs[ci + 1].h -= d; cs[ci].fixed = true; S.preset = 'custom'; }
-    else { const up = sec.replace(/-?s\d+$/, ''), ss = up ? compAt(m, up).sub : m.sections; ss[si - 1].w += d; ss[si].w -= d; ss[si - 1].fixed = true; }
-  }),
-  onEdit: (e) => EU.onEdit(e), onLive: (e) => EU.onLive(e), onDbl: (p, pt) => dblPick(p, pt), onDim: (d, x, y) => LV.askDim(d, x, y), onAdd: (k, x, y) => LV.openAdd(k, x, y),
+  onMove: (o) => shiftPart(o),
+  onEdit: (e) => EU.onEdit(e), onLive: (e) => EU.onLive(e), onDbl: (p, pt) => dblPick(p, pt), topOf: () => { const b = $('.lvbar'); return b.offsetHeight ? b.offsetTop + b.offsetHeight + 8 : 64; }, onHover: (p, pt) => hoverInfo(p, pt), grabs: (p) => EU.S.tool === 'sel' && !paint.on && !document.body.classList.contains('pres') && !objIt() && sel.length === 1 && sel[0] === p.key,
+  onPad: () => showNote('Похоже, у вас тачпад: двумя пальцами — сдвиг, щипком — ближе и дальше. Поменять можно в памятке «?».'), onDim: (d, x, y) => LV.askDim(d, x, y), onAdd: (k, x, y) => LV.openAdd(k, x, y),
   // панель в проём: где встанет и какого размера будет
   panelAt: (pt) => {
     const op = openingAt(m, built, pt); if (!op) return null;
@@ -243,14 +242,19 @@ const view = createView($('#view'), {
     return { op, box: b, text: `${Math.round(b[3 + o[0]])} × ${Math.round(b[3 + o[1]])} × ${t} мм` };
   },
 });
-$('.ed-tools').innerHTML = ED_TOOLS.map((t) => (t ? `<button class="tb-ic" data-edt="${t[0]}" aria-pressed="${t[0] === 'sel'}" title="${esc(t[1])}" aria-label="${esc(t[2])}"><svg viewBox="0 0 24 24" aria-hidden="true">${t[3]}</svg></button>` : '<span class="tb-sep" aria-hidden="true"></span>')).join('');
+const toolBtn = (t, row) => `<button class="${row ? 'fly-it' : 'tb-ic'}" data-edt="${t[0]}" ${row ? 'role="menuitem"' : ''} aria-pressed="${t[0] === 'sel'}" title="${esc(t[1])}"><svg viewBox="0 0 24 24" aria-hidden="true">${t[3]}</svg><span>${esc(t[2])}</span></button>`;
+$('.ed-tools').innerHTML = MAIN_TOOLS.map((k) => toolBtn(ED_TOOLS.find((t) => t && t[0] === k))).join('');
+$('.tb-fly').innerHTML = ED_TOOLS.filter((t) => t && !MAIN_TOOLS.includes(t[0])).map((t) => toolBtn(t, true)).join('');
+const flyOpen = (on) => { $('.tb-fly').hidden = !on; $('#moretools').setAttribute('aria-expanded', String(on)); };
+$('#moretools').onclick = () => { const b = $('#moretools'); flyOpen($('.tb-fly').hidden); $('.tb-fly').style.top = `${b.offsetTop - b.closest('.tb-v').scrollTop - 4}px`; };
+document.addEventListener('pointerdown', (e) => { if (!e.target.closest('.tb-fly,#moretools')) flyOpen(false); });
 const EU = createEditUI({
   view, bar: $('#valbar'), setSel: (k) => setSel(k), commit: (fn) => commit(fn), stepBack: () => step(-1, true), note: (t) => showNote(t),
   get: () => ({ m, built, sel, active: tab === 'asm' && !objIt() && !document.body.classList.contains('pres') && !view.isHolo() && modal.hidden && !paint.on }),
-  onDrill: (e, q) => drillHere(e, q), labelOf: (k) => labelOf(k),
+  onDrill: (e, q) => drillHere(e, q), labelOf: (k) => labelOf(k), ctx: () => barCtx(), onCtx: (a) => barAct(a),
   afterTool: (t) => { if (t && t !== 'sel' && paint.on) { paint.on = false; paint.open = paint.pip = false; renderPaintBar(); } if (t) setMoveMode(t === 'move'); syncTools(); },
 });
-$('.ed-tools').addEventListener('click', (e) => { const b = e.target.closest('[data-edt]'); if (b) { if (b.dataset.edt === 'sel' && paint.on) { paint.on = false; renderPaintBar(); } EU.setTool(b.dataset.edt); } });
+for (const box of ['.ed-tools', '.tb-fly']) $(box).addEventListener('click', (e) => { const b = e.target.closest('[data-edt]'); if (b) { flyOpen(false); if (b.dataset.edt === 'sel' && paint.on) { paint.on = false; renderPaintBar(); } EU.setTool(b.dataset.edt); } });
 // отверстие (или ряд) щелчком в 3D
 function drillHere(e, q) {
   const p = built.parts.find((x) => x.key === e.key); if (!p) return;
@@ -398,7 +402,9 @@ function setTheme(dark) {
 }
 const rview = createView(roomUI.viewHost, {
   onPick: (p) => { roomSel = p?.item || null; pickModule(roomSel); renderRoomSide(); roomUI.render(); if (roomSel) $('#specs').scrollTop = 0; },
-  roomDrag: { calc: roomUI.dragCalc, commit: roomUI.dragCommit },
+  topOf: () => 64, roomDrag: { calc: roomUI.dragCalc, commit: roomUI.dragCommit },
+  onHover: (p) => { const it = p.item && RM?.items.find((x) => x.id === p.item); if (!it) return null; const on = roomSel === it.id; return { on, item: it.id, cursor: on ? 'grab' : 'pointer', text: `${tr(it.name || itemName(it))}${on ? ` — ${tr('тяните, чтобы переставить')}` : ''}` }; },
+  onPad: () => showNote('Похоже, у вас тачпад: двумя пальцами — сдвиг, щипком — ближе и дальше. Поменять можно в памятке «?».'),
 });
 
 // ---------- Загрузки (цвета и текстуры) ----------
@@ -552,6 +558,14 @@ async function moduleToFurn() {
   showNote(`«${c.name}» скопирован в «Изделие» как отдельный проект. В помещении модуль остался без изменений.`);
 }
 
+// полка или перегородка сдвинута: соседние размеры меняются, общий — нет
+const showInTree = () => $('#panel .tr-it[aria-pressed=true], #panel .tr-n.on')?.scrollIntoView({ block: 'center' });
+function shiftPart({ kind, sec, si, ci, d }) {
+  commit((m) => {
+    if (kind === 'shelf') { const S = sectionAt(m, sec), cs = S.comps; cs[ci].h += d; cs[ci + 1].h -= d; cs[ci].fixed = true; S.preset = 'custom'; }
+    else { const up = sec.replace(/-?s\d+$/, ''), ss = up ? compAt(m, up).sub : m.sections; ss[si - 1].w += d; ss[si].w -= d; ss[si - 1].fixed = true; }
+  });
+}
 function onPick(p, o = {}) {
   if (paint.on && p) {
     // пипетка: взять отделку с детали в кисть
@@ -567,7 +581,10 @@ function onPick(p, o = {}) {
   if (p?.hw) { sel = []; node = null; hwSel = p.hw; view.select(p.id); syncLevel(); renderPanel(); renderSpecs(); return; }
   if (!p) { if (!o.add) setSel([]); return; }
   // шкаф: щелчок выбирает предмет того же уровня (сначала — изделие), двойной — глубже; Ctrl/⌘ — сразу деталь
-  if (!o.add && levelsOn() && p.key && !p.hand && EU.pickKeys(p.key).length < 2) { selectKey(pick(curPath(), pathAt(m, p, o.pt), false)); return; }
+  if (!o.add && levelsOn() && p.key && !p.hand && EU.pickKeys(p.key).length < 2) {
+    if (ui.byLevel) { selectKey(pick(curPath(), pathAt(m, p, o.pt), false)); return; }
+    selectKey(direct(curKey(), pathOf(m, p.key))); showInTree(); return;
+  }
   const ks = p.key ? EU.pickKeys(p.key) : [p.key], all = ks.every((k) => sel.includes(k));
   if (o.add) setSel(all ? sel.filter((k) => !ks.includes(k)) : [...new Set([...sel, ...ks])]);
   else setSel(all && sel.length === ks.length && EU.S.tool === 'sel' ? [] : ks);
@@ -588,6 +605,13 @@ function dblPick(p, pt) {
   if (!p.key || p.hw) return false;
   if (!levelsOn()) return EU.dbl(p.key);
   if (p.hand || EU.pickKeys(p.key).length > 1) return EU.dbl(p.key) || true;
+  // двойной щелчок: дверь или ящик — открыть и закрыть, остальное — показать крупно
+  if (!ui.byLevel) {
+    const d = DRW.exec(p.key)?.[1], id = d || (/^Дверь/.test(p.name) ? p.key : null);
+    selectKey(direct(null, pathOf(m, p.key)));
+    if (id) view.toggleDoors([id]); else view.focus([p.key]);
+    EU.sync(); return true;
+  }
   const path = pathAt(m, p, pt), k = curKey();
   if (k && k === path[path.length - 1]) { setTab('parts'); return true; } // дальше — сама панель: отверстия, пазы, кромка
   selectKey(pick(curPath(), path, true)); return true;
@@ -597,10 +621,64 @@ function syncLevel() {
   const on = tab === 'asm' && m.type === 'cabinet' && !objIt() && !document.body.classList.contains('pres'), k = curKey(), sc = LV.scope();
   $('#crumbs').innerHTML = on || (tab === 'asm' && !objIt()) ? LV.crumbs() : '';
   const jn = on && hwSel?.joint && !paint.on ? built.joints.find((j) => j.id === hwSel.joint) : null;
-  if (jn) { view.setLevel({ box: null, keep: view.look().fade !== false ? new Set([jn.end.key, jn.face.key]) : null, adds: [] }); return; }
+  if (jn) { view.setLevel({ box: null, keep: new Set([jn.end.key, jn.face.key]), adds: [] }); return; }
+  syncKnobs();
   if (!on || k == null || paint.on || EU.S.tool !== 'sel') { view.setLevel(null); return; }
-  const fade = !sc && view.look().fade !== false;
-  view.setLevel({ box: isNode(k) ? boxOf(m, built, k) : null, keep: fade ? keepOf(m, built, k) : null, adds: emptyIn(m, k) });
+  const fade = !sc && !!view.look().fade;
+  view.setLevel({ box: isNode(k) && !isDrw(k) && k !== '' ? boxOf(m, built, k) : null, keep: fade ? keepOf(m, built, k) : null, cover: fade ? null : coverOf(m, built, k), adds: emptyIn(m, k) });
+}
+const isDrw = (k) => /-[di]\d+$/.test(k || '');
+const sz3 = (b) => b.map((v) => Math.round(v)).filter((v) => v > 0).join(' × ');
+// что выберет щелчок: имя и размеры у курсора, рамка на самой детали
+function hoverInfo(p, pt) {
+  if (objIt() || document.body.classList.contains('pres')) return null;
+  if (p.hw) return paint.on ? null : { text: tr(p.hw.name || p.hw.label || 'Фурнитура') };
+  if (!p.key) return null;
+  let k = p.key;
+  if (levelsOn() && !p.hand && EU.pickKeys(p.key).length < 2) k = ui.byLevel ? pick(curPath(), pathAt(m, p, pt), false) : direct(curKey(), pathOf(m, p.key));
+  const node = isNode(k), keys = node ? partsOf(m, built, k).map((x) => x.key) : EU.pickKeys(k), b = node ? boxOf(m, built, k) : p.box, on = k === curKey();
+  const name = k === '' ? PRODUCTS[m.kind]?.name || 'Изделие' : node ? LV.crumbName(k) : labelOf(k) || p.name;
+  const grab = on && /-(shelf\d+|partition)$/.test(k);
+  return { on, keys: node && b && !isDrw(k) ? null : keys, text: `${tr(name)} · ${sz3(b.slice(3))}${grab ? ` — ${tr('тяните, чтобы переставить')}` : ''}`, cursor: paint.on ? '' : grab ? (/partition$/.test(k) ? 'ew-resize' : 'ns-resize') : 'pointer' };
+}
+// панель рядом с выбранным
+function barCtx() {
+  if (tab !== 'asm' || objIt() || paint.on || hwSel) return null;
+  const k = curKey(); if (!sel.length && !k) return null;
+  const node = k != null && isNode(k), keys = node ? partsOf(m, built, k).map((p) => p.key) : sel, ps = keys.map((x) => built.parts.find((p) => p.key === x)).filter(Boolean); if (!ps.length) return null;
+  const ids = openIds(), up = k && m.type === 'cabinet' ? parentOf(m, k) : null, b = node ? boxOf(m, built, k) : ps.length === 1 ? ps[0].box : null;
+  return { keys, name: node ? LV.crumbName(k) : sel.length > 1 ? plural(sel.length, 'деталь', 'детали', 'деталей') : labelOf(sel[0]) || ps[0].name, size: b ? sz3(b.slice(3)) : '', open: ids.length ? view.openKeys(ids) : null,
+    add: node && /-c\d+$/.test(k) && !compAt(m, k)?.sub?.length, up: up == null ? '' : up === '' ? PRODUCTS[m.kind]?.name || 'Изделие' : LV.crumbName(up), at: node && b && !isDrw(k) ? { box: b } : { keys } };
+}
+// двери и ящики выбранного: сама дверь, ящик, у секции — все её фасады
+function openIds() {
+  const k = curKey(), ks = k ? partsOf(m, built, k).concat(built.parts.filter((p) => p.key === k)) : sel.length ? selParts() : [];
+  return [...new Set(ks.map((p) => DRW.exec(p.key)?.[1] || (p.name === 'Дверь' || p.name === 'Дверь-купе' ? p.key : null)).filter(Boolean))];
+}
+function barAct(a) {
+  const k = curKey();
+  if (a === 'open') { const ids = openIds(); if (ids.length) view.toggleDoors(ids); EU.sync(); }
+  if (a === 'up' && k) selectKey(parentOf(m, k));
+  if (a === 'edit') setTab('parts');
+  if (a === 'add' && k) { const r = $('#valbar [data-ed="x-add"]').getBoundingClientRect(); LV.openAdd(k, r.left, r.bottom + 10); }
+}
+// ручки с числами: у всего изделия — ширина, высота, глубина; у выбранной полки или перегородки — её место
+function syncKnobs() {
+  const k = curKey();
+  if (tab !== 'asm' || objIt() || paint.on || hwSel || EU.S.tool !== 'sel' || document.body.classList.contains('pres') || view.isHolo() || view.look().explode) { view.setKnobs(null); return; }
+  if (!sel.length && !k) {
+    if (m.type === 'free') { view.setKnobs(null); return; }
+    const dim = (id, axis, at, title) => ({ id, axis, at, title, text: String(Math.round(m[id])),
+      live: (d, alt) => { const st = alt ? 1 : 10, v = Math.max(100, Math.min(6000, Math.round((m[id] + d) / st) * st)), q = { W: m.W, H: m.H, D: m.D, [id]: v }; return { d: v - m[id], text: String(v), box: [0, 0, 0, q.W, q.H, q.D] }; },
+      done: (d) => { if (Math.abs(d) > 0.5) commit((q) => { q[id] = Math.round(q[id] + d); }); syncKnobs(); }, click: (x, y) => LV.askDim({ v: m[id], path: id }, x, y) });
+    view.setKnobs([dim('W', 0, [m.W + 70, m.H * 0.5, m.D], 'Ширина: тяните или щёлкните и введите число'), dim('H', 1, [m.W * 0.5, m.H + 70, m.D], 'Высота: тяните или щёлкните и введите число'), dim('D', 2, [m.W * 0.5, 0, m.D + 130], 'Глубина: тяните или щёлкните и введите число')]);
+    return;
+  }
+  const p = sel.length === 1 && built.parts.find((x) => x.key === sel[0]), q = p && view.shiftOf(p.key, 0, true);
+  if (!q) { view.setKnobs(null); return; }
+  const v = q.mv.axis === 'y', b = p.box;
+  view.setKnobs([{ id: 'part', axis: v ? 1 : 0, move: p.key, at: [b[0] + b[3] / 2, b[1] + b[4] / 2, b[2] + b[5]], text: v ? String(Math.round(b[1])) : String(Math.round(b[0])), title: v ? 'Тяните вверх или вниз. Alt — без шага 32 мм' : 'Тяните влево или вправо. Alt — без шага',
+    live: (d, alt) => { const r = view.shiftOf(p.key, d, alt); return r && { d: r.d, text: r.text }; }, done: (d) => { if (Math.abs(d) > 0.5) shiftPart({ ...q.mv, d }); else syncLevel(); } }]);
 }
 // показать результат правки в 3D, ничего не меняя; null — вернуть как есть
 function previewEdit(fn) {
@@ -608,7 +686,7 @@ function previewEdit(fn) {
   try { const c = JSON.parse(JSON.stringify(m)); fn(c); solve(c); view.setLevel(null); view.update(c, build(c)); } catch (e) { /* не получилось показать — останется текущее */ }
 }
 const LV = createLevelUI({
-  get: () => ({ m, built, cur: curKey(), rootName: space === 'room' ? editItem()?.name || PRODUCTS[m.kind]?.name || 'Изделие' : PRODUCTS[m.kind]?.name || 'Изделие', top: space === 'room' ? RM?.name || '' : '', goTop: () => setTab('room'),
+  get: () => ({ m, built, cur: curKey(), deep: !!ui.byLevel, rootName: space === 'room' ? editItem()?.name || PRODUCTS[m.kind]?.name || 'Изделие' : PRODUCTS[m.kind]?.name || 'Изделие', top: space === 'room' ? RM?.name || '' : '', goTop: () => setTab('room'),
     isOpen: (k) => openSet.has(k), refresh: () => { view.select(hiIds()); renderSpecs(); syncLevel(); } }),
   commit: (fn) => commit(fn), select: (k) => selectKey(k), labelOf: (k) => labelOf(k), note: (t) => showNote(t), preview: previewEdit,
 });
@@ -971,7 +1049,7 @@ document.addEventListener('click', (e) => {
   if (a === 'lang') { setLang(lang === 'en' ? 'ru' : 'en'); langLabels(); }
   if (a === 'photo') photo.open();
   if (a === 'video') video.open();
-  if (a === 'look-reset') { setLookStyle('real'); view.setLook({ explode: 0, ghost: 0, dims: false, dimsIn: false, hw: true, fade: true }); document.querySelectorAll('[data-look]').forEach((x) => { if (x.type === 'checkbox') { if (x.dataset.look !== 'real') x.checked = x.dataset.look === 'hw' || x.dataset.look === 'fade'; } else if (x.tagName !== 'SELECT') x.value = 0; }); }
+  if (a === 'look-reset') { setLookStyle('real'); view.setLook({ explode: 0, ghost: 0, dims: false, dimsIn: false, hw: true, fade: false }); document.querySelectorAll('[data-look]').forEach((x) => { if (x.type === 'checkbox') { if (x.dataset.look !== 'real') x.checked = x.dataset.look === 'hw' || x.dataset.look === 'fade'; } else if (x.tagName !== 'SELECT') x.value = 0; }); }
   if (a === 'step-prev') openSteps(stepAt - 1);
   if (a === 'step-next') { if (stepAt < issues.length - 1) openSteps(stepAt + 1); else { closeModal(); view.select(null); } }
 });
@@ -1660,6 +1738,7 @@ function setTab(t) {
   $('#name').value = space === 'room' ? (RM ? RM.name : 'Новое помещение') : m.name;
   if (t === 'room') roomUI.render();
   $('#asm').hidden = t !== 'asm';
+  if (t === 'asm' && !objIt()) navHelp.first(); if (t === 'room' && RM) roomUI.help.first();
   $('#parts').hidden = t !== 'parts';
   $('#ws').hidden = t !== 'ws';
   $('#cost').hidden = t !== 'cost';
@@ -1788,7 +1867,8 @@ document.addEventListener('change', (e) => {
     });
   }
   if (a === 'rule-b') commit((m) => { m.rules[el.dataset.k] = el.checked; });
-  if (a === 'fronts-view') { view.setFronts(el.value); view.update(m, built); }
+  if (a === 'fronts-view') { view.setFronts(el.value); view.update(m, built); view.select(hiIds()); syncLevel(); syncTools(); }
+  if (a === 'by-level') { ui.byLevel = el.checked; saveUi(); }
   if (a === 'paint-scope') paint.scope = el.value;
   if (a === 'zoom') view.setZoom(2 ** +el.value);
 });
@@ -1824,9 +1904,10 @@ document.addEventListener('click', (e) => {
   if (a === 'paint-clear') commit((m) => { m.paint = {}; });
   if (a === 'row-part') { setSel([cutList(built.parts)[+el.dataset.i].keys[0]]); setTab('parts'); }
   if (a === 'show-part') { setSel([el.dataset.k]); setTab('parts'); }
-  if (a === 'zoom-in') view.setZoom(view.zoom() * 1.25);
-  if (a === 'zoom-out') view.setZoom(view.zoom() / 1.25);
-  if (a === 'zoom-fit') view.reframe(m);
+  if (a === 'zoom-in') view.zoomBy(1.25);
+  if (a === 'zoom-out') view.zoomBy(0.8);
+  if (a === 'zoom-fit') view.fit();
+  if (a === 'nav-help') navHelp.toggle();
   if (a === 'decor-b') commit((m) => { m.decor[el.dataset.k] = el.dataset.c; });
   if (a === 'mode-full') setMode('full');
   // выделение и двери
@@ -1924,8 +2005,8 @@ document.addEventListener('click', (e) => {
   if (a === 'to-slide') commit((m) => { m.rules.doors = 'slide'; });
   if (a === 'to-hinged') commit((m) => { m.rules.doors = 'hinged'; });
   if (a === 'slide-n') commit((m) => { m.rules.slideN = +el.dataset.v; });
-  if (a === 'view-preset') { view.viewPreset(el.dataset.v); syncOrtho(); }
-  if (a === 'zoom-sel') view.zoomTo(sel);
+  if (a === 'view-preset') { view.go(el.dataset.v); syncOrtho(); }
+  if (a === 'zoom-sel') view.focus(barCtx()?.keys || sel);
   if (a === 'add-sec-b') addSection();
 });
 // новая секция справа — копия последней (габарит растёт, если размеры не связаны)
@@ -1939,13 +2020,17 @@ function addSection() {
 }
 
 $('#doorsbtn').onclick = () => view.setOpen(!view.isOpen());
-view.onOpenChange((on) => { const b = $('#doorsbtn'); b.setAttribute('aria-pressed', on); b.setAttribute('aria-label', on ? 'Закрыть двери' : 'Открыть двери'); });
+view.onOpenChange((on) => { const b = $('#doorsbtn'); b.setAttribute('aria-pressed', on); b.querySelector('span').textContent = on ? 'Закрыть' : 'Открыть'; if (tab === 'asm') EU.sync(); });
 // плавающая панель инструментов: выбор / двигать / покраска / размеры (одна кнопка «нажата»)
 const dimsBox = () => $('#asm [data-look="dims"]');
 function syncTools() {
   document.querySelectorAll('[data-edt]').forEach((b) => b.setAttribute('aria-pressed', String(!paint.on && b.dataset.edt === EU.S.tool)));
   $('[data-tool="dims"]').setAttribute('aria-pressed', String(!!dimsBox()?.checked));
+  $('[data-tool="inside"]').setAttribute('aria-pressed', String($('[data-act="fronts-view"]').value !== 'solid'));
+  $('#moretools').setAttribute('aria-pressed', String(!paint.on && !MAIN_TOOLS.includes(EU.S.tool)));
+  $('#paintbtn').setAttribute('aria-pressed', String(!!paint.on));
 }
+$('[data-tool="inside"]').onclick = () => { const f = $('[data-act="fronts-view"]'); f.value = f.value === 'solid' ? 'ghost' : 'solid'; view.setFronts(moveMode && f.value === 'solid' ? 'ghost' : f.value); view.update(m, built); view.select(hiIds()); syncLevel(); syncTools(); };
 $('[data-tool="dims"]').onclick = () => { const c = dimsBox(); c.checked = !c.checked; view.setLook({ dims: c.checked }); syncTools(); };
 dimsBox().addEventListener('change', syncTools);
 $('#paintbtn').onclick = () => { paint.on = !paint.on; paint.open = paint.pip = false; if (paint.on) { if (EU.S.tool !== 'sel') EU.setTool('sel'); paint.on = true; setSel([]); } renderPaintBar(); };
@@ -2135,11 +2220,7 @@ async function aiCmdSend() {
 }
 document.querySelectorAll('[data-tab]').forEach((b) => { b.onclick = () => { if (b.dataset.sec) ws.setSec(b.dataset.sec); if (b.dataset.rsub) { roomSub(b.dataset.rsub); return; } setTab(b.dataset.tab); }; });
 document.querySelector('.rail').addEventListener('click', (e) => { const b = e.target.closest('[data-go]'); if (b) goWsp(b.dataset.go); });
-$('#zoomr').addEventListener('input', (e) => view.setZoom(2 ** +e.target.value));
-view.onZoom((z) => {
-  $('#zoomr').value = Math.log2(Math.max(0.25, Math.min(4, z)));
-  $('#zoomv').textContent = `${Math.round(z * 100)}%`;
-});
+const navHelp = createNavHelp($('#asm')); $('[data-act="by-level"]').checked = !!ui.byLevel;
 
 // ---------- Окна ----------
 const modal = $('#modal');
@@ -2369,6 +2450,7 @@ $('#redo').onclick = () => step(1);
 document.addEventListener('keydown', (e) => {
   if (modal.hidden && EU.key(e)) return;
   if (modal.hidden && tab === 'parts' && PU.key(e)) { e.preventDefault(); return; }
+  if (e.key === 'Escape' && view.cancelKnob()) { syncKnobs(); return; }
   if (e.key === 'Escape' && !modal.hidden) closeModal();
   if (e.key === 'Escape' && !$('#start').hidden) closeStart();
   const typing = ['INPUT', 'SELECT', 'TEXTAREA'].includes(document.activeElement?.tagName);
@@ -2376,7 +2458,7 @@ document.addEventListener('keydown', (e) => {
   if (e.key === 'Escape' && modal.hidden && (sel.length || node) && !view.isHolo()) { const k = curKey(); if (m.type === 'cabinet' && tab === 'asm' && k) selectKey(parentOf(m, k)); else if (tab === 'asm' && node) selectKey(null); else setSel([]); }
   if (e.code === 'KeyO' && !typing && !e.ctrlKey && !e.metaKey && !e.altKey && modal.hidden && tab === 'asm' && !objIt()) {
     // открыть выбранную дверь или ящик (секцию — все её двери), без выбора — всё
-    const k = curKey(), ks = k ? partsOf(m, built, k).concat(built.parts.filter((p) => p.key === k)) : sel.length ? selParts() : [], ids = [...new Set(ks.map((p) => DRW.exec(p.key)?.[1] || (p.name === 'Дверь' || p.name === 'Дверь-купе' ? p.key : null)).filter(Boolean))];
+    const ids = openIds();
     e.preventDefault(); if (ids.length) view.toggleDoors(ids); else view.setOpen(!view.isOpen()); return;
   }
   // Delete / Backspace — убрать выбранную вещь из помещения (на плане или когда открыта сама вещь)

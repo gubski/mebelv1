@@ -2,6 +2,7 @@
 // справа — выбранный модуль или материалы всего помещения. Подвкладки: Обстановка · Стены и окна · Проверка (st.sub).
 // Помещение хранится отдельно от «текущего изделия»: модуль открывается в обычном редакторе кнопкой «Открыть модуль».
 
+import { createNavHelp } from './navhelp.js';
 import { cornerOf, cornerTop, mirrorPts } from './corner.js';
 import { SCOPES, applySet, countOf, fieldOf, kitOf, markOwn, ownOf, planSet, scopesOf, setFields, setValue } from './roomset.js';
 import { ROOM_TYPES, APPLIANCES, WALLS, OPENINGS, newRoom, nextSpot, addItem, dimsOf, itemName, wallLen, spanOf, placeOf, xf, xfBox, itemBox, moveItem, roomFloor, eggerFloors, applyRoomStyle, ROOM_STYLE0, cutOf } from './room.js';
@@ -21,6 +22,7 @@ const WALL_SHORT = { b: 'Задняя', l: 'Левая', r: 'Правая', f: '
 const cap = (t) => `<p class="cap">${t}</p>`;
 const ic = (d) => `<svg viewBox="0 0 24 24" aria-hidden="true">${d}</svg>`;
 const IC = {
+  plus: ic('<path d="M12 5v14M5 12h14"/>'), minus: ic('<path d="M5 12h14"/>'), fit: ic('<path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/>'), help: ic('<path d="M9 9.2a3 3 0 1 1 4.6 2.5c-1 .7-1.6 1.2-1.6 2.5M12 17.6h.01"/>'),
   doors: ic('<path d="M5 20.5V3.5h9v17"/><path d="M14 4.5l5 2v14l-5-1"/><path d="M11 12v1.5"/>'),
   walls: ic('<path d="M4 20V7l8-3 8 3v13"/><path d="M4 20l4-3h8l4 3M8 17V8.5M16 17V8.5"/>'),
   video: ic('<rect x="3" y="6.5" width="12" height="11" rx="2"/><path d="M15 10.5l6-3v9l-6-3"/>'),
@@ -50,8 +52,8 @@ export function createRoomUI({ host, get, commit, tpl, onEdit, onSelect, notify,
       <section class="rcard r3d" aria-label="3D">
         <div class="tools cx-tools rtools">
           <div class="tb-float no-pres" role="toolbar" aria-label="Инструменты">
-            <button class="tb-ic" data-ra="doors" aria-pressed="false" title="Открыть все двери и ящики. Одну дверь — двойной щелчок по ней" aria-label="Открыть двери">${IC.doors}</button>
-            <button class="tb-ic" data-ra="walls" aria-pressed="true" title="Показать или скрыть стены" aria-label="Стены">${IC.walls}</button>
+            <button class="tb-ic" data-ra="doors" aria-pressed="false" title="Открыть все двери и ящики. Одну дверь — двойной щелчок по ней">${IC.doors}<span>Открыть</span></button>
+            <button class="tb-ic" data-ra="walls" aria-pressed="true" title="Показать или скрыть стены">${IC.walls}<span>Стены</span></button>
           </div>
           <div class="views seg" role="group" aria-label="Вид"><button data-ra="v-iso">3D</button><button data-ra="v-front">Спереди</button><button data-ra="v-top">Сверху</button><button data-ra="v-eye" title="Камера на высоте глаз, вертикали прямые — как на фото">Как фото</button></div>
           <div class="tb-right no-pres">
@@ -59,13 +61,14 @@ export function createRoomUI({ host, get, commit, tpl, onEdit, onSelect, notify,
               <label>Свет<select data-look="light"><option value="studio">Студия</option><option value="day">День</option><option value="evening">Вечер</option></select></label>
               <label class="tog" title="Чайник, книги, посуда, подушки, растения — только для красоты, в спецификацию не попадают"><input type="checkbox" data-rk="props" ${st.props ? 'checked' : ''}> Декор</label>
               <label class="tog" title="Вкл: модули не заходят друг в друга и в стены. Выкл: ставьте куда угодно, хоть внахлёст"><input type="checkbox" data-rrule="collide" checked> Столкновения</label>
-              <p class="hint">Тяните модуль по полу; Shift — вверх-вниз. Ближе 20 см к стене он прилипает и разворачивается, Alt — без прилипания.</p></div></details>
+              <p class="hint">Сначала выберите модуль щелчком, потом тяните по полу; Shift — вверх-вниз. Ближе 20 см к стене он прилипает и разворачивается, Alt — без прилипания.</p></div></details>
             <button class="photobtn" data-act="photo" title="Реалистичная картинка помещения: честный расчёт света, отражения, мягкие тени. Без интернета">Фото</button>
             <button class="photobtn ic-btn" data-act="video" title="Ролик помещения: облёт, двери, ящики — MP4. Без интернета" aria-label="Видео">${IC.video}</button>
             <button class="photobtn ic-btn" data-rv="3d" aria-label="Развернуть 3D">${IC.full}</button>
           </div>
         </div>
         <div class="rview view"></div><div class="rsel-bar no-pres" hidden></div>
+        <div class="v3-nav" role="group" aria-label="Масштаб"><button data-ra="z-in" title="Ближе" aria-label="Приблизить">${IC.plus}</button><button data-ra="z-out" title="Дальше" aria-label="Отдалить">${IC.minus}</button><button data-ra="z-fit" title="Показать целиком" aria-label="Показать целиком">${IC.fit}</button><button class="no-pres" data-ra="help" title="Как управлять 3D" aria-label="Как управлять 3D">${IC.help}</button></div>
       </section>
       <section class="rcard rdraw no-pres" aria-label="Чертёж">
         <div class="rd-head"><div class="seg" role="group" aria-label="Что на чертеже"><button data-rdraw="plan">План</button>${['b', 'l', 'r', 'f'].map((k) => `<button data-rdraw="${k}">${WALL_SHORT[k]}</button>`).join('')}</div>
@@ -75,6 +78,7 @@ export function createRoomUI({ host, get, commit, tpl, onEdit, onSelect, notify,
     </div>
     <div class="rnew" hidden></div>`;
   const $h = (q) => host.querySelector(q), svgHost = $h('.rsvg'), viewHost = $h('.rview');
+  const help = createNavHelp($h('.r3d'), { room: true });
   const is3d = () => !!get().R && st.view !== 'plan';
 
   // ---------- Центр ----------
@@ -95,8 +99,8 @@ export function createRoomUI({ host, get, commit, tpl, onEdit, onSelect, notify,
     $h('[data-ra="walls"]').setAttribute('aria-pressed', String(st.walls));
     // выбранная вещь: имя и быстрые действия поверх 3D
     const bar = $h('.rsel-bar'), sit = sel ? RM.items.find((x) => x.id === sel) : null;
-    bar.hidden = !sit;
-    if (sit) bar.innerHTML = `<b>${esc(shortName(sit))}</b><button data-ra="rot" data-d="90" data-id="${sit.id}" title="Повернуть на 90°" aria-label="Повернуть на 90°">${IC.rot}</button><button data-ra="dup" data-id="${sit.id}" title="Копия рядом" aria-label="Копия рядом">${IC.copy}</button><button class="danger" data-ra="del" data-id="${sit.id}" title="Удалить (клавиша Delete)" aria-label="Удалить">${IC.del}</button>`;
+    bar.hidden = !sit; view?.setBar(sit ? bar : null, sit ? { item: sit.id } : null);
+    if (sit) bar.innerHTML = `<b>${esc(shortName(sit))}</b><button data-ra="rot" data-d="90" data-id="${sit.id}" title="Повернуть на 90°">${IC.rot}<span>Повернуть</span></button><button data-ra="dup" data-id="${sit.id}" title="Копия рядом">${IC.copy}<span>Копия</span></button><button class="danger" data-ra="del" data-id="${sit.id}" title="Удалить (клавиша Delete)">${IC.del}<span>Удалить</span></button>`;
     const cb = $h('[data-rrule="collide"]'); if (cb) cb.checked = RM.rules?.collide !== false;
     if (is3d()) { view.updateRoom(RM, b, { walls: st.walls, props: st.props, sel, floor: roomFloor(RM) }); view.select(sel ? b.parts.filter((p) => p.item === sel).map((p) => p.id).concat([`${sel}:appl`]) : null); }
     draw();
@@ -433,10 +437,11 @@ export function createRoomUI({ host, get, commit, tpl, onEdit, onSelect, notify,
     if (a === 'doors') { const on = !view.isOpen(); view.setOpen(on); t.setAttribute('aria-pressed', String(on)); }
     if (a === 'walls') { st.walls = !st.walls; render(); }
     if (a === 'to-check') notify('check');
-    if (a === 'v-iso') view.viewPreset('iso');
-    if (a === 'v-front') view.viewPreset('front');
-    if (a === 'v-top') view.viewPreset('top');
-    if (a === 'v-eye') view.viewPreset('eye');
+    if (a === 'z-in') view.zoomBy(1.25); if (a === 'z-out') view.zoomBy(0.8); if (a === 'z-fit') view.fit(); if (a === 'help') help.toggle();
+    if (a === 'v-iso') view.go('iso');
+    if (a === 'v-front') view.go('front');
+    if (a === 'v-top') view.go('top');
+    if (a === 'v-eye') view.go('eye');
     if (a === 'op-add') commit((RM) => { const k = t.dataset.k; RM.openings.push({ id: newId('o'), kind: k, wall: k === 'window' ? 'b' : 'f', u: 300, w: k === 'window' ? 1200 : 900, y: 850, h: k === 'window' ? 1400 : 2100 }); });
     if (a === 'op-del') commit((RM) => { RM.openings.splice(+t.dataset.i, 1); });
     if (a === 'del') { commit((RM) => { RM.items = RM.items.filter((x) => x.id !== id); }); if (id === sel) onSelect(null); }
@@ -563,5 +568,5 @@ export function createRoomUI({ host, get, commit, tpl, onEdit, onSelect, notify,
   }
 
   host.addEventListener('click', onClick);
-  return { render, panelHtml, specsHtml, onClick, onChange, onInput, is3d, st, viewHost, dragCalc, dragCommit, setView(v) { view = v; } };
+  return { help, render, panelHtml, specsHtml, onClick, onChange, onInput, is3d, st, viewHost, dragCalc, dragCommit, setView(v) { view = v; } };
 }

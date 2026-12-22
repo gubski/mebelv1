@@ -1428,9 +1428,6 @@ body[data-wsp=furn] .go-make,body[data-wsp=room] .go-make{display:inline-flex;al
 .cx-tools .views button{height:32px;min-height:32px;padding:0 12px;font-size:13.5px}
 .tb-right{display:flex;align-items:center;gap:6px}
 .tb-right>button,.tb-right .dd>summary{background:var(--paper);box-shadow:0 6px 18px -12px rgba(46,42,37,.3)}
-.cx-tools .zoom{margin:0}
-.cx-tools .zoom>:not([data-act=zoom-fit]){display:none}
-.cx-tools .zoom [data-act=zoom-fit]{background:var(--paper)}
 #asm>.paintbar{position:absolute;top:70px;left:50%;transform:translateX(-50%);z-index:5;max-width:calc(100% - 28px);border-radius:14px;border:1px solid var(--line);background:var(--paper);box-shadow:0 8px 24px -10px rgba(46,42,37,.3)}
 #asm>.view{flex:1;height:100%}
 
@@ -1867,7 +1864,7 @@ body.pres .valbar{display:none}
 .toast.note{pointer-events:none}.toast.note button{pointer-events:auto}
 .tpl-grid{grid-template-columns:repeat(auto-fill,minmax(168px,1fr))!important}
 /* ---------- Уровни: путь, глубина, источники значений, исключения ---------- */
-#asm>.lvbar{position:absolute;left:14px;right:14px;top:72px;z-index:5;display:flex;flex-direction:column;align-items:flex-start;gap:6px;pointer-events:none;padding-left:62px}
+#asm>.lvbar{position:absolute;left:14px;right:14px;top:72px;z-index:5;display:flex;flex-direction:column;align-items:flex-start;gap:6px;pointer-events:none;padding-left:92px}
 .lvbar>*{pointer-events:auto}
 .crumbs{display:flex;align-items:center;gap:2px;min-width:0;max-width:100%;padding:3px 6px;border-radius:10px;background:color-mix(in srgb,var(--paper) 92%,transparent);font-size:13px}
 .crumbs:empty{display:none}
@@ -2067,3 +2064,51 @@ button.cn:hover{color:var(--acc)}
 .rscope{display:grid;grid-template-columns:auto auto auto;height:auto;margin-bottom:10px}
 .rscope button{height:auto;padding:5px 6px;line-height:1.2;font-size:12px;display:flex;flex-direction:column;align-items:center;gap:1px}
 .rscope small{font:11px 'IBM Plex Mono',monospace;color:var(--mut)}
+
+/* ---------- управление 3D: подписи, ручки, панель у выбранного, памятка ---------- */
+#asm .tb-v .tb-ic,.r3d .cx-tools .tb-ic{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;width:72px;height:46px;font-size:11px;line-height:1.1;font-weight:500}
+.r3d .cx-tools .tb-ic{width:66px;height:44px}
+#asm .tb-v .tb-sep{width:44px}
+.tb-ic>span,.fly-it>span{white-space:nowrap}
+.tb-fly{position:absolute;left:92px;z-index:8;display:grid;gap:1px;padding:5px;border-radius:14px;background:var(--paper);border:1px solid var(--line);box-shadow:0 10px 28px -12px rgba(46,42,37,.4)}
+.tb-fly[hidden]{display:none}
+.fly-it{display:flex;align-items:center;gap:10px;justify-content:flex-start;min-height:38px;padding:0 14px 0 10px;border:0;border-radius:9px;background:none;color:var(--ink);font-size:13.5px}
+.fly-it svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
+.fly-it:hover{background:var(--soft)}.fly-it[aria-pressed=true]{background:var(--acc2);color:var(--acc-t)}
+.fly-it:active{transform:none}
+.v3-nav{position:absolute;right:14px;bottom:18px;z-index:6;display:grid;gap:1px;padding:4px;margin:0;border-radius:13px;background:var(--paper);border:1px solid var(--line);box-shadow:0 8px 24px -10px rgba(46,42,37,.3)}
+.r3d>.v3-nav{right:10px;bottom:10px}
+.v3-nav button{display:grid;place-items:center;width:36px;height:34px;min-height:0;padding:0;border:0;border-radius:9px;background:none;color:var(--ink2)}
+.v3-nav button:hover{background:var(--soft);color:var(--ink)}
+.v3-nav svg{width:19px;height:19px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+.v3-ov{position:absolute;inset:0;z-index:3;overflow:hidden;pointer-events:none}
+.v3-chip{position:absolute;left:0;top:0;max-width:340px;padding:5px 9px;border-radius:8px;background:rgba(46,42,37,.9);color:#fff;font-size:12.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.v3-knob{position:absolute;left:0;top:0;display:flex;align-items:center;gap:6px;height:30px;min-height:30px;padding:0 10px 0 7px;border:1px solid var(--line);border-radius:15px;background:var(--paper);color:var(--ink);font:500 13px/1 'IBM Plex Mono',monospace;box-shadow:0 4px 14px -5px rgba(46,42,37,.45);pointer-events:auto;cursor:grab;touch-action:none;user-select:none;white-space:nowrap}
+.v3-knob svg{width:17px;height:17px;fill:none;stroke:var(--acc);stroke-width:2;stroke-linecap:round;stroke-linejoin:round;transform:rotate(var(--a,0deg))}
+.v3-knob:hover{border-color:var(--acc)}
+.v3-knob.on,button.v3-knob:active{cursor:grabbing;background:var(--acc);border-color:var(--acc);color:var(--on-acc)}
+.v3-knob.on svg,.v3-knob:active svg{stroke:var(--on-acc)}
+.valbar.near{bottom:auto;transform:none;max-width:min(760px,calc(100% - 170px));padding:5px!important}
+.valbar.near .vb-row{gap:3px;flex-wrap:nowrap}.valbar.near .vb-sub .vb-row{flex-wrap:wrap;justify-content:flex-start}
+.valbar.near button{border-color:transparent;background:none}
+.valbar.near button:hover{background:var(--soft)}
+.valbar.near button.on{background:var(--acc2)}.valbar.near button.primary{background:var(--acc)}
+.valbar.near button.up{color:var(--mut)}
+.vb-name{display:grid;gap:1px;padding:0 10px 0 8px;font-size:13px;font-weight:600;line-height:1.2;white-space:nowrap;max-width:180px;overflow:hidden;text-overflow:ellipsis}
+.vb-name small{font:400 11.5px 'IBM Plex Mono',monospace;color:var(--mut)}
+.rsel-bar{left:auto;bottom:auto;transform:none}
+.rsel-bar button{display:flex;gap:6px;width:auto;padding:0 10px 0 8px;font-size:13px}
+.nav-help{position:absolute;right:66px;bottom:18px;z-index:7;width:312px;padding:14px;border-radius:16px;background:var(--paper);border:1px solid var(--line);box-shadow:0 14px 36px -14px rgba(46,42,37,.45)}
+.nav-help[hidden]{display:none}
+.nav-help header{display:flex;align-items:center;justify-content:space-between;margin-bottom:8px}.nav-help header b{font-size:15px}
+.nav-help .seg button{min-height:28px;height:28px;padding:0 10px;font-size:12.5px}
+.nav-help ul{list-style:none;margin:0 0 10px;padding:0;display:grid;gap:2px}
+.nav-help li{display:flex;align-items:center;gap:12px;padding:5px 0}
+.nav-help li svg{flex:none;width:26px;height:26px;fill:none;stroke:var(--acc);stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round}
+.nav-help li span{display:grid;gap:1px}.nav-help li b{font-size:13.5px;font-weight:600}.nav-help li small{font-size:12.5px;color:var(--ink2)}
+.nav-help .primary{width:100%}
+.r3d>.nav-help{right:56px;bottom:10px;padding:10px 12px;max-height:calc(100% - 20px);overflow:auto}
+body.pres .v3-ov,body.pres .nav-help{display:none}
+@media (max-height:780px){#asm .tb-v .tb-ic{height:36px}#asm .tb-v .tb-ic>span{display:none}#asm .tb-v .tb-ic{width:38px}.tb-fly{left:58px}}
+@media (max-width:720px){.valbar.near,.rsel-bar{left:8px!important;right:8px;top:auto!important;bottom:70px;max-width:none}.nav-help{right:8px;left:8px;width:auto;bottom:70px}.v3-nav{bottom:76px;right:8px}#asm .tb-v .tb-ic>span{display:none}#asm .tb-v .tb-ic{width:36px;height:34px}.tb-fly{left:56px}}
+.v3-drag .valbar.near,.v3-drag .rsel-bar,.v3-drag .v3-knob:not(.on){opacity:0;pointer-events:none}

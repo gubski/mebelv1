@@ -37,6 +37,19 @@ export function pick(cur, path, deeper) {
   while (i + 1 < cur.length - 1 && i + 1 < path.length - 1 && cur[i + 1] === path[i + 1]) i++;
   return path[i + 1];
 }
+// Щелчок сразу по предмету: что под курсором, то и выбрано. Ящик — целиком, второй щелчок по нему — его деталь.
+export function direct(cur, path) {
+  const k = path[path.length - 1], up = path[path.length - 2] || '';
+  return /-[di]\d+$/.test(up) && cur !== up && !(cur || '').startsWith(`${up}-`) ? up : k;
+}
+// Фасады, за которыми стоит выбранное (вид спереди): их приглушаем, чтобы было видно, что выбрано
+export function coverOf(m, built, k) {
+  if (!k || m.type !== 'cabinet') return new Set();
+  const own = new Set(partsOf(m, built, k).map((p) => p.key)), b = boxOf(m, built, k), me = built.parts.find((p) => p.key === k);
+  if (!b || me?.mat === 'front') return new Set();
+  const node = isNode(k) && !/-[di]\d+$/.test(k), over = (p) => Math.min(b[0] + b[3], p.box[0] + p.box[3]) - Math.max(b[0], p.box[0]) > 12 && Math.min(b[1] + b[4], p.box[1] + p.box[4]) - Math.max(b[1], p.box[1]) > (node ? 12 : 0.5);
+  return new Set(built.parts.filter((p) => p.group === 'Фасады' && p.box && p.key !== k && (node || !own.has(p.key)) && over(p) && p.box[2] >= b[2] + b[5] - 60).map((p) => p.key));
+}
 // Детали узла. Дверь на несколько отсеков принадлежит секции, а не отсеку.
 export function partsOf(m, built, k) {
   if (k === '') return built.parts;

@@ -39,7 +39,7 @@ export function createLevelUI({ get, commit, select, labelOf, note, preview, lan
   function crumbs() {
     const { m, cur, top } = get(), p = pathOf(m, cur || ''), last = p.length - 1;
     const up = top ? `<button data-lv="top">${esc(top)}</button><i aria-hidden="true">›</i>` : '';
-    return `${up}${p.map((k, i) => `<button data-lv="go" data-k="${esc(k)}" ${i === last ? 'aria-current="true"' : ''}>${esc(crumbName(k))}</button>`).join('<i aria-hidden="true">›</i>')}${last === 0 && m.type === 'cabinet' ? '<span class="lv-hint">Двойной щелчок — глубже, Esc — назад</span>' : ''}`;
+    return `${up}${p.map((k, i) => `<button data-lv="go" data-k="${esc(k)}" ${i === last ? 'aria-current="true"' : ''}>${esc(crumbName(k))}</button>`).join('<i aria-hidden="true">›</i>')}${last === 0 && get().deep && m.type === 'cabinet' ? '<span class="lv-hint">Двойной щелчок — глубже, Esc — назад</span>' : ''}`;
   }
 
   // ---------- откуда значение ----------

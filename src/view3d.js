@@ -6,6 +6,7 @@ import { tr } from './i18n.js';
 import { faceGeometry } from './facegeo.js';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
+import { createNav3d } from './nav3d.js';
 import { TransformControls } from 'three/examples/jsm/controls/TransformControls.js';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
@@ -27,7 +28,7 @@ import { createEdit3d } from './edit3d.js';
 
 const S = 0.001; // мм → метры
 
-export function createView(host, { onPick, onHolo = () => {}, onMove = () => {}, roomDrag = null, onEdit = null, onLive = () => {}, panelAt = () => null, onDbl = () => false, onDim = null, onAdd = null }) {
+export function createView(host, { onPick, onHolo = () => {}, onMove = () => {}, roomDrag = null, onEdit = null, onLive = () => {}, panelAt = () => null, onDbl = () => false, onDim = null, onAdd = null, onHover = null, grabs = () => false, topOf, onPad = () => {} }) {
   const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
   renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
   renderer.shadowMap.enabled = true;
@@ -607,13 +608,13 @@ export function createView(host, { onPick, onHolo = () => {}, onMove = () => {},
     // у купе открываются передние двери (уезжают на задние), иначе всё разъедется
     for (const u of units) if (u.okey) openState.set(u.okey, v && !(u.rot === 'slide' && u.track === 0) ? 1 : 0);
     openState.set('free', v ? 1 : 0);
-    onOpenChange(anyOpen());
+    onOpenChange(anyOpen()); if (level?.cover) setLevel(level);
   }
   function toggle(keys) {
     if (!keys.length) return;
     const v = keys.some((k) => openState.get(k)) ? 0 : 1;
     for (const k of keys) openState.set(k, v);
-    onOpenChange(anyOpen());
+    onOpenChange(anyOpen()); if (level?.cover) setLevel(level);
   }
 
   // ---------- Голограмма: 5 щелчков в одну точку — детали разлетаются и парят ----------
@@ -1118,6 +1119,7 @@ export function createView(host, { onPick, onHolo = () => {}, onMove = () => {},
     settle();
   }
   function frameRoom(R) {
+    nav.land(); nav.st.under = false; controls.maxDistance = Infinity; controls.maxPolarAngle = Math.PI;
     if (camera.fov !== 35) { camera.fov = 35; camera.updateProjectionMatrix(); }
     const { W: RW, H: RH, D: RD } = R.room, r = Math.max(RW, RD) * S;
     controls.target.set(0, RH * S * 0.32, -RD * S * 0.12);
@@ -1128,7 +1130,7 @@ export function createView(host, { onPick, onHolo = () => {}, onMove = () => {},
   }
 
   // ---------- Вид: разлёт деталей и прозрачность (ползунки) ----------
-  const look = { explode: 0, ghost: 0, dims: false, hw: true, wire: false, fade: true };
+  const look = { explode: 0, ghost: 0, dims: false, hw: true, wire: false, fade: false };
   function applyLook() {
     unfade();
     dimsG.visible = !roomMode && !holo.on && !look.explode;
@@ -1191,6 +1193,7 @@ export function createView(host, { onPick, onHolo = () => {}, onMove = () => {},
     controls.update(); onZoom(zoom());
   }
   function frame(m) {
+    nav.land(); nav.st.under = false; controls.maxDistance = Infinity; controls.maxPolarAngle = Math.PI;
     camera.fov = F0; camera.near = 0.05; camera.far = 100; camera.updateProjectionMatrix();
     const r = Math.max(m.W, m.H, m.D) * S;
     controls.target.set(0, m.H * S * 0.5, 0);
@@ -1238,11 +1241,12 @@ export function createView(host, { onPick, onHolo = () => {}, onMove = () => {},
   function refade() {
     const on = level && !roomMode && !holo.on && curM;
     lvlG.visible = !!on;
-    if (!on || !level.keep) return;
+    if (!on || !(level.keep || level.cover?.size)) return;
     for (const q of meshes) {
       const p = q.userData.part, h = p?.hw;
       if (q.userData.full || q.userData.base || !p) continue;
-      if (h ? (h.joint ? h.joint.split('|').some((k) => level.keep.has(k)) : h.key && level.keep.has(h.key)) : level.keep.has(p.key) || !p.key || /^extra-/.test(p.key)) continue;
+      if (!level.keep) { const k = h ? h.key : p.key; if (!k || !level.cover.has(k) || openKey(k)) continue; } // только закрытые фасады, за которыми стоит выбранное
+      else if (h ? (h.joint ? h.joint.split('|').some((k) => level.keep.has(k)) : h.key && level.keep.has(h.key)) : level.keep.has(p.key) || !p.key || /^extra-/.test(p.key)) continue;
       q.userData.full = q.material; q.userData.cs = q.castShadow; q.castShadow = false;
       q.material = Array.isArray(q.material) ? q.material.map(fadeOf) : fadeOf(q.material);
     }
@@ -1259,8 +1263,13 @@ export function createView(host, { onPick, onHolo = () => {}, onMove = () => {},
     }
     refade();
   }
-  // первая деталь под курсором; сквозь приглушённые двери щелчок проходит внутрь
-  const hitTop = () => ray.intersectObjects(shown(), false).find((h) => !(h.object.userData.full && /^Дверь/.test(h.object.userData.part?.name || '')));
+  const openKey = (k) => { const u = units.find((x) => x.p.key === k); return !!(u?.okey && openState.get(u.okey)); };
+  // первая деталь под курсором; сквозь приглушённые двери и прозрачные фасады щелчок проходит внутрь
+  const hitTop = () => {
+    const hs = ray.intersectObjects(shown(), false), see = !roomMode && fronts === 'ghost';
+    const thru = (h) => { const o = h.object.userData, p = o.part || {}; return (o.full && (level?.cover || /^Дверь/.test(p.name || ''))) || (see && (p.mat === 'front' || p.hw?.key && units.some((u) => u.p.key === p.hw.key && u.p.mat === 'front'))); };
+    return hs.find((h) => !thru(h)) || (see ? hs[0] : undefined);
+  };
   const ptOf = (hit) => (hit && curM && !roomMode ? [hit.point.x / S + curM.W / 2, hit.point.y / S] : null);
 
   const ray = new THREE.Raycaster(), ptr = new THREE.Vector2();
@@ -1298,7 +1307,7 @@ export function createView(host, { onPick, onHolo = () => {}, onMove = () => {},
     const p = hit?.object.userData.part;
     if (!p) return;
     if (!roomMode && onDbl(p, ptOf(hit))) return;
-    select(null); onPick(null);
+    if (!roomMode) { select(null); onPick(null); }
     const u = units.find((x) => x.p === p || (p.item && x.pre + x.p.key === p.id));
     if (u?.okey) return toggle([u.okey]);
     if (roomMode) {
@@ -1325,6 +1334,12 @@ export function createView(host, { onPick, onHolo = () => {}, onMove = () => {},
     if (r) return r[4] != null ? { kind: 'shelf', sec: r[1], si: +r[2], ci: +r[4], axis: 'y' } : { kind: 'partition', sec: r[1], si: +r[2], axis: 'x' };
     return null;
   };
+  const rayAt = (e) => { const r = renderer.domElement.getBoundingClientRect(); ptr.set(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1); ray.setFromCamera(ptr, camera); };
+  // выбранную полку видно с торца — это несколько точек экрана, поэтому берём её и рядом с кромкой
+  function grabAt(e) {
+    for (const [x, y] of [[0, 0], [0, -4], [0, 4], [-4, 0], [4, 0], [0, -8], [0, 8], [-8, 0], [8, 0]]) { rayAt({ clientX: e.clientX + x, clientY: e.clientY + y }); const h = hitTop(), p = h?.object.userData.part; if (p?.key && movable(p) && grabs(p)) return h; }
+    return null;
+  }
   // в режиме «Двигать» фасады прозрачные и не мешают достать полку
   const hitAt = (e) => {
     const rect = renderer.domElement.getBoundingClientRect();
@@ -1347,9 +1362,10 @@ export function createView(host, { onPick, onHolo = () => {}, onMove = () => {},
     return { d: na - a, text: `Секция слева: ${r(na)} мм · справа: ${r(tot - na)} мм` };
   }
   host.addEventListener('pointerdown', (e) => {
-    if (!moveOn || holo.on || e.button !== 0 || edit?.busy()) return;
-    const hit = hitAt(e), p = hit?.object.userData.part, mvx = movable(p);
-    if (!mvx) return;
+    if (holo.on || roomMode || e.button !== 0 || e.target !== renderer.domElement || edit?.busy()) return;
+    let hit; if (moveOn) hit = hitAt(e); else hit = grabAt(e);
+    const p = hit?.object.userData.part, mvx = movable(p);
+    if (!mvx || (!moveOn && !grabs(p))) return;
     controls.enabled = false; // не вращать камеру, пока тянем деталь
     const n = camera.getWorldDirection(new THREE.Vector3()).negate();
     mv = { ...mvx, p, start: hit.point.clone(), plane: new THREE.Plane().setFromNormalAndCoplanarPoint(n, hit.point), unit: units.find((u) => u.p === p), d: 0 };
@@ -1407,7 +1423,7 @@ export function createView(host, { onPick, onHolo = () => {}, onMove = () => {},
     ptr.set(((e.clientX - rect.left) / rect.width) * 2 - 1, -((e.clientY - rect.top) / rect.height) * 2 + 1);
     ray.setFromCamera(ptr, camera);
     const hit = ray.intersectObjects(meshes, false)[0], id = hit?.object.userData.part?.item, h = id && holders.get(id);
-    if (!h) return;
+    if (!h || gz?.id !== id) return; // тянется только выбранный модуль — остальное поворачивает вид
     controls.enabled = false; // тянем модуль, а не крутим камеру
     const up = e.shiftKey;
     let plane;
@@ -1466,15 +1482,50 @@ export function createView(host, { onPick, onHolo = () => {}, onMove = () => {},
   }
   // правка деталей мышью: сдвиг, поворот, размер, зеркало, рамка, измерения, панели, отверстия (edit3d.js)
   if (onEdit) edit = createEdit3d({ host, renderer, scene, camera, controls, S, tip, get: () => ({ m: curM, units, meshes, room: roomMode, holo: holo.on }), onEdit, onLive, panelAt, own: (p) => moveOn && !!movable(p) });
-  // курсор «рука» над модулями в помещении
-  renderer.domElement.addEventListener('pointermove', (e) => {
-    if (!roomMode || !roomDrag || rd || moveOn || holo.on || e.buttons) return;
-    const rect = renderer.domElement.getBoundingClientRect();
-    ptr.set(((e.clientX - rect.left) / rect.width) * 2 - 1, -((e.clientY - rect.top) / rect.height) * 2 + 1);
-    ray.setFromCamera(ptr, camera);
-    const id = ray.intersectObjects(meshes, false)[0]?.object.userData.part?.item;
-    renderer.domElement.style.cursor = id && holders.has(id) ? 'grab' : '';
-  });
+  // ---------- камера, ручки, подсветка под курсором (nav3d.js) ----------
+  const nav = createNav3d({ host, dom: renderer.domElement, scene, camera, controls, S, ortho: () => ortho, topOf, onPad,
+    box: () => (curM ? [[-curM.W * S / 2, 0, -curM.D * S / 2], [curM.W * S / 2, curM.H * S, curM.D * S / 2]] : null),
+    hit: (e) => { rayAt(e); return ray.intersectObjects(shown(), false)[0]?.point || null; } });
+  // рамка детали — по её сетке (наклонные и гнутые тоже), нескольких — по общему коробу в осях ящика
+  function framesOf(keys) {
+    const us = keys.map((k) => units.find((u) => u.p.key === k && u.p.box)).filter(Boolean); if (!us.length) return [];
+    if (us.length === 1) { const q = meshes.find((o) => o.userData.part === us[0].p); if (q) return [meshFrame(q)]; }
+    const by = new Map(); for (const u of us) { const g = by.get(u.okey || '') || { u, b: new THREE.Box3() }; by.set(u.okey || '', g); const [x, y, z, w, h, d] = u.p.box; g.b.expandByPoint(new THREE.Vector3((x - curM.W / 2) * S, y * S, (z - curM.D / 2) * S)); g.b.expandByPoint(new THREE.Vector3((x + w - curM.W / 2) * S, (y + h) * S, (z + d - curM.D / 2) * S)); }
+    return [...by.values()].map((g) => { g.u.inner.updateWorldMatrix(true, false); return { min: g.b.min, max: g.b.max, mx: g.u.inner.matrixWorld.clone() }; });
+  }
+  const meshFrame = (q) => { if (!q.geometry.boundingBox) q.geometry.computeBoundingBox(); q.updateWorldMatrix(true, false); return { min: q.geometry.boundingBox.min, max: q.geometry.boundingBox.max, mx: q.matrixWorld.clone() }; };
+  const itemFrame = (id) => { const b = new THREE.Box3(); for (const q of meshes) if (q.userData.part?.item === id) { if (!q.geometry.boundingBox) q.geometry.computeBoundingBox(); q.updateWorldMatrix(true, false); b.union(q.geometry.boundingBox.clone().applyMatrix4(q.matrixWorld)); } return b.isEmpty() ? [] : [{ min: b.min, max: b.max, mx: new THREE.Matrix4() }]; };
+  const corners = (fs) => fs.flatMap((f) => [0, 1, 2, 3, 4, 5, 6, 7].map((i) => new THREE.Vector3(i & 1 ? f.max.x : f.min.x, i & 2 ? f.max.y : f.min.y, i & 4 ? f.max.z : f.min.z).applyMatrix4(f.mx)));
+  const boxFrame = ([x, y, z, w, h, d]) => ({ min: new THREE.Vector3((x - curM.W / 2) * S, y * S, (z - curM.D / 2) * S), max: new THREE.Vector3((x + w - curM.W / 2) * S, (y + h) * S, (z + d - curM.D / 2) * S), mx: new THREE.Matrix4() });
+  let hovEv = null, hovOn = false;
+  const unhover = () => { hovEv = null; if (hovOn) { hovOn = false; nav.hover(null, ''); renderer.domElement.style.cursor = ''; } };
+  renderer.domElement.addEventListener('pointermove', (e) => { if (e.buttons || e.pointerType === 'touch') { unhover(); return; } if (onHover) hovEv = e; });
+  renderer.domElement.addEventListener('pointerleave', unhover);
+  // камера проехала под неподвижным курсором — после остановки смотрим заново, что под ним
+  let lastEv = null, camWas = '', camMoved = false;
+  function hoverAgain() {
+    if (hovEv) lastEv = hovEv;
+    const c = camera.position, q = camera.quaternion, now = [c.x, c.y, c.z, q.x, q.y, q.z].map((v) => v.toFixed(3)).join();
+    if (now !== camWas) { camWas = now; camMoved = true; } else if (camMoved) { camMoved = false; if (hovOn) hovEv = lastEv; }
+  }
+  function doHover() { // не чаще раза за кадр
+    const e = hovEv; if (!e) return; hovEv = null;
+    if (!curM || holo.on || moveOn || mv || rd || edit?.busy() || (edit && !roomMode && edit.st.tool !== 'sel') || gizmo.axis) { if (hovOn) { hovOn = false; nav.hover(null, ''); } return; }
+    const g = roomMode ? null : grabAt(e); rayAt(e); const hit = g || hitTop(), p = hit?.object.userData.part, r = p && onHover(p, ptOf(hit));
+    if (!r) { if (hovOn) { hovOn = false; nav.hover(null, ''); renderer.domElement.style.cursor = ''; } return; }
+    hovOn = true; const same = r.on;
+    nav.hover(same ? null : r.item ? itemFrame(r.item) : r.keys?.length ? framesOf(r.keys) : [meshFrame(hit.object)], r.text, e);
+    renderer.domElement.style.cursor = r.cursor || 'pointer';
+  }
+  // ручки: { id, at [мм], axis, text, title, live(d, alt) → { d, text, box?, move? }, done, click }; move — ключ детали, которая едет вместе с ручкой
+  function setKnobs(list) {
+    const push = (key, i, d) => { const u = units.find((x) => x.p.key === key); if (u) { u.outer.position.set(0, 0, 0); u.outer.position.setComponent(i, d * S); } };
+    nav.setKnobs((list || []).map((k) => ({ ...k, at: new THREE.Vector3((k.at[0] - curM.W / 2) * S, k.at[1] * S, (k.at[2] - curM.D / 2) * S),
+      live: (d, alt) => { const r = k.live(d, alt); if (!r) return null; if (k.move) push(k.move, k.axis, r.d); return { ...r, frames: r.box ? [boxFrame(r.box)] : null }; },
+      cancel: () => { if (k.move) push(k.move, k.axis, 0); } })));
+  }
+  // полка или перегородка: что будет при сдвиге на d
+  const shiftOf = (key, d, free) => { const p = units.find((u) => u.p.key === key)?.p, q = movable(p); return q ? { ...moveCalc(q, d, free), mv: q } : null; };
 
   // Готовые виды: спереди, сбоку, сверху, 3/4
   // «Как фото»: камера на высоте глаз, смотрит горизонтально — вертикали остаются вертикальными,
@@ -1505,6 +1556,7 @@ export function createView(host, { onPick, onHolo = () => {}, onMove = () => {},
   }
   function viewPreset(v) {
     if (!curM) return;
+    nav.st.under = v === 'bottom'; nav.land(); controls.minPolarAngle = 0; controls.maxPolarAngle = Math.PI; controls.maxDistance = Infinity;
     if (v === 'eye') { if (ortho) setOrtho(false); return roomMode && curPhoto ? photoView(curPhoto, curM) : eyeView(); }
     if (v === 'isom') setOrtho(true);
     if (camera.fov !== (ortho ? FO : F0)) lens();
@@ -1530,12 +1582,13 @@ export function createView(host, { onPick, onHolo = () => {}, onMove = () => {},
     camera.updateProjectionMatrix();
     composer.setPixelRatio(renderer.getPixelRatio()); composer.setSize(Math.max(w, 1), Math.max(h, 1));
   };
+  let quietUi = false;
   const ro = new ResizeObserver(resize);
   ro.observe(host);
   resize();
   let loopT = 0;
   const loop = (time) => { if (!host.clientWidth || !host.clientHeight) { loopT = time; return; } // скрытый вид не рисуем
-    const dt = Math.min(0.1, (time - loopT) / 1000 || 0); loopT = time; applyMotion(false, dt); animateHolo(time); controls.update(); if (real && !holo.on) composer.render(); else renderer.render(scene, camera); };
+    const dt = Math.min(0.1, (time - loopT) / 1000 || 0); loopT = time; applyMotion(false, dt); animateHolo(time); nav.tick(); if (!nav.st.fly) controls.update(); hoverAgain(); doHover(); nav.show(!holo.on && !quietUi); host.parentElement?.classList.toggle('v3-drag', !!(mv || rd) || nav.dragging()); nav.place(); if (real && !holo.on) composer.render(); else renderer.render(scene, camera); };
   renderer.setAnimationLoop(loop);
 
   // ---------- «Видео»: кадр за кадром по расписанию сцен (anim.js) ----------
@@ -1725,6 +1778,17 @@ export function createView(host, { onPick, onHolo = () => {}, onMove = () => {},
     select,
     setFronts(v) { fronts = v; },
     reframe: (m) => frame(m),
+    // то же, но камера плавно доезжает (кнопки и клавиши)
+    go: (v) => { const o = ortho; if (v === 'isom' && !o) return viewPreset(v); nav.smooth(() => viewPreset(v)); },
+    fit: () => { if (curM) nav.smooth(() => (roomMode ? frameRoom({ room: curM }) : frame(curM))); },
+    focus: (keys) => { if (curM) nav.smooth(() => zoomTo(keys)); },
+    zoomBy: (k) => nav.smooth(() => setZoom(zoom() * k)),
+    turn: (a, b) => nav.smooth(() => { const s = new THREE.Spherical().setFromVector3(camera.position.clone().sub(controls.target)); s.theta += a; s.phi = Math.max(0.05, Math.min(Math.PI / 2, s.phi + b)); camera.position.copy(controls.target).add(new THREE.Vector3().setFromSpherical(s)); controls.update(); }),
+    setKnobs, shiftOf, cancelKnob: () => nav.cancelKnob(),
+    // панель рядом с выбранным: keys — детали, box — короб узла [x, y, z, w, h, d], item — вещь в помещении
+    setBar(el, o) { nav.setBar(el, el && (() => (!curM ? [] : corners(o.item ? itemFrame(o.item) : o.box ? [boxFrame(o.box)] : framesOf(o.keys.slice(0, 60)))))); },
+    openKeys: (keys) => keys.some(openKey),
+    nav,
     setZoom, zoom,
     onZoom(fn) { onZoom = fn; },
     // снимок: без размера — как на экране; {w, h} — отрисовать заново в этом размере (Full HD, 4K), экран не меняется
