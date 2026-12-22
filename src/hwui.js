@@ -6,7 +6,8 @@ import { createJointUI } from './jointui.js';
 import { handleGeom } from './drill.js';
 import { hingeAt } from './rules.js';
 import { hingeWhy } from './hinges.js';
-import { HANDLES, HINGE_KINDS, SLIDES, RUN_LENS, FRONT_FITS, handleOf, slideOf } from './model.js';
+import { at } from './cfg.js';
+import { ACTS, actOf, setAct, hwSysOf, HANDLES, HINGE_KINDS, SLIDES, RUN_LENS, FRONT_FITS, handleOf, slideOf } from './model.js';
 import { FITS } from './fittings.js';
 import { parseLen } from './partops.js';
 import { loadPrices, savePrices } from './prices.js';
@@ -73,6 +74,11 @@ export function createHwUI({ get, books, commit, note, openModal, modal, closeMo
   function frontHtml(ps) {
     const { m } = get(), doors = ps.filter((p) => p.name === 'Дверь'), C = (p) => m.doorCfg?.[p.key] || {}, one = ps.length === 1 ? ps[0] : null;
     let h = '';
+    const plain = ps.filter((p) => (p.name === 'Фасад ящика' || (p.mech || 'hinge') === 'hinge') && !p.ang);
+    if (plain.length && m.type === 'cabinet' && !HANDLES[m.style?.handle]?.gola) {
+      const acts = plain.map((p) => actOf(m, p.key, at(m, p.key))), brand = plain.some((p) => hwSysOf(at(m, p.key)).hinge), a = same(acts);
+      h += row('Закрывание', seg('act', Object.fromEntries(Object.entries(ACTS).filter(([k]) => !brand || k !== 'std')), a)) + `<p class="hint">${a === 'push' ? 'Без ручки: нажали — открылось. Петли без пружины, толкатель под крышей или полкой; у ящика механизм в направляющих.' : brand ? `У ${hwSysOf(at(m, plain[0].key)).name} доводчик встроен в петли и направляющие.` : a === 'soft' ? 'Дверь и ящик плавно закрываются сами.' : 'Простая петля с пружиной, направляющие без доводчика.'}</p>`;
+    }
     if (doors.length === ps.length && doors.some((d) => (d.mech || 'hinge') === 'hinge' || d.mech === 'fold')) {
       const hy = one && hingeAt(one, one.box[4]);
       h += `${row('Вид петель', seg('hk', { '': 'Сами', ...HINGE_KINDS }, same(doors.map((d) => C(d).hk || ''))))}
@@ -101,7 +107,8 @@ export function createHwUI({ get, books, commit, note, openModal, modal, closeMo
     return '';
   }
   const slideHtml = () => { const { m } = get(), r = m.rules; return `<div class="dims two"><label>Направляющие<select data-act="rule-s" data-k="slide">${opt({ '': 'По системе фурнитуры', ...SLIDES }, SLIDES[r.slide] ? r.slide : '')}</select></label>
-      <label>Длина<select data-act="rule" data-k="slideLen">${opt({ 0: 'По глубине', ...Object.fromEntries(RUN_LENS.map((v) => [v, `${v} мм`])) }, r.slideLen || 0)}</select></label></div>`; };
+      <label>Длина<select data-act="rule" data-k="slideLen">${opt({ 0: 'По глубине', ...Object.fromEntries(RUN_LENS.map((v) => [v, `${v} мм`])) }, r.slideLen || 0)}</select></label></div>
+      ${hwSysOf(m).hinge ? `<p class="hint">У ${hwSysOf(m).name} доводчик встроен в петли и направляющие.</p>` : `<label>Закрывание дверей и ящиков<select data-act="rule-s" data-k="act">${opt({ std: ACTS.std, soft: ACTS.soft }, r.act === 'soft' ? 'soft' : 'std')}</select></label>`}`; };
   // правила крепежа и фасадов для панели «Конструкция»
   function rulesHtml() {
     const { m } = get(), r = m.rules, n = (l, k, v) => `<label>${l}<input type="number" step="any" min="0" data-act="rule" data-k="${k}" value="${v}"></label>`;
@@ -137,7 +144,7 @@ export function createHwUI({ get, books, commit, note, openModal, modal, closeMo
     const a = b.dataset.hu, h = get().hw;
     if (a === 'src') { if (b.dataset.v === 'mine') openBooks(); else openCatalog({ ...ctx, type: undefined }); } else if (a === 'books') openBooks(); else if (a === 'order') books.order(); else if (a === 'type') { q.type = b.dataset.v; list(); } else if (a === 'scope') { ctx.scope = b.dataset.v; list(); } else if (a === 'use') use(b.dataset.id);
     else if (a === 'cat') openCatalog({ type: b.dataset.type, ...(h?.joint ? { joint: h.joint, pt: h.pt } : {}), keys: h && !h.joint && h.key ? [h.key].filter((k) => get().built.parts.some((p) => p.key === k && p.name === 'Дверь')) : fronts() });
-    else if (a === 'hk') setD((c) => put(c, 'hk', b.dataset.v)); else if (a === 'hreset') setD((c) => { delete c.hp; });
+    else if (a === 'act') { const ks = fronts(); commit((m) => { for (const k of ks) setAct(m, k, b.dataset.v, at(m, k)); }); } else if (a === 'hk') setD((c) => put(c, 'hk', b.dataset.v)); else if (a === 'hreset') setD((c) => { delete c.hp; });
     else if (a === 'hmid') { const p = get().built.parts.find((x) => x.key === get().sel[0]), door = p?.name === 'Дверь'; setD((c) => { const hp = (c.hp ||= {}); if (door) { hp.x = 0; hp.ax = 1; } else { hp.x = hp.y = 0; hp.ax = hp.ay = 1; } }); }
     else if (a === 'fitedit') openPart(h.key, h.fit); else if (a === 'fitdel') commit((m) => { m.fit = (m.fit || []).filter((f) => f.id !== h.fit); });
     else return false;

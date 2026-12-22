@@ -3,7 +3,7 @@
 // Чертёж показывает и присадку под фурнитуру (она считается сама) — теми же координатами, что у станка.
 // Координаты (h, v) — «как на чертеже», см. machine.js: v растёт вверх.
 import { OPS, FIGURES, PERF_SHAPES, SIDES, ANCHORS, sizeHV, opCenter, setCenter, opRings, opSize, opNote, edgePos, fromPart, mirrorOp, atSide, setRebate, nearSide } from './machine.js';
-import { fitTo, resolveFit, FITS, FIT_COLORS, fitParams, fitPrims, fitOps, fitName, newFit } from './fittings.js';
+import { fitTo, resolveFit, FITS, FIT_COLORS, fitParams, fitPrims, fitOps, fitName, normHoles, newFit } from './fittings.js';
 import { thickAx, sameParts } from './rules.js';
 import { matName } from './export.js';
 import { drillMap, slotRect } from './drill.js';
@@ -282,6 +282,7 @@ export function createPartUI({ host, side, get, commit, setSel, note, partHtml, 
     if (isFit(o)) {
       const F = FITS[o.k], pr = fitParams(o);
       for (const [k, d] of Object.entries(F.ps || {})) f.push(d.opts ? pick(d.label, `p.${k}`, pr[k], at, d.opts) : num(d.label, `p.${k}`, pr[k], at));
+      if (o.k === 'own' && pr.hl) for (let i = f.length; i--;) if (/"p\.(n|hd|hz)"/.test(f[i])) f.splice(i, 1);
       if (!F.noCol) f.push(pick('Цвет', 'col', o.col || F.col, at, FIT_COLORS));
       if (!F.edge) f.push(num('Поворот, °', 'rot', o.rot || 0, at));
     } else {
@@ -307,7 +308,14 @@ export function createPartUI({ host, side, get, commit, setSel, note, partHtml, 
       pos = FITS[o.k]?.edge ? '' : atSide(o) ? '' : row(A.h, 'x', !(t === 'groove' && o.dir !== 'v')) + row(A.v, 'y', !(t === 'groove' && o.dir === 'v')) + '';
       pos += (+o.depth > 0 || isFit(o) || o.cs > 0 ? `<div class="pu-pos one">${pick('Сторона', 'side', o.side || '+', at, SIDES[G.ax])}</div>` : '');
     }
-    return `${pos}<div class="ins-grid2 pu-f">${f.join('')}</div>`;
+    return `${o.k === 'own' && place ? `<label class="ins-v ed"><span>Название</span><input type="text" maxlength="60" ${at}="name" value="${esc(o.name || '')}" placeholder="Своя фурнитура"></label>` : ''}${pos}<div class="ins-grid2 pu-f">${f.join('')}</div>${o.k === 'own' ? ownHolesHtml(o, at) : ''}`;
+  }
+  // «Своя фурнитура»: каждое отверстие отдельно — место от середины изделия, диаметр, глубина
+  function ownHolesHtml(o, at) {
+    const hl = fitParams(o).hl, c = (i, j, l) => `<input type="text" inputmode="decimal" aria-label="${l} ${i + 1}" ${at}="hl.${i}.${j}" value="${hl[i][j]}">`;
+    if (!hl) return `<button data-pu="hl" data-at="${at}" title="Задать место, диаметр и глубину каждого отверстия">Своя схема отверстий…</button>`;
+    return `<div class="pu-hl"><div class="pu-hlh"><span>Вдоль</span><span>Поперёк</span><span>Ø</span><span>Глубина</span><span></span></div>${hl.map((h, i) => `<div>${c(i, 0, 'Вдоль, отверстие')}${c(i, 1, 'Поперёк, отверстие')}${c(i, 2, 'Диаметр, отверстие')}${c(i, 3, 'Глубина, отверстие')}<button class="x" data-pu="hlx" data-at="${at}" data-i="${i}" aria-label="Удалить отверстие" title="Удалить отверстие">×</button></div>`).join('')}</div>
+      <p class="hint">Миллиметры от середины изделия. Глубина 0 — насквозь.</p><div class="row2"><button data-pu="hla" data-at="${at}">Добавить отверстие</button><button data-pu="hl0" data-at="${at}">Обычный ряд</button></div>`;
   }
   const PRESETS = [[5, 12, 'Полкодержатель'], [8, 12, 'Шкант'], [15, 13, 'Эксцентрик'], [35, 12, 'Чашка петли'], [60, 0, 'Кабель-канал'], [68, 0, 'Розетка']];
   const CUTS = [[560, 490, 6, 'Варочная 60 см'], [560, 480, 15, 'Мойка'], [300, 60, 5, 'Решётка вытяжки'], [200, 80, 5, 'Вывод труб']];
@@ -340,6 +348,8 @@ export function createPartUI({ host, side, get, commit, setSel, note, partHtml, 
     return (k && get().built.parts.find((q) => q.key === k)) || null;
   }
   function setField(o, k, raw, apply) {
+    if (k === 'name') { apply((q) => { const t = raw.trim().slice(0, 60); if (t) q.name = t; else delete q.name; }); return; }
+    if (k.startsWith('hl.')) { const [, i, j] = k.split('.'), v = raw.trim() === '' ? 0 : parseLen(raw); if (v == null) { note('Не понял число.'); side.render(); return; } const hl = fitParams(o).hl.map((h) => [...h]); hl[i][j] = v; apply((q) => { (q.p ||= {}).hl = normHoles(hl); }); return; }
     const nums = !['rebate', 'fig', 'shape', 'dir', 'side', 'col'].includes(k) && !(k.startsWith('p.') && FITS[o.k]?.ps?.[k.slice(2)]?.opts);
     let v = raw;
     if (nums) { v = raw.trim() === '' || /^нас|^thr/i.test(raw) ? 0 : parseLen(raw); if (v == null) { note('Не понял число.'); side.render(); return; } }
@@ -365,14 +375,18 @@ export function createPartUI({ host, side, get, commit, setSel, note, partHtml, 
     if (t.dataset.pd) { const o = st.tool === 'fit' ? st.fit : st.def[st.tool]; setField(o, t.dataset.pd, t.value, (fn) => fn(o)); side.render(); return true; }
     return false;
   }
+  // схема отверстий своей фурнитуры: у выбранной — через отмену, у инструмента — просто настройка
+  function holeList(b, fn) { const o = b.dataset.at === 'data-pd' ? st.fit : cur(); if (!o) return; const hl = normHoles(fn(fitParams(o).hl || [], o)), set = (q) => { q.p = { ...q.p }; if (hl.length) q.p.hl = hl; else delete q.p.hl; }; if (o === st.fit) set(o); else edit(set); }
   const act = {
     pick: (b) => { st.tool = 'sel'; st.id = b.dataset.id; }, none: () => { st.id = null; }, rm: (b) => drop(b.dataset.id), del: () => drop(st.id), cat: () => catalog(),
     pre: (b) => { const [d, dep] = PRESETS[+b.dataset.i]; Object.assign(st.def.hole, { d, depth: dep }); },
     cut: (b) => { const [w, h, r] = CUTS[+b.dataset.i]; Object.assign(st.def.rect, { w, h, r, depth: 0 }); },
+    hl: (b) => holeList(b, (hl, o) => { const p = fitParams(o); return fitOps({ ...o, rot: 0, p: { ...o.p, cut: 0, hl: undefined } }, G.ax, G.p.box, G.T).map((h) => [h.x, h.y, h.d, h.depth || 0]).map(([x, y, d, z], i, A) => [R1(x - (A[0][0] + A[A.length - 1][0]) / 2), R1(y - (A[0][1] + A[A.length - 1][1]) / 2), d, z]).concat(p.n ? [] : [[0, 0, p.hd, p.hz]]); }),
+    hla: (b) => holeList(b, (hl) => { const l = hl[hl.length - 1] || [0, 0, 4, 12]; return [...hl, [l[0] + 32, l[1], l[2], l[3]]]; }), hlx: (b) => holeList(b, (hl) => hl.filter((_, i) => i !== +b.dataset.i)), hl0: (b) => holeList(b, () => []),
     twall: () => { const q = twin(part()), { m } = get(); spread([...opsOf(m), ...fitsOf(m)].map((c) => [q.key, flipSide(clone(c))])); note('Вся обработка повторена на парной детали.'); },
     psave: () => { const { m } = get(), t = opsTpl(m, st.key, part()); if (t) patterns.save(t, `Присадка: ${nameOf(part())}`); }, pload: () => patterns.open(),
     copy: () => dup((c) => { if (c.t === 'edge') { c.u = R1(c.u + 32); return c; } const [h, v] = opCenter(c, G.H, G.V), [w, hh] = isFit(c) ? [32, 32] : opSize(c, G.H, G.V), hz = c.t === 'groove' ? c.dir === 'v' : true, s = Math.max(32, Math.round((hz ? w : hh) + 10)), k = (hz ? h : v) + s < (hz ? G.H : G.V) ? s : -s; return setCenter(c, h + (hz ? k : 0), v + (hz ? 0 : k), G.H, G.V); }),
-    mir: () => dup((c) => mirrorOp(c, c.t === 'groove' && c.dir !== 'v' ? 'v' : 'h')),
+    mir: () => dup((c) => { const q = mirrorOp(c, c.t === 'groove' && c.dir !== 'v' ? 'v' : 'h'); if (q.p?.hl) q.p = { ...q.p, hl: q.p.hl.map(([x, ...h]) => [-x, ...h]) }; return q; }),
     same: () => { const { built } = get(), o = cur(), p = part(), to = sameParts(built.parts, p).filter((q) => q.key !== p.key).map((q) => q.key); spread(to.map((k) => [k, clone(o)])); note('Повторено на такие же детали.'); },
     twin: () => { const o = flipSide(clone(cur())), q = twin(part()); spread([[q.key, o]]); note('Повторено на парную деталь.'); },
   };

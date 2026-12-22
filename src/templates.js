@@ -26,7 +26,7 @@ export function opsTpl(m, key, p) {
 export function applyOpsTpl(m, keys, t) {
   for (const k of keys) { for (const o of t.ops) ((m.ops ||= {})[k] ||= []).push({ ...clone(o), id: newId('o') }); for (const f of t.fits) (m.fit ||= []).push({ ...clone(f), id: newId('h'), key: k }); }
 }
-const KEEP = ['own', 'paint', 'edit', 'ops', 'shape', 'doorCfg', 'mk', 'joints', 'flip', 'names'];
+const KEEP = ['own', 'paint', 'sides', 'edit', 'ops', 'shape', 'doorCfg', 'mk', 'joints', 'flip', 'names'];
 const used = (m, mk) => { const o = {}; for (const v of Object.values(mk || {})) if (m.myMats?.[v.slice(3)]) o[v.slice(3)] = m.myMats[v.slice(3)]; return Object.keys(o).length ? o : null; };
 
 export function pieceTpl(m) {

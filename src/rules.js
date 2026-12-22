@@ -2,9 +2,10 @@
 // Оси: x — слева направо, y — снизу вверх, z — от задней стенки (0) к фасаду (D).
 // У каждой детали есть постоянный ключ (key): по нему хранится покраска, он не меняется при правках размеров.
 
+import { applyHang } from './hang.js';
 import { takenHoles } from './drill.js';
 import { FRAMES, buildFrame } from './frames.js';
-import { DECORS, TEXTURES, HANDLES, FRONT_STYLES, GOLA, GOLA_CUT, ACCESSORIES, hwName, hwSysOf, runGap, BOT_RECESS, INNER_SLOT, DOOR_MECH, PRODUCTS, splitFinish, effTex, texName, HINGE_KINDS, RUN_LENS, handleOf } from './model.js';
+import { DECORS, TEXTURES, HANDLES, FRONT_STYLES, GOLA, GOLA_CUT, ACCESSORIES, hwName, hwSysOf, runGap, actOf, BOT_RECESS, INNER_SLOT, DOOR_MECH, PRODUCTS, splitFinish, effTex, texName, HINGE_KINDS, RUN_LENS, handleOf } from './model.js';
 import { baseH, topH } from './layout.js';
 import { at, partT, rulesAt, shelfT } from './cfg.js';
 import { HINGES, hingeOf } from './compat.js';
@@ -29,6 +30,8 @@ const MAT_COLORS = { back: '#c9b89f', box: '#ecebe6', top: '#ecebe7', trim: '#b8
 function handleHw(m, hw, key) {
   const h = HANDLES[handleOf(m, key)], cc = +m.doorCfg?.[key]?.hp?.cc;
   if (m.doorCfg?.[key]?.handle === 'none') return;
+  // у ящика без ручки механизм «от нажатия» — в самих направляющих, отдельный толкатель нужен только у роликовых и Hettich
+  if (h.shape === 'push' && /-d\d+-front$/.test(key)) { const s = hwSysOf(at(m, key)); if (!s.runner && s.slide !== 'roller') return; }
   if (h.hw) hw(cc > 0 && h.holes.length > 1 && cc !== h.holes[1] - h.holes[0] ? h.hw.replace(/ \d+ мм/, '') + ` ${cc} мм` : h.hw, 1, key);
 }
 
@@ -121,6 +124,19 @@ const nodeLabel = (k) => k.split('-').map((x) => `${x[0] === 's' ? 'Секция
 const setShelfDepth = (p, d) => { p.Wd = d; p.box[5] = d; };
 export const hingesFor = (h, kg = 0) => hingeNeed(h, kg).n; // по высоте и по весу — большее
 
+// Разный цвет сторон плиты: m.sides[ключ | '@front'] = { '+': цвет, '-': цвет } — по оси толщины; остальное и кромка — основной цвет.
+// Ключ '@front' — все фасады. Стекло, зеркало и ХДФ не красим.
+export function twoSides(m, p) {
+  const s = m.sides?.[p.key] || (p.mat === 'front' ? m.sides?.['@front'] : null);
+  if (!s || !p.decor || p.look || p.mat === 'back' || p.mat === 'glass') return;
+  const o = {}; for (const k of ['+', '-']) { const d = decorInfo(s[k]); if (d && d.key !== p.decor) o[k] = d; }
+  if (!Object.keys(o).length) return;
+  p.sides = o; const nm = (k) => o[k]?.name || p.decorName, one = !(o['+'] && o['-']), base = p.decorName;
+  p.sideSig = `${o['+']?.key || ''}/${o['-']?.key || ''}`;
+  if (one) p.decorName = `${base} / ${(o['+'] || o['-']).name}`; else p.decorName = `${nm('+')} / ${nm('-')}`;
+  const ax = p.tilt && p.mat === 'front' ? 2 : thickAx(p), W = SIDES[ax];
+  p.note = [p.note, `стороны: ${W['+']} — ${o['+']?.name || base}, ${W['-']} — ${o['-']?.name || base}`].filter(Boolean).join('; ');
+}
 export function decorInfo(v) {
   if (!v) return null;
   const { c: d } = splitFinish(v), t = effTex(v), def = DECORS[d]?.lib || DECORS[d]?.tex || null;
@@ -143,7 +159,7 @@ function collector(m) {
   const owned = new Map();
   // название — по системе фурнитуры (Blum, Hettich) того узла, к которому фурнитура относится
   const hw = (base, n = 1, key = null) => {
-    const name = hwName(at(m, key), base);
+    const M = at(m, key), name = hwName(M, base, key ? actOf(m, key, M) : null);
     hardware[name] = (hardware[name] || 0) + n;
     if (key) (owned.get(key) || owned.set(key, []).get(key)).push([name, n]);
   };
@@ -151,7 +167,8 @@ function collector(m) {
     const def = o.mat === 'front' ? m.decor.front : o.mat === 'body' ? m.decor.body : o.mat === 'top' ? m.decor.top || m.decor.body : o.mat === 'trim' ? m.decor.trim || m.decor.front : o.mat === 'clad' ? m.decor.clad || m.decor.front : null;
     const d = decorInfo(m.paint?.[o.key]) || decorInfo(def);
     const painted = !!m.paint?.[o.key];
-    parts.push({ id: o.key, ...o, decor: d?.key || null, decorName: d?.name || (o.mat === 'back' ? 'ХДФ' : 'Белый'), color: d?.color || MAT_COLORS[o.mat] || '#eeeeee', texture: d?.texture || null, painted, ...matFields(m, o) });
+    const q = { id: o.key, ...o, decor: d?.key || null, decorName: d?.name || (o.mat === 'back' ? 'ХДФ' : 'Белый'), color: d?.color || MAT_COLORS[o.mat] || '#eeeeee', texture: d?.texture || null, painted, ...matFields(m, o) };
+    twoSides(m, q); parts.push(q);
   };
   return { parts, hardware, warnings, extras, hw, part, owned };
 }
@@ -319,6 +336,7 @@ function finish(m, c) {
   const fg = { v: 1, h: 0 }[r.frontGrain];
   if (fg != null) for (const p of c.parts) if (p.mat === 'front' && p.grain == null && thickAx(p) === 2) p.grain = fg;
   if (m.style && (m.type === 'cabinet' || m.type === 'corner')) applyFronts(m, c);
+  const hang = applyHang(m, c);
   if (groovesOf(c) || c.parts.some((p) => p.form) || m.shape || m.fit?.length || Object.keys(m.ops || {}).length) for (const p of c.parts.slice()) applyShape(m, p, c);
   const out = [];
   for (const p of c.parts) {
@@ -340,7 +358,7 @@ function finish(m, c) {
   // стыки: крепёж считается по самим деталям (joints.js) — тот же список сверлит и рисует фурнитуру
   const joints = jointsOf(m, c.parts, takenHoles(m, c.parts));
   for (const [k, n] of Object.entries(jointHardware(joints))) c.hw(k, n);
-  return { parts: c.parts, hardware: c.hardware, warnings: [...new Set(c.warnings)], extras: c.extras, joints, summary: summarize(m, c.parts) };
+  return { parts: c.parts, hardware: c.hardware, warnings: [...new Set(c.warnings)], extras: c.extras, joints, hang, summary: summarize(m, c.parts) };
 }
 
 export function build(m) {
@@ -489,7 +507,6 @@ function buildCabinet(m) {
     c.parts[0].box[1] = P; c.parts[0].box[4] = Hc - P; c.parts[0].L = Hc - P;
     c.parts[1].box[1] = P; c.parts[1].box[4] = Hc - P; c.parts[1].L = Hc - P;
   }
-  if (r.base === 'none') hw('Навес мебельный (пара)', 1);
   // высокий или узкий шкаф на полу крепят к стене — иначе выдвинутые ящики или ребёнок его опрокинут
   const nTip = tipBrackets(m);
   if (nTip) hw(TIP_HW, nTip);

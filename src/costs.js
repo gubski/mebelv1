@@ -29,7 +29,7 @@ export function billOfMaterials(parts, hardware, rules, opts = {}) {
       name: `${matName(g)} ${g.T} мм${g.decorName && g.decorName !== MAT_NAMES[g.mat] ? ' · ' + g.decorName : ''}`,
       qty: g.sheets.length + g.unplaced.length, unit: 'лист',
       note: `${g.size[0]} × ${g.size[1]} мм; деталей ${ru(r2(area))} м², заполнение ${Math.round(util * 100)}%${g.unplaced.length ? `; ${g.unplaced.length} дет. больше листа` : ''}`,
-      key: `sheet|${g.mk || (g.sheet ? 'mdf' : g.mat)}|${g.T}|${g.decor || ''}`, area,
+      key: `sheet|${g.mk || (g.sheet ? 'mdf' : g.mat)}|${g.T}|${g.decor || ''}${g.sideSig ? `|${g.sideSig}` : ''}`, area,
     };
   });
   if (sheets.length) out.push({ group: 'Плитные материалы', rows: sheets });

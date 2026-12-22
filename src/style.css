@@ -2333,3 +2333,15 @@ button.link:hover{text-decoration:underline;background:none}
 .vb-g{display:inline-flex;align-items:center;gap:4px;padding:2px 2px 2px 8px;border:1px solid var(--line);border-radius:9px;font-size:12.5px}
 .vb-g.on{border-color:#2f7fa8}
 .vb-g button{width:24px;padding:0;border:0;background:none}
+
+/* своя фурнитура: таблица отверстий */
+.pu-hl{margin:8px 0 4px;display:grid;gap:4px}
+.pu-hl>div{display:grid;grid-template-columns:1fr 1fr .8fr 1fr 26px;gap:4px;align-items:center}
+.pu-hl input{width:100%;min-width:0;padding:5px 6px}
+.pu-hlh{font-size:11px;color:var(--mut)}
+
+/* стороны плиты и поверхность своего материала */
+.sd-row{display:grid;grid-template-columns:28px 1fr auto auto;gap:8px;align-items:center;margin:4px 0}
+.sd-row small{display:block;color:var(--mut)}
+.mf-surf label{display:grid;grid-template-columns:130px 1fr 70px;gap:8px;align-items:center;margin:4px 0}
+.mf-surf input.auto{opacity:.45}

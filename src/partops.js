@@ -200,6 +200,7 @@ export function takePart(m, built, key) {
   return clone({
     fp: { name: p.label || p.name, mat: p.mat, ax: 'xyz'[thickAx(p)], box: p.box, edges: p.edges, role: p.name === 'Дверь' && p.hinge ? 'door' : 'panel', ...(p.hinge ? { hinge: p.hinge } : {}), ...(p.grain ? { grain: p.grain } : {}), ...(p.matName ? { matName: p.matName } : {}), ...(p.matK ? { matK: p.matK } : {}), ...(p.ply ? { ply: p.ply } : {}) },
     paint: m.paint?.[key] || (p.mat === 'front' || p.mat === 'body' ? p.decor : null) || null, shape: sh || null, ops: m.ops?.[key] || [],
+    sides: m.sides?.[key] || (p.mat === 'front' ? m.sides?.['@front'] : null) || null,
     fits: (m.fit || []).filter((f) => f.key === key).map((f) => { const c = { ...f }; FIT_DROP.forEach((k) => delete c[k]); return c; }),
   });
 }
@@ -209,6 +210,7 @@ export function putPart(m, built, t, box = t.fp.box) {
   (m.free ||= []).push(fp);
   bind(m, built, fp);
   if (c.paint) m.paint[fp.id] = c.paint;
+  if (c.sides) (m.sides ||= {})[fp.id] = c.sides;
   if (c.shape && (isShaped(c.shape) || c.shape.tilt || c.shape.bev)) (m.shape ||= {})[fp.id] = c.shape;
   if (c.ops.length) (m.ops ||= {})[fp.id] = c.ops.map((o) => ({ ...o, id: newId('o') }));
   for (const f of c.fits) (m.fit ||= []).push({ ...f, id: newId('h'), key: fp.id });
@@ -326,7 +328,7 @@ export function distributeParts(m, built, keys, axis) {
 
 // ---------- удаление ----------
 function dropKey(m, key) {
-  for (const f of ['paint', 'shape', 'ops', 'edit', 'doorCfg', 'own']) if (m[f]) delete m[f][key];
+  for (const f of ['paint', 'sides', 'shape', 'ops', 'edit', 'doorCfg', 'own']) if (m[f]) delete m[f][key];
   if (m.fit) m.fit = m.fit.filter((f) => f.key !== key);
   for (const j of Object.keys(m.joints || {})) if (j.split('|').includes(key)) delete m.joints[j];
 }

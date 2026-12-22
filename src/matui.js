@@ -1,6 +1,6 @@
 // Материалы в интерфейсе: из чего деталь (ЛДСП, фанера, стекло…), свои материалы мастерской, «заменить A на B»,
 // и перетаскивание образца на деталь в 3D или на строку в «Составе».
-import { MAT_KINDS, loadMats, saveMats, normMat, priceKey, setMaterial, usedMaterials, replaceMaterial } from './materials.js';
+import { SURF, normSurf, MAT_KINDS, loadMats, saveMats, normMat, priceKey, setMaterial, usedMaterials, replaceMaterial } from './materials.js';
 import { LIB_TEX_NAMES } from './model.js';
 import { loadPrices, savePrices } from './prices.js';
 
@@ -43,7 +43,7 @@ export function createMatUI({ get, commit, commitAll, note, openModal, closeModa
     const x = id ? all(get().m).find((q) => q.id === id) : null;
     form = { id: x?.id || null, at, fin: x?.fin || 'white', file: null, data: {}, kind: x?.kind || 'chip' };
     const pr = x ? loadPrices().items[priceKey(x)] ?? x.price : '';
-    form.data = { name: x?.name || '', T: x?.T ?? 18, L: x?.L ?? 2800, W: x?.W ?? 2070, price: pr ?? '', tw: '', th: '' };
+    form.data = { name: x?.name || '', T: x?.T ?? 18, L: x?.L ?? 2800, W: x?.W ?? 2070, price: pr ?? '', tw: '', th: '', ...Object.fromEntries(Object.keys(SURF).map((k) => [k, x?.[k] ?? ''])) };
     drawForm();
   }
   function grab() { const f = modal.querySelector('#matform'); if (f) for (const [k, v] of new FormData(f)) if (typeof v === 'string') { if (k === 'kind') form.kind = v; else form.data[k] = v; } }
@@ -56,10 +56,12 @@ export function createMatUI({ get, commit, commitAll, note, openModal, closeModa
       <div class="mf-look"><span class="ins-sw" style="background:${form.file ? `center/cover url(${form.file.url})` : swOf(form.fin)}"></span><div><b>${form.file ? esc(form.file.name) : esc(nameOf(form.fin))}</b>
         <span class="mf-btns"><button type="button" data-mk-act="photo">Фото текстуры…</button>${libs.length ? `<select data-mk-lib aria-label="Из моих текстур"><option value="">Из «Загрузок»…</option>${libs.map(([k, n]) => `<option value="${esc(k)}">${esc(n)}</option>`).join('')}</select>` : ''}</span><input type="file" accept="image/jpeg,image/png,image/webp" hidden data-mk-file></div></div>
       ${form.file ? `<div class="mf-3">${field('Фото показывает: ширина, мм', 'tw', d.tw || form.file.tile[0])}${field('высота, мм', 'th', d.th || form.file.tile[1])}</div><p class="hint">По этим размерам рисунок ляжет на детали в настоящем масштабе.</p>` : decorPal(form.fin.split('|')[0], (k) => `type="button" data-mk-act="fin" data-c="${k}"`)}
+      <details class="more" ${Object.keys(normSurf(d)).length ? 'open' : ''}><summary>Поверхность: блеск, отражение, прозрачность</summary><div class="more-in mf-surf">${Object.entries(SURF).map(([k, [l, t]]) => `<label title="${t}"><span>${l}</span><input type="range" min="0" max="${k === 'clear' ? 95 : 100}" data-sf="${k}" value="${d[k] === '' ? 50 : d[k]}" class="${d[k] === '' ? 'auto' : ''}" aria-label="${l}, ползунок"><input name="${k}" type="number" min="0" max="${k === 'clear' ? 95 : 100}" value="${d[k]}" placeholder="авто" aria-label="${l}"></label>`).join('')}<p class="hint">Пустое поле — как у выбранной текстуры. Видно в 3D с включённым «Реалистично» и на «Фото».</p></div></details>
       <p class="hint" data-mk-err></p>
       <div class="row2">${form.id && mine.some((q) => q.id === form.id) ? '<button type="button" data-mk-act="del">Удалить</button>' : '<button type="button" data-act="close">Отмена</button>'}<button class="pri">${form.id ? 'Сохранить' : form.at ? 'Сохранить и поставить' : 'Сохранить'}</button></div></form>`);
     const f = modal.querySelector('#matform');
     f.onsubmit = (e) => { e.preventDefault(); saveForm(); };
+    f.oninput = (e) => { const k = e.target.dataset.sf || (SURF[e.target.name] ? e.target.name : null); if (!k) return; const a = f.querySelector(`[data-sf=${k}]`), b = f.querySelector(`[name=${k}]`); if (e.target === a) b.value = a.value; else if (b.value !== '') a.value = b.value; a.classList.toggle('auto', b.value === ''); };
     f.onchange = async (e) => {
       const t = e.target; grab();
       if (t.name === 'kind') drawForm();

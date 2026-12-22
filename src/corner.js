@@ -129,7 +129,7 @@ export function buildCorner(m, c, H) {
     if (r.base !== 'none') for (const [x, z] of [[50, 50], [W - 50, 50], [50, D - 50], [W - 50, dr - 50], ...(W > 900 ? [[W / 2, 50], [W / 2, D - 50]] : [])]) extras.push({ type: 'leg', x, z, h: P });
   }
   if (R) for (const e of extras) e.x = W - e.x;
-  if (r.base === 'none') hw('Навес мебельный (пара)', C.k === 'L' || C.k === 'diag' ? 2 : 1); else hw('Опора регулируемая', extras.length);
+  if (r.base !== 'none') hw('Опора регулируемая', extras.length);
   if (r.top === 'countertop') {
     const p0 = cornerTop(m, r.topOverFront || 0), pts = R ? mirrorPts(p0, W) : p0, xs = pts.map((q) => q[0]), zs = pts.map((q) => q[1]), w = Math.max(...xs), dp = Math.max(...zs);
     c.part({ key: 'countertop', name: 'Столешница', group: 'Корпус', mat: 'body', L: Math.max(w, dp), Wd: Math.min(w, dp), T: r.topT, edges: [0, 0, 0, 0], box: [0, Hc, 0, w, r.topT, dp], sec: 0, form: { p: pts.map(([x, z], i) => { const q = pts[(i + 1) % pts.length]; return { x, y: z, ...(z > 0.5 && q[1] > 0.5 && !(x === q[0] && (x === 0 || x === w) && C.k !== 'end') ? { e: ev } : {}) }; }) } });

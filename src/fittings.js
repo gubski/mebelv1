@@ -145,12 +145,12 @@ export const FITS = {
     ps: { form: S('Форма', 'plate', { plate: 'Пластина', angle: 'Уголок', tube: 'Труба вдоль', post: 'Стойка', disc: 'Диск', block: 'Брусок' }), l: N('Длина', 120, 5, 2700), w: N('Ширина', 30, 2, 600), h: N('Высота от детали', 3, 0.5, 900, 0.5), n: N('Отверстий', 2, 0, 24), hd: N('Диаметр отверстий', 4, 1, 40, 0.5), hz: N('Глубина отверстий (0 — насквозь)', 12, 0, 60), cut: N('Врезка в деталь', 0, 0, 40, 0.5) },
     title: (p) => `${p.l}×${p.w}×${p.h} мм`,
     ops: (p) => {
-      const o = ownHoles(p).map(([a, b]) => hole(a, b, p.hd, p.hz));
+      const o = ownHoles(p).map(([a, b, d, z]) => hole(a, b, d ?? p.hd, z ?? p.hz));
       if (p.cut > 0) o.unshift(p.form === 'disc' || p.form === 'post' ? hole(0, 0, p.w, p.cut) : { t: 'rect', x: 0, y: 0, w: p.l, h: p.w, r: 0, depth: p.cut });
       return o;
     },
     prims: (p) => {
-      const n0 = -(p.cut || 0), top = p.h + n0, sc = p.hd >= 2 && p.hd <= 8 && ['plate', 'block', 'angle'].includes(p.form) ? ownHoles(p).map(([a, b]) => cyl([a, b, (p.form === 'angle' ? n0 + 2 : top)], [a, b, (p.form === 'angle' ? n0 + 2 : top) + 0.6], p.hd * 0.9, 'screw')) : [];
+      const n0 = -(p.cut || 0), top = p.h + n0, sc = ['plate', 'block', 'angle'].includes(p.form) ? ownHoles(p).filter(([a, b, d]) => (d ?? p.hd) >= 2 && (d ?? p.hd) <= 8 && Math.abs(a) <= p.l / 2 && Math.abs(b) <= p.w / 2).map(([a, b]) => cyl([a, b, (p.form === 'angle' ? n0 + 2 : top)], [a, b, (p.form === 'angle' ? n0 + 2 : top) + 0.6], p.hd * 0.9, 'screw')) : [];
       if (p.form === 'angle') return [ctr(n0, p.l, p.w, 2, 0.4), box(-p.l / 2, -p.w / 2, n0, p.l, 2, p.h, 0.4), ...sc];
       if (p.form === 'tube') return [cyl([-p.l / 2, 0, top], [p.l / 2, 0, top], p.w / 2), ...[-1, 1].map((s) => cyl([s * (p.l / 2 - p.w), 0, 0], [s * (p.l / 2 - p.w), 0, top], p.w * 0.3))];
       if (p.form === 'post') return [cyl([0, 0, n0], [0, 0, top], p.w / 2)];
@@ -159,8 +159,9 @@ export const FITS = {
     },
   },
 };
-// отверстия «своей фурнитуры»: в ряд по длине, у диска — по кругу
+// отверстия «своей фурнитуры»: своя схема (p.hl = [[x, y, Ø, глубина (0 — насквозь)]], мм от середины изделия) или по умолчанию в ряд по длине, у диска — по кругу
 function ownHoles(p) {
+  if (p.hl?.length) return p.hl;
   const n = Math.min(24, Math.round(p.n || 0));
   if (p.form === 'disc' || p.form === 'post') return Array.from({ length: n }, (_, i) => { const a = (Math.PI * 2 * i) / n; return n === 1 ? [0, 0] : [p.w * 0.32 * Math.cos(a), p.w * 0.32 * Math.sin(a)]; });
   if (n < 2) return n ? [[0, 0]] : [];
@@ -175,8 +176,10 @@ export function fitParams(f) {
     const v = f.p?.[k];
     out[k] = d.opts ? (d.opts[v] ? v : d.def) : Number.isFinite(+v) && v !== '' && v != null ? Math.min(d.max, Math.max(d.min, +v)) : d.def;
   }
+  if (f.k === 'own' && Array.isArray(f.p?.hl)) { const hl = normHoles(f.p.hl); if (hl.length) out.hl = hl; }
   return out;
 }
+export const normHoles = (l) => (Array.isArray(l) ? l : []).slice(0, 60).map((h) => [[-2700, 2700, 0], [-2700, 2700, 0], [1, 120, 4], [0, 60, 0]].map(([a, b, d], i) => (Number.isFinite(+h?.[i]) ? Math.min(b, Math.max(a, Math.round(+h[i] * 10) / 10)) : d)));
 export const newFit = (k, key, o = {}) => ({ k, key, x: 0, y: 0, ax: 1, ay: 1, rot: 0, side: '+', p: {}, col: FITS[k].col, ...o });
 // Название в спецификации: одинаковые по размеру и цвету складываются в одну строку
 // Профиль вдоль края: место, поворот и длина считаются от стороны детали. ax — ось толщины детали

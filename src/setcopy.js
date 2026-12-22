@@ -25,7 +25,7 @@ export function takeSettings(m, node, name = '') {
     g.own = own;
     if (level === 'sec') { const s = sectionAt(m, node); if (!s) return null; g.size = { v: s.w, fixed: !!s.fixed, sz: copy(s.sz) }; g.fill = { comps: copy(s.comps), leaves: s.leaves, preset: s.preset }; }
     if (level === 'comp') { const c = compAt(m, node); if (!c) return null; g.size = { v: c.h, fixed: !!c.fixed, sz: copy(c.sz) }; g.fill = copy(FILL(c)); }
-    if (level === 'unit') { g.door = copy(m.doorCfg?.[node]) || {}; g.paint = { paint: Object.fromEntries(Object.entries(m.paint || {}).filter(([k]) => k === node || k.startsWith(`${node}-`)).map(([k, v]) => [k.slice(node.length), v])), mk: Object.fromEntries(Object.entries(m.mk || {}).filter(([k]) => k === node || k.startsWith(`${node}-`)).map(([k, v]) => [k.slice(node.length), v])) }; }
+    if (level === 'unit') { g.door = copy(m.doorCfg?.[node]) || {}; g.paint = { paint: Object.fromEntries(Object.entries(m.paint || {}).filter(([k]) => k === node || k.startsWith(`${node}-`)).map(([k, v]) => [k.slice(node.length), v])), mk: Object.fromEntries(Object.entries(m.mk || {}).filter(([k]) => k === node || k.startsWith(`${node}-`)).map(([k, v]) => [k.slice(node.length), v])), sides: Object.fromEntries(Object.entries(m.sides || {}).filter(([k]) => k === node || k.startsWith(`${node}-`)).map(([k, v]) => [k.slice(node.length), copy(v)])) }; }
   }
   return { level, kind: kindOf(node), name, g };
 }
@@ -73,7 +73,7 @@ export function putSettings(m, clip, keys, parts, newId) {
       }
       if (clip.level === 'unit') {
         if (id === 'door') { if (Object.keys(v).length) (m.doorCfg ||= {})[node] = copy(v); else if (m.doorCfg) delete m.doorCfg[node]; }
-        if (id === 'paint') for (const a of ['paint', 'mk']) { for (const k of Object.keys(m[a] || {})) if (k === node || k.startsWith(`${node}-`)) delete m[a][k]; for (const [k, x] of Object.entries(v[a] || {})) (m[a] ||= {})[node + k] = x; }
+        if (id === 'paint') for (const a of ['paint', 'mk', 'sides']) { for (const k of Object.keys(m[a] || {})) if (k === node || k.startsWith(`${node}-`)) delete m[a][k]; for (const [k, x] of Object.entries(v[a] || {})) (m[a] ||= {})[node + k] = x; }
       }
     }
   }

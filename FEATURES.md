@@ -9,7 +9,7 @@ Status of every feature from the task list, judged by what the code does. The ID
 | Stage | Features | Done | Partial | Missing |
 |---|---|---|---|---|
 | 1 | 85 | 85 | 0 | 0 |
-| 2 | 76 | 66 | 7 | 3 |
+| 2 | 76 | 72 | 2 | 2 |
 | 3 | 42 | 7 | 18 | 17 |
 
 ## CFG: levels and settings
@@ -150,14 +150,14 @@ Status of every feature from the task list, judged by what the code does. The ID
 | HRD-7 | 1 | done | rules.js, drill.js, hwui.js | Full, half, inset; count and exact heights per door. |
 | HRD-8 | 1 | done | model.js SLIDES, rules.js, hardware.js | Roller, ball-bearing, concealed; length by depth or chosen. |
 | HRD-9 | 1 | done | drill.js handleGeom, hwui.js | Own model, position from two edges, rotation, centring, hole spacing per front. |
-| HRD-10 | 2 | partial | model.js | Push handle type and soft-close names; no choice per door. |
+| HRD-10 | 2 | done | model.js, rules.js, drill.js, hardware.js, hwui.js | Plain / soft-close / push-to-open for the whole piece or one front: changes hinges, runners, pusher, holes, handle and 3D |
 | HRD-11 | 2 | done | model.js, hardware.js | Lift doors with Blum / Hettich lifts. |
 | HRD-12 | 1 | done | rules.js base, hardware.js | Legs, plinth on clips, castors. |
 | HRD-13 | 1 | done | fittings.js, rules.js | Shelf pins, glass holders, hidden brackets. |
-| HRD-14 | 2 | partial | fittings.js, rules.js | Anti-tip brackets; wall rail only by hand (engine). |
+| HRD-14 | 2 | done | hang.js, weight.js, drill.js, hardware.js | Plates, rail, flat ears or own type; load from part weights and shelf load; hangers, holes and warnings; typical values to check with the maker |
 | HRD-15 | 2 | done | model.js ACCESSORIES | Rail, trouser rack, baskets, pantograph. |
 | HRD-16 | 3 | partial | model.js, fittings.js | LED strip in hardware list; no drivers. |
-| HRD-17 | 2 | partial | fittings.js | Own item with name and sizes. No 3D file (you asked to drop model import; question for Stage 2). |
+| HRD-17 | 2 | done | fittings.js, partui.js | Own item: name, sizes and a hole table (place, diameter, depth of every hole) |
 | HRD-18 | 3 | partial | hwbook.js, bookui.js, hworder.js | Supplier PDF catalogues and price lists (Excel, CSV) are read into a searchable catalogue with part numbers and prices. Drilling data is not read from them. |
 
 ## FIL: doors, drawers and interior parts
@@ -188,16 +188,16 @@ Status of every feature from the task list, judged by what the code does. The ID
 | MAT-1 | 1 | done | materials.js, nesting.js, costs.js | Chipboard, MDF, plywood, solid wood with own sheets; glass, mirror, metal, stone ordered by size. |
 | MAT-2 | 1 | done | matui.js, main.js paint | Brush by click; drag a sample onto a part in 3D or a row in the tree (Alt = all like it). |
 | MAT-3 | 1 | done | matui.js, materials.js replaceMaterial | Piece or whole room; colour and material kind. |
-| MAT-4 | 2 | missing | - |  |
+| MAT-4 | 2 | done | rules.js, view3d.js, nesting.js, main.js | Own colour on each face of a board, one switch for the inside of all fronts; two-colour boards are cut from their own sheet |
 | MAT-5 | 1 | done | editui.js, nesting.js, materials.js | Along / across per part, one switch for fronts; wood is never rotated on the sheet. |
 | MAT-6 | 3 | done | view3d.js boxUV | In the 3D picture. |
 | MAT-7 | 1 | done | matui.js, materials.js | Name, photo with real size, sheet, thickness, price. Copied into the project. |
-| MAT-8 | 2 | partial | textures.js | Built in per texture, not editable. |
+| MAT-8 | 2 | done | materials.js, matui.js, view3d.js | Own materials: roughness, clear coat, metal reflection, transparency; empty = as in the texture |
 | MAT-9 | 1 | done | editui.js | 0 / 0.4 / 1 / 2 or any value for each edge, or all at once. |
 | MAT-10 | 2 | done | verify.js bandEdges, main.js | One button in the construction panel, also a fix in the checks. |
 | MAT-11 | 1 | done | materials.js cutSize, rules.js, nesting.js | Cutting uses the cut size; both sizes are shown in the list, CSV, labels and the part panel. |
 | MAT-12 | 3 | missing | - |  |
-| MAT-13 | 2 | partial | compare.js | Variants with different colours are compared, but the small pictures do not show the colours yet. |
+| MAT-13 | 2 | done | thumb.js, stdui.js | Variant pictures are drawn in the colours of each variant |
 
 ## ROM: room and placement
 

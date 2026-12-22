@@ -81,7 +81,7 @@ export function getPath(m, path) {
   if (!b) return m[a];
   if (a === 'w') return byId(m, b)?.w;
   if (a === 'h') return byId(m, b, true)?.h;
-  if (a === 'part') return JSON.stringify([m.edit?.[b], m.ops?.[b], m.paint?.[b], m.mk?.[b], m.shape?.[b], m.own?.[b], m.doorCfg?.[b], m.free?.find((f) => f.id === b)]);
+  if (a === 'part') return JSON.stringify([m.edit?.[b], m.ops?.[b], m.paint?.[b], m.sides?.[b], m.mk?.[b], m.shape?.[b], m.own?.[b], m.doorCfg?.[b], m.free?.find((f) => f.id === b)]);
   return c ? m[a]?.[b]?.[c] : m[a]?.[b];
 }
 
@@ -90,7 +90,7 @@ const J = JSON.stringify;
 function flat(m) {
   const r = new Map();
   for (const k of ['W', 'H', 'D']) r.set(k, J(m[k]));
-  for (const a of ['rules', 'style', 'decor', 'paint', 'mk']) for (const [k, v] of Object.entries(m[a] || {})) r.set(`${a}.${k}`, J(v));
+  for (const a of ['rules', 'style', 'decor', 'paint', 'mk', 'sides']) for (const [k, v] of Object.entries(m[a] || {})) r.set(`${a}.${k}`, J(v));
   for (const a of ['own', 'doorCfg', 'edit']) for (const [k, o] of Object.entries(m[a] || {})) for (const [f, v] of Object.entries(o || {})) r.set(`${a}.${k}.${f}`, J(v));
   eachSection(m, (s) => { if (s.fixed) r.set(`w.${s.id}`, J(s.w)); for (const c of s.comps) if (c.fixed) r.set(`h.${c.id}`, J(c.h)); });
   return r;

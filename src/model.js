@@ -103,10 +103,31 @@ export const HANDLES = {
   knob: { name: 'Кнопка', hw: 'Ручка-кнопка', holes: [0], len: 30, shape: 'knob' },
   edge: { name: 'Профиль по торцу', hw: 'Ручка-профиль торцевая', holes: [], len: 0 },
   gola: { name: 'Gola (без ручек)', hw: null, holes: [], gola: true },
-  push: { name: 'Без ручек (push-to-open)', hw: 'Толкатель push-to-open', holes: [] },
+  push: { name: 'Без ручек (push-to-open)', hw: 'Толкатель push-to-open', holes: [], shape: 'push' },
 };
 // ручка фасада: своя (doorCfg.hm — заменили одну) или общая из стиля изделия
 export const handleOf = (m, key) => { const k = m.doorCfg?.[key]?.hm; return HANDLES[k] && !HANDLES[k].gola && !HANDLES[m.style?.handle]?.gola ? k : HANDLES[m.style?.handle] ? m.style.handle : 'any'; };
+// Как закрывается дверь или ящик: 'std' — обычная петля с пружиной и простые направляющие, 'soft' — с доводчиком,
+// 'push' — от нажатия, без ручки (это выбор ручки «Без ручек»). Своё у двери / ящика — doorCfg[key].act, у изделия — rules.act.
+// У Blum и Hettich в наших рядах доводчик встроен всегда.
+export const ACTS = { std: 'Обычное', soft: 'С доводчиком', push: 'От нажатия' };
+const frontKeyOf = (key) => { const d = /^(.*-[di]\d+)(?:-|$)/.exec(key || ''); return d ? `${d[1]}-front` : String(key || '').replace(/b$/, ''); };
+export function actOf(m, key, M = m) {
+  const k = frontKeyOf(key), inner = /-i\d+-front$/.test(k);
+  if (!inner && handleOf(m, k) === 'push' && m.doorCfg?.[k]?.handle !== 'none') return 'push';
+  if (hwSysOf(M).hinge) return 'soft';
+  if (/-[di]\d+-front$/.test(k) && hwSysOf(M).slide === 'roller') return 'std'; // у роликовых доводчика не бывает
+  const a = m.doorCfg?.[k]?.act; return a === 'soft' || a === 'std' ? a : M.rules?.act === 'soft' ? 'soft' : 'std';
+}
+export function setAct(m, key, v, M = m) {
+  const c = ((m.doorCfg ||= {})[key] ||= {}); delete c.act;
+  if (v === 'push') { if (m.style?.handle === 'push') delete c.hm; else c.hm = 'push'; } else {
+    if (c.hm === 'push') delete c.hm;
+    if (handleOf(m, key) === 'push') c.hm = 'bar128'; // у изделия нет ручек, а этой двери нужна
+    if (v && v !== (M.rules?.act === 'soft' ? 'soft' : 'std') && !hwSysOf(M).hinge) c.act = v;
+  }
+  if (!Object.keys(c).length) delete m.doorCfg[key];
+}
 export const GOLA_CUT = { L: 57, C: 74, d: 27 }; // вырез в боковине под профиль: типовой, сверить с паспортом профиля
 export const GOLA = 30; // на сколько ниже верх фасада под профилем Gola, мм
 
@@ -131,11 +152,16 @@ export const slideOf = (m) => { const s = hwSysOf(m); return s.slide || (s.under
 // зазор между боком ящика и корпусом: у скрытых направляющих — свой
 export const runGap = (m) => { const s = hwSysOf(m); return !s.under ? m.rules.runnerGap : s.name === 'Blum' ? blumGap(runFam(m), m.rules.tBox) : s.gap; };
 // Название позиции фурнитуры с учётом системы: «Петля накладная, Blum CLIP top BLUMOTION 110°»
-export function hwName(m, base) {
+export function hwName(m, base, act = null) {
   const s = hwSysOf(m);
   if (/^Направляющие \d+ мм \(пара\)$/.test(base)) {
     if (s.slide === 'roller') return base.replace('Направляющие', 'Направляющие роликовые');
+    if (!s.runner && act && act !== 'std') return `${s.under ? base.replace('Направляющие', 'Направляющие скрытые') : base}, ${act === 'soft' ? 'с доводчиком' : 'push-to-open'}`;
     return s.under ? base.replace('Направляющие', 'Направляющие скрытые') + (s.runner ? `, ${s.runner}` : '') : base;
+  }
+  if (/^Петля (накладная|полунакладная|вкладная)$/.test(base)) {
+    if (act === 'push') return `${base}${s.name === 'Blum' ? ', Blum CLIP top 110°' : ''}, без пружины`; // пружина и толкатель мешают друг другу
+    if (!s.hinge && act === 'soft') return `${base}, с доводчиком`;
   }
   if (!s.hinge) return base;
   if (/^Петля (накладная|полунакладная|вкладная)$/.test(base) || base === 'Ответная планка петли') return `${base}, ${s.hinge}`;
@@ -544,10 +570,11 @@ export function toFree(m, built) {
   const auto = new Set([...Object.values(HINGE_KINDS).flatMap((k) => { const n = `Петля ${k.toLowerCase()}`; return [n, hwName(m, n)]; }), ...Object.values(JOINTS).flatMap((j) => j.hw.map(([n]) => n)), ...(m.fit || []).map((f) => fitName(f)), ...Object.values(HANDLES).map((h) => h.hw)]);
   const hwFree = Object.entries(built.hardware).filter(([k]) => !auto.has(k)).map(([name, n]) => ({ name, n }));
   const thin = (p) => { const [, , , w, h, d] = p.box; const ds = [w, h, d].map((v) => Math.abs(v - p.T)); return 'xyz'[ds.indexOf(Math.min(...ds))]; };
-  const paint = {}, shape = {}, ops = {}, ids = new Map();
+  const paint = {}, sides = {}, shape = {}, ops = {}, ids = new Map();
   const free = parts.map((p) => {
     const fp = freePart({ name: p.name, mat: p.mat, ax: thin(p), box: [...p.box], edges: [...p.edges], role: p.name === 'Дверь' && p.hinge ? 'door' : 'panel', hinge: p.hinge });
     if (m.paint?.[p.key]) paint[fp.id] = m.paint[p.key];
+    if (p.sides) sides[fp.id] = Object.fromEntries(Object.entries(p.sides).map(([k, d]) => [k, d.key]));
     const own = m.shape?.[p.key] || p.form; // контур по правилам (угол, скат, ступень) становится своим
     if (own || p.tilt) shape[fp.id] = JSON.parse(JSON.stringify({ ...own, ...(p.tilt ? { tilt: p.tilt } : {}) }));
     if (m.ops?.[p.key]?.length) ops[fp.id] = JSON.parse(JSON.stringify(m.ops[p.key]));
@@ -556,5 +583,5 @@ export function toFree(m, built) {
   });
   // фурнитура, поставленная вручную, переезжает вместе с деталями (и снова посчитается сама)
   const fit = (m.fit || []).filter((f) => ids.has(f.key)).map((f) => ({ ...JSON.parse(JSON.stringify(f)), key: ids.get(f.key) }));
-  return { ...m, version: 2, kind: 'free', type: 'free', rules: { ...DEFAULT_FREE, t: m.rules.t || 18 }, sections: [], doorCfg: {}, paint, shape, ops, fit, free, hwFree, hwAdd: [] };
+  return { ...m, version: 2, kind: 'free', type: 'free', rules: { ...DEFAULT_FREE, t: m.rules.t || 18 }, sections: [], doorCfg: {}, paint, sides, shape, ops, fit, free, hwFree, hwAdd: [] };
 }

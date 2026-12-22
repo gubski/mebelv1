@@ -1,3 +1,4 @@
+import { thickAx } from './joints.js';
 import { cutOf } from './room.js';
 import { compAt, sectionAt } from './cfg.js';
 import { innerDims, manualDims } from './dims.js';
@@ -223,6 +224,14 @@ export function createView(host, { onPick, onHolo = () => {}, onMove = () => {},
       // фото-материал из пакета: шероховатость и металл — по его картам
       if (ts.pbr) { o.roughness = ts.roughnessMap ? 1 : 0.6; if (ts.metalnessMap) { o.metalnessMap = ts.metalnessMap; o.metalness = 1; } }
     }
+    if (p.surf) { // свой материал: шероховатость, лак, металл, прозрачность заданы числами
+      const q = p.surf, c = (q.clear || 0) / 100;
+      if (q.rough != null) { o.roughness = Math.max(0.03, q.rough / 100); delete o.roughnessMap; }
+      if (q.metal != null) { o.metalness = q.metal / 100; delete o.metalnessMap; }
+      if (c && !real) { o.transparent = true; o.opacity = Math.min(o.opacity, 1 - c); }
+      const mt = real ? new THREE.MeshPhysicalMaterial({ ...o, clearcoat: (q.coat || 0) / 100, clearcoatRoughness: 0.06, ...(c && !ghost ? { transmission: c, thickness: p.T * S, ior: 1.5 } : {}) }) : new THREE.MeshStandardMaterial(o);
+      mt.userData.tk = ts ? tk : null; return mt;
+    }
     // глянец (эмаль, акрил, лак): прозрачный слой лака с бликом поверх цвета
     const mt = real && surf.roughness < 0.3
       ? new THREE.MeshPhysicalMaterial({ ...o, roughness: Math.max(0.25, surf.roughness * 2), clearcoat: 1, clearcoatRoughness: surf.roughness * 0.6 })
@@ -355,6 +364,31 @@ export function createView(host, { onPick, onHolo = () => {}, onMove = () => {},
     meshes.push(mesh);
     return mesh;
   };
+  // Стороны плиты разного цвета: треугольники, лежащие точно в плоскости лица или изнанки, уходят в свою сетку
+  function splitSides(p, list) {
+    const ax = p.tilt && p.mat === 'front' ? 2 : thickAx(p), size = p.box.slice(3), gx = [0, 1, 2].filter((k) => k !== ax).sort((a, b) => size[b] - size[a] || (a === 1 ? -1 : 1)), grain = typeof p.grain === 'number' ? p.grain : gx[p.grain === 'w' ? 1 : 0], other = gx.find((k) => k !== grain);
+    const org = [curM.W / 2, 0, curM.D / 2], front = p.mat === 'front';
+    for (const mesh of list) {
+      const geo = mesh.geometry.index ? mesh.geometry.toNonIndexed() : mesh.geometry.clone(), pos = geo.attributes.position, nor = geo.attributes.normal, uv = geo.attributes.uv, off = mesh.position, tris = { 0: [], '+': [], '-': [] };
+      const at = (i, a) => (pos.getComponent(i, a) + off.getComponent(a)) / S + org[a];
+      for (let i = 0; i < pos.count; i += 3) {
+        const on = (k) => { const c = p.box[ax] + (k === '+' ? size[ax] : 0); return [0, 1, 2].every((j) => Math.abs(at(i + j, ax) - c) < 0.3); };
+        tris[p.sides['+'] && on('+') ? '+' : p.sides['-'] && on('-') ? '-' : 0].push(i);
+      }
+      const pick = (L, k) => {
+        const g = new THREE.BufferGeometry(), A = new Float32Array(L.length * 9), N = new Float32Array(L.length * 9), U = new Float32Array(L.length * 6), ts = k && p.sides[k].texture ? texSet(p.sides[k].texture) : k && real ? texSet('board') : null, sh = ts && !front ? hashShift(p.key + k, ts.tile) : [0, 0];
+        L.forEach((i, n) => { for (let j = 0; j < 3; j++) { for (let a = 0; a < 3; a++) { A[n * 9 + j * 3 + a] = pos.getComponent(i + j, a); N[n * 9 + j * 3 + a] = nor.getComponent(i + j, a); }
+          if (ts) { U[n * 6 + j * 2] = (at(i + j, other) + sh[0]) / ts.tile[0]; U[n * 6 + j * 2 + 1] = (at(i + j, grain) + sh[1]) / ts.tile[1]; } else if (uv) { U[n * 6 + j * 2] = uv.getX(i + j); U[n * 6 + j * 2 + 1] = uv.getY(i + j); } } });
+        g.setAttribute('position', new THREE.BufferAttribute(A, 3)); g.setAttribute('normal', new THREE.BufferAttribute(N, 3)); g.setAttribute('uv', new THREE.BufferAttribute(U, 2)); return g;
+      };
+      for (const k of ['+', '-']) if (tris[k].length) {
+        const d = p.sides[k], q = new THREE.Mesh(pick(tris[k], k), matFor({ ...p, color: d.color, texture: d.texture || null, decor: d.key }));
+        q.castShadow = q.receiveShadow = true; q.userData.part = mesh.userData.part; q.userData.side = k; q.position.copy(mesh.position); q.quaternion.copy(mesh.quaternion); mesh.parent.add(q); meshes.push(q);
+      }
+      if (tris['+'].length || tris['-'].length) { mesh.geometry.dispose(); mesh.geometry = pick(tris[0], 0); }
+      geo.dispose();
+    }
+  }
   function drawModel(m, built) {
     curM = m; built0 = built;
     const style = m.style?.front || 'flat';
@@ -365,7 +399,7 @@ export function createView(host, { onPick, onHolo = () => {}, onMove = () => {},
       byKey.set(p.key, target);
       const pp = pre ? { ...p, id: pre + p.key, item: curItem } : p;
       const isFrontPanel = p.name === 'Дверь' || p.name === 'Фасад ящика';
-      let mesh = null;
+      let mesh = null; const n0 = meshes.length;
       // фасад под углом (угловой модуль): держатель повёрнут вокруг середины двери, внутри — как прямая дверь с ручкой
       if (isFrontPanel && p.tilt?.ax === 'y') {
         const c = P(p.box[0] + p.box[3] / 2, 0, p.box[2] + p.box[5] / 2), a = new THREE.Group(), b = new THREE.Group();
@@ -376,8 +410,9 @@ export function createView(host, { onPick, onHolo = () => {}, onMove = () => {},
       else if (p.face && !(isFrontPanel && style !== 'flat' && !p.outline)) mesh = addFace(pp, p.box, matFor(p));
       else if (!isFrontPanel || style === 'flat') mesh = addBox(pp, p.box, matFor(p));
       else frontStyled(pp, style, addBox);
+      if (p.sides) splitSides(p, meshes.slice(n0).filter((q) => q.userData.part === pp && !/glass/i.test(q.material.type)));
       // наклонная деталь («С нуля»): поворот вокруг своего центра
-      if (mesh && p.tilt && !(isFrontPanel && p.tilt.ax === 'y')) { turnMesh(mesh, p); }
+      if (mesh && p.tilt && !(isFrontPanel && p.tilt.ax === 'y')) { turnMesh(mesh, p); for (const q of meshes.slice(n0)) if (q.userData.side) turnMesh(q, p); }
       // отверстия в торцах: тёмный кружок на торце
       if (p.edgeHoles && mesh) for (const h of p.edgeHoles) {
         const c = new THREE.Mesh(new THREE.CylinderGeometry((h.d / 2) * S, (h.d / 2) * S, 0.8 * S, 20), HWM.dark), n = new THREE.Vector3(); n.setComponent(h.f % 3, h.f < 3 ? -1 : 1);
@@ -755,9 +790,9 @@ export function createView(host, { onPick, onHolo = () => {}, onMove = () => {},
     const sh = new THREE.Shape(rect(x, y, w, h));
     if (hole) sh.holes.push(new THREE.Path(rect(...hole).reverse()));
     const bv = Math.max(0, Math.min(bev, dep / 2 - 0.5, w / 6, h / 6));
-    const geo = new THREE.ExtrudeGeometry(sh, { depth: Math.max(0.5, dep - bv) * S, steps: 1, curveSegments: 1, bevelEnabled: bv > 0, bevelThickness: bv * S, bevelSize: bv * S, bevelOffset: -bv * S, bevelSegments: 1 });
-    // вытяжка идёт от 0 до dep − bv, фаска добавляет bv спереди и сзади: сдвигаем, чтобы зад был на z0 (задняя фаска уходит внутрь детали)
-    geo.translate(0, 0, (-dep / 2 + bv / 2) * S);
+    const geo = new THREE.ExtrudeGeometry(sh, { depth: Math.max(0.5, dep - 2 * bv) * S, steps: 1, curveSegments: 1, bevelEnabled: bv > 0, bevelThickness: bv * S, bevelSize: bv * S, bevelOffset: -bv * S, bevelSegments: 1 });
+    // вытяжка от 0 до dep − 2bv, фаска добавляет bv спереди и сзади: сдвигаем, чтобы деталь занимала ровно z0 … z0 + dep
+    geo.translate(0, 0, (-dep / 2 + bv) * S);
     if (mat.map && mat.userData.tk) { const ts = texSet(mat.userData.tk); boxUV(geo, { size: [w, h, dep], org: [x, y, z0], grain: 1, tile: ts.tile, S }); }
     const mesh = new THREE.Mesh(geo, mat);
     mesh.position.set((x + w / 2 - curM.W / 2) * S, (y + h / 2) * S, (z0 + dep / 2 - curM.D / 2) * S);

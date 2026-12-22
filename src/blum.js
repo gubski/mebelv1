@@ -2,7 +2,7 @@
 // Источник фактов (артикулы, диапазоны, посадочные размеры) — каталог Blum «Catalogue and technical manual 2024/2025»,
 // страницы указаны по печатной нумерации. Тексты, рисунки и чертежи каталога сюда не перенесены.
 import { at } from './cfg.js';
-import { hwSysOf, HINGE_KINDS } from './model.js';
+import { handleOf, hwSysOf, HINGE_KINDS } from './model.js';
 import { HINGES } from './compat.js';
 
 export const BLUM_SRC = 'Catalogue 2024/2025';
@@ -86,7 +86,7 @@ export function pickRun({ fam = 'movento', len, side = 16, kg = 0, push = false 
 }
 export const runFam = (m) => (m?.rules?.blumRun === 'tandem' ? 'tandem' : 'movento');
 export const isBlum = (m) => m?.type !== 'free' && m?.rules?.hwSys === 'blum';
-const pushy = (m, key) => /push/.test(m.doorCfg?.[key]?.hm || m.style?.handle || '');
+const pushy = (m, key) => handleOf(m, key) === 'push';
 export const frontKg = (L, W, T, mdf) => (L * W * T * (mdf ? 760 : 680)) / 1e9;
 
 // ---------- всё изделие ----------

@@ -27,7 +27,7 @@ const bare = (x) => { const o = copy(x); for (const k of TOP) delete o[k]; retur
 export function takeBlock(m, node) {
   const x = nodeAt(m, node); if (!x) return null;
   const sec = levelOf(node) === 'sec';
-  return { fill: bare(x), size: { v: sec ? x.w : x.h, fixed: !!x.fixed }, paint: { paint: take(m, node, 'paint'), mk: take(m, node, 'mk') }, door: take(m, node, 'doorCfg'), own: take(m, node, 'own') };
+  return { fill: bare(x), size: { v: sec ? x.w : x.h, fixed: !!x.fixed }, paint: { paint: take(m, node, 'paint'), mk: take(m, node, 'mk'), sides: take(m, node, 'sides') }, door: take(m, node, 'doorCfg'), own: take(m, node, 'own') };
 }
 // Для сравнения: без номеров и без размеров, которые считает программа; связанные блоки внутри сравниваются сами по себе
 const plain = (c) => (c.blk ? { blk: c.blk } : { ...Object.fromEntries(Object.entries(c).filter(([k, v]) => !['id', 'h', 'w', 'fixed', 'sub', 'comps', 'sz'].includes(k) && v !== undefined && v !== null && v !== false && v !== '' && v !== 0 && !(Array.isArray(v) && !v.length)).sort((a, b) => (a[0] < b[0] ? -1 : 1))), ...(c.fixed ? { s: Math.round((c.h ?? c.w) * 10) / 10 } : {}), ...(c.sub?.length ? { sub: c.sub.map(plain) } : {}), ...(c.comps ? { comps: c.comps.map(plain) } : {}) });
@@ -54,7 +54,7 @@ function write(m, node, b, groups) {
     const v = b.g[g];
     if (g === 'fill') { for (const k of Object.keys(x)) if (!TOP.includes(k)) delete x[k]; Object.assign(x, copy(v)); if (sec) x.comps.forEach(ids); else (x.sub || []).forEach((s) => { s.id = newId('s'); s.comps.forEach(ids); }); if (!sec) { const s = sectionAt(m, split(node)[1]); if (s) s.preset = 'custom'; } }
     if (g === 'size') { x[sec ? 'w' : 'h'] = v.v; x.fixed = true; delete x.sz; }
-    if (g === 'paint') { put(m, node, 'paint', v.paint); put(m, node, 'mk', v.mk); }
+    if (g === 'paint') { put(m, node, 'paint', v.paint); put(m, node, 'mk', v.mk); put(m, node, 'sides', v.sides || {}); }
     if (g === 'door') put(m, node, 'doorCfg', v);
     if (g === 'own') put(m, node, 'own', v);
   }
@@ -114,7 +114,7 @@ export function swapFill(m, node, g, keep = ['size', 'paint', 'door']) {
   write(m, node, { g }, GROUPS.filter((q) => q !== 'size' && g[q]));
   for (const q of keep) if (q !== 'size') {
     const mine = before[q], cur = takeBlock(m, node)[q];
-    if (q === 'paint') write(m, node, { g: { paint: { paint: { ...cur.paint, ...mine.paint }, mk: { ...cur.mk, ...mine.mk } } } }, ['paint']);
+    if (q === 'paint') write(m, node, { g: { paint: { paint: { ...cur.paint, ...mine.paint }, mk: { ...cur.mk, ...mine.mk }, sides: { ...cur.sides, ...mine.sides } } } }, ['paint']);
     else write(m, node, { g: { [q]: { ...cur, ...mine } } }, [q]);
   }
   dropUnused(m); return true;

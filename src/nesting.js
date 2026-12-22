@@ -375,8 +375,8 @@ export function nestGroups(parts, rules, { grain = false } = {}) {
     add(p, idx, p);
   });
   function add(p, idx, src) {
-    const k = p.mk ? `${p.mk}|${p.T}|${p.decor || ''}|` : `${p.mat}|${p.T}|${p.decor || ''}|${p.sheet || ''}`;
-    if (!groups.has(k)) groups.set(k, { mat: p.mat, T: p.T, decor: p.decor, decorName: p.decorName, ...(p.sheet ? { sheet: p.sheet } : {}), ...(p.mk ? { mk: p.mk, mkName: p.mkName } : {}), size: rules.sheets?.[p.mk || ''] || (p.sheetL ? [p.sheetL, p.sheetW] : [rules.sheetL, rules.sheetW]), items: [] });
+    const k = p.mk ? `${p.mk}|${p.T}|${p.decor || ''}|${p.sideSig || ''}` : `${p.mat}|${p.T}|${p.decor || ''}|${p.sheet || ''}|${p.sideSig || ''}`;
+    if (!groups.has(k)) groups.set(k, { mat: p.mat, T: p.T, decor: p.decor, decorName: p.decorName, ...(p.sideSig ? { sideSig: p.sideSig } : {}), ...(p.sheet ? { sheet: p.sheet } : {}), ...(p.mk ? { mk: p.mk, mkName: p.mkName } : {}), size: rules.sheets?.[p.mk || ''] || (p.sheetL ? [p.sheetL, p.sheetW] : [rules.sheetL, rules.sheetW]), items: [] });
     const L = p.cutL ?? p.L, W = p.cutWd ?? p.Wd, dir = p.mat !== 'back' && !!p.decor && rules.grain !== false && hasGrain(p), hold = dir || ((grain || rules.grainAll) && !!p.decor && p.mat !== 'back');
     const w = hold && grainAcross(p); // волокна поперёк детали — на лист она ложится боком
     groups.get(k).items.push({ L: w ? W : L, W: w ? L : W, grain: hold, ...(w ? { across: true } : {}), part: src, n: idx + 1 });

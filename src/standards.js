@@ -4,6 +4,7 @@
 //   и новая версия его не меняет, пока не попросят.
 // Набор — готовое сочетание («Бюджет», «Премиум»), ставится один раз: { k:'preset', id, name, note, set }.
 // set = { rules:{}, style:{}, decor:{}, cost:{ markup, work:{} } }.
+import { HANGS } from './hang.js';
 import { DEFAULT_RULES, STYLE_DEFAULT, FRONT_STYLES, HANDLES, HW_SYSTEMS, BACK_MODES, BASES, SLIDES, newId } from './model.js';
 import { JOINTS, JOINT_RULE } from './joints.js';
 import { HINGES } from './compat.js';
@@ -18,12 +19,12 @@ export const PIN_RULE = { pinFront: 0, pinBack: 50, pinD: 5, pinStep: 32 };
 // Что входит в стандарт
 export const STD_GROUPS = [
   { id: 'body', name: 'Корпус', f: [n('rules.t', 'Толщина корпуса', 8, 40), n('rules.tFront', 'Толщина фасадов', 8, 40), n('rules.frontDens', 'Вес плиты фасада', 400, 1200, 'кг/м³'), n('rules.tBox', 'Толщина короба ящика', 8, 25), n('rules.tBack', 'Толщина задней стенки', 3, 25),
-    s('rules.backMode', 'Задняя стенка', names(BACK_MODES)), s('rules.base', 'Основание', names(BASES)), n('rules.plinth', 'Высота цоколя', 0, 300), n('rules.plinthSetback', 'Отступ цоколя от фасада', 0, 200), n('rules.legH', 'Высота опор', 0, 300)] },
+    s('rules.backMode', 'Задняя стенка', names(BACK_MODES)), s('rules.base', 'Основание', names(BASES)), n('rules.plinth', 'Высота цоколя', 0, 300), n('rules.plinthSetback', 'Отступ цоколя от фасада', 0, 200), n('rules.legH', 'Высота опор', 0, 300), s('rules.hang', 'Как висит на стене', HANGS), n('rules.hangLoad', 'Вещей на метр полки, кг', 1, 200), n('rules.hangKg', 'Держит один навес, кг', 5, 300)] },
   { id: 'gaps', name: 'Зазоры и полки', f: [n('rules.gap', 'Зазор между фасадами', 0, 20), n('rules.shelfGap', 'Зазор съёмной полки с каждой стороны', 0, 5), n('rules.shelfSetback', 'Полка отступает от края', 0, 200), n('rules.ventGap', 'Воздушный зазор сзади у встроенной техники', 0, 150)] },
   { id: 'joint', name: 'Соединения и отверстия', f: [s('rules.joint', 'Крепёж корпуса', names(JOINTS)), n('rules.jointEdge', 'Отступ крепежа от края', 8, 300), n('rules.jointPitch', 'Шаг крепежа, не больше', 64, 1000),
     n('rules.pinD', 'Отверстие под полкодержатель', 3, 8), n('rules.pinStep', 'Шаг ряда полкодержателей', 8, 64), n('rules.pinFront', 'Первый ряд от передней кромки боковины (0 — от края полки)', 0, 200), n('rules.pinBack', 'Задний ряд от края полки', 10, 200)] },
   { id: 'edge', name: 'Кромка', f: [n('rules.edgeVisible', 'Кромка на видимых краях', 0, 3), n('rules.edgeHidden', 'Кромка на скрытых краях', 0, 3)] },
-  { id: 'hw', name: 'Фурнитура', f: [s('rules.hwSys', 'Система фурнитуры', names(HW_SYSTEMS)), s('rules.slide', 'Вид направляющих', { '': 'По системе', ...SLIDES }), s('rules.hinge', 'Модель петли', names(HINGES))] },
+  { id: 'hw', name: 'Фурнитура', f: [s('rules.hwSys', 'Система фурнитуры', names(HW_SYSTEMS)), s('rules.slide', 'Вид направляющих', { '': 'По системе', ...SLIDES }), s('rules.hinge', 'Модель петли', names(HINGES)), s('rules.act', 'Закрывание', { std: 'Обычное', soft: 'С доводчиком' })] },
   { id: 'cut', name: 'Раскрой', f: [n('rules.sheetL', 'Длина листа', 500, 6000), n('rules.sheetW', 'Ширина листа', 300, 3000), n('rules.kerf', 'Ширина пропила', 0, 10), n('rules.trim', 'Обрезка края листа', 0, 50), n('rules.offMin', 'Деловой обрезок от', 50, 1000), s('rules.cutMode', 'Станок', { saw: 'Форматно-раскроечный', cnc: 'ЧПУ (нестинг)' })] },
   { id: 'cost', name: 'Работа и наценка', f: [n('cost.markup', 'Наценка', 0, 1000, '%'), ...WORK.map((w) => n(`cost.work.${w.id}`, w.name, 0, 1e6, w.unit))] },
 ];

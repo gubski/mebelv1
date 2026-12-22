@@ -5,10 +5,11 @@
 
 import { at } from './cfg.js';
 import { HINGES } from './compat.js';
-import { handleOf, HANDLES, runGap, hwSysOf } from './model.js';
+import { actOf, handleOf, HANDLES, runGap, hwSysOf } from './model.js';
 import { hingeAt } from './rules.js';
 import { pointHoles, thickAx, uvOf, holeVol } from './joints.js';
 import { SIDES, toPart } from './machine.js';
+import { hangHoles } from './hang.js';
 import { faceAxes } from './shape.js';
 
 const R1 = (v) => Math.round(v * 10) / 10;
@@ -16,6 +17,16 @@ const thinAxis = (b) => { const [, , , w, h, d] = b; return w <= h && w <= d ? '
 
 // где полкодержатели по глубине: сзади — от края полки, спереди — от передней кромки боковины (pinFront) или тоже от края полки
 export const pinRow = (r, sz, sd, vp) => [sz + (r.pinBack || 50), r.pinFront > 0 ? Math.min(sz + sd - 6, vp.box[2] + vp.box[5] - r.pinFront) : sz + sd - 50];
+// Толкатель push-to-open: корпус 76 × 14 мм лежит под крышей или полкой (если их нет — на дне) у края двери, дальнего от петель.
+// Типовой, на двух саморезах; у Blum TIP-ON место и сверление — по паспорту. → { p — деталь, x, z — середина корпуса, y — её пласть, n — куда от неё } или null
+export function pushAt(m, dp, parts) {
+  if (dp.name !== 'Дверь' || dp.ang || (dp.mech || 'hinge') !== 'hinge' || actOf(m, dp.key) !== 'push') return null;
+  const [dx, dy, dz, dw, dh] = dp.box, h0 = dp.hs || dh, x = dp.hinge === 'r' ? dx + 70 : dx + dw - 70;
+  const flat = parts.filter((p) => p.group === 'Корпус' && p.mat === 'body' && !p.tilt && !p.form && thinAxis(p.box) === 'y' && p.box[0] < x - 10 && p.box[0] + p.box[3] > x + 10 && p.box[2] + p.box[5] > dz - 90);
+  const up = flat.filter((p) => Math.abs(p.box[1] - dy - h0) < 45).sort((a, b) => Math.abs(a.box[1] - dy - h0) - Math.abs(b.box[1] - dy - h0))[0];
+  const dn = !up && flat.filter((p) => Math.abs(p.box[1] + p.box[4] - dy) < 45)[0], p = up || dn;
+  return p ? { p, x, y: up ? p.box[1] : p.box[1] + p.box[4], z: Math.min(p.box[2] + p.box[5], dz) - 42, n: up ? -1 : 1 } : null;
+}
 export function drillMap(m, built) {
   const parts = built.parts, holes = new Map(parts.map((p) => [p.key, []]));
   const add = (p, h) => holes.get(p.key).push(h);
@@ -60,6 +71,28 @@ export function drillMap(m, built) {
       for (const yy of ys) for (const o of [-16, 16]) add(vp, { x: dy + yy + o - vp.box[1], y: plateY(dp, vp), d: 5, depth: 12, face: 'A', side, note: 'планка петли' });
     }
     handleHoles(m, dp, add, 'door');
+  }
+
+  // Навесы: два самореза в пласть боковины или в её задний торец (ушко)
+  for (const q of built.hang?.thru || []) {
+    const p = parts.find((x) => x.key === q.p.key); if (!p) continue;
+    const [fa, fb] = faceAxes(q.ax), [x, y] = toPart(p, p.box[3 + fa], p.box[3 + fb])(uvOf(p, q.v));
+    add(p, { x: R1(x), y: R1(y), d: 8, depth: 'сквозное', face: 'A', side: SIDES[q.ax][q.s > 0 ? '+' : '-'], note: 'к стене' });
+  }
+  for (const q0 of built.hang?.items || []) {
+    const p = parts.find((x) => x.key === q0.p.key); if (!p) continue;
+    const q = { ...q0, p }, [fa, fb] = faceAxes(q.ax), locOf = toPart(p, p.box[3 + fa], p.box[3 + fb]);
+    for (const v of hangHoles(q)) {
+      const uv = uvOf(p, v), [x, y] = locOf(uv);
+      if (!q.flat) add(p, { x: R1(x), y: R1(y), d: 2.5, depth: 12, face: 'A', side: SIDES[q.ax][q.s > 0 ? '+' : '-'], note: 'навес' });
+      else { const e = x < 0.6 ? 1 : x > p.L - 0.6 ? 2 : y < 0.6 ? 3 : 4; add(p, { x: R1(x), y: R1(y), d: 2.5, depth: 25, face: `E${e}`, side: 'задний торец', note: 'ушко навеса' }); }
+    }
+  }
+  // Толкатели «от нажатия» — под крышей или полкой
+  for (const dp of parts) {
+    const q = pushAt(m, dp, parts); if (!q) continue;
+    const loc = toPart(q.p, q.p.box[3], q.p.box[5]);
+    for (const o of [-23, 23]) { const [x, y] = loc(uvOf(q.p, [q.x, q.y, q.z + o])); add(q.p, { x: R1(x), y: R1(y), d: 2.5, depth: 10, face: 'A', side: SIDES[1][q.n > 0 ? '+' : '-'], note: 'толкатель push-to-open' }); }
   }
 
   // 3. Ящики: направляющие на боковине/перегородке, ручка на фасаде.

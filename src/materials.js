@@ -34,6 +34,7 @@ export function matFields(m, o) {
     mk: d.id, mkName: d.name, mkKind: d.kind,
     ...(d.order ? { order: true } : s ? { sheetL: s[0], sheetW: s[1] } : {}),
     ...(d.look ? { look: d.look, decor: null, texture: null, decorName: d.look === 'glass' ? 'Прозрачное' : 'Зеркальное', color: d.color } : {}),
+    ...(d.own && Object.keys(normSurf(d)).length ? { surf: normSurf(d) } : {}),
     ...(d.noEdge ? { edges: [0, 0, 0, 0] } : {}),
   };
 }
@@ -118,6 +119,9 @@ export function cutSize(p) {
 
 // ---------- свои материалы мастерской (на этом компьютере) ----------
 const KEY = 'mebel3d.mats';
+// Поверхность своего материала, 0–100: шероховатость, лак (блеск поверх), металл (отражение), прозрачность. Не заданы — по текстуре.
+export const SURF = { rough: ['Шероховатость', 'Матовая бумага — 100, зеркало — 0'], coat: ['Лак поверх', 'Блик сверху, как у глянцевой эмали'], metal: ['Отражение металла', '0 — краска и дерево, 100 — металл'], clear: ['Прозрачность', '0 — плита, 90 — стекло'] };
+export function normSurf(x) { const o = {}; for (const k of Object.keys(SURF)) { const v = x[k]; if (v === '' || v == null) continue; const q = +String(v).replace(',', '.'); if (Number.isFinite(q)) o[k] = Math.round(Math.min(k === 'clear' ? 95 : 100, Math.max(0, q))); } return o; }
 export function normMat(x) {
   if (!x || !String(x.name || '').trim()) return null;
   const n = (v, lo, hi, d) => { const q = +String(v ?? '').replace(',', '.'); return Number.isFinite(q) && q >= lo && q <= hi ? Math.round(q * 10) / 10 : d; };
@@ -125,6 +129,7 @@ export function normMat(x) {
     id: /^my:/.test(x.id || '') ? x.id : `my:${Date.now().toString(36)}${Math.random().toString(36).slice(2, 5)}`,
     name: String(x.name).trim().slice(0, 60), kind: MAT_KINDS[x.kind] ? x.kind : 'chip', fin: String(x.fin || 'white').slice(0, 80),
     L: n(x.L, 200, 6000, 2800), W: n(x.W, 100, 3000, 2070), T: n(x.T, 1, 100, 18), price: n(x.price, 0, 1e7, null),
+    ...normSurf(x),
   };
 }
 export function loadMats(store = globalThis.localStorage) {

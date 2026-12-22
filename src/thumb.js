@@ -7,7 +7,7 @@ import { build } from './rules.js';
 const R1 = (v) => Math.round(v * 10) / 10;
 
 // parts — детали с box [x, y, z, w, h, d] (мм); W, H — габарит. Задние детали рисуются первыми.
-export function frontSvg(parts, W, H, { size = 120, glass = false, rails = [], tight = false, style = null, vars = '' } = {}) {
+export function frontSvg(parts, W, H, { size = 120, glass = false, rails = [], tight = false, style = null, vars = '', own = false } = {}) {
   const pad = Math.max(W, H) * 0.06, vw = W + 2 * pad, vh = H + 2 * pad;
   const ps = parts.filter((p) => p.box && p.box[3] > 0 && p.box[4] > 0).slice()
     .sort((a, b) => (a.box[2] + a.box[5]) - (b.box[2] + b.box[5]));
@@ -15,7 +15,7 @@ export function frontSvg(parts, W, H, { size = 120, glass = false, rails = [], t
   for (const p of ps) {
     const k = p.tilt?.ax === 'y' ? Math.max(0.05, Math.abs(Math.cos((p.tilt.deg * Math.PI) / 180))) : 1, y = p.box[1], h = p.box[4], w = p.box[3] * k, x = p.box[0] + (p.box[3] - w) / 2, X = R1(pad + x), Y = R1(pad + H - y - h), Wr = R1(w), Hr = R1(h);
     const front = p.mat === 'front', door = /Двер/.test(p.name || ''), drawer = /Фасад ящика/.test(p.name || '');
-    const fill = front ? ((glass && door) || (p.mirror && door) ? 'var(--tg, #cfe0e6)' : 'var(--tf, #f4efe6)') : p.mat === 'top' ? 'var(--tt, #d9d4cb)' : p.mat === 'back' ? 'var(--tb, #e6e2da)' : 'var(--tc, #ebe6dc)';
+    const fill = own && p.mat !== 'back' ? flatCol(p) : front ? ((glass && door) || (p.mirror && door) ? 'var(--tg, #cfe0e6)' : 'var(--tf, #f4efe6)') : p.mat === 'top' ? 'var(--tt, #d9d4cb)' : p.mat === 'back' ? 'var(--tb, #e6e2da)' : 'var(--tc, #ebe6dc)';
     const poly = p.wpoly || (p.face?.ax === 2 && !p.tilt && p.outline ? p.face.pts.map(([u, v]) => [p.box[0] + u, p.box[1] + v]) : null);
     if (poly) out.push(`<path d="M${poly.map(([a, b]) => `${R1(pad + a)} ${R1(pad + H - b)}`).join(' L')} Z" fill="${fill}" stroke="var(--ts, #5b5a57)" stroke-width="${R1(Math.max(W, H) / 180)}"/>`);
     else out.push(`<rect x="${X}" y="${Y}" width="${Wr}" height="${Hr}" fill="${fill}" stroke="var(--ts, #5b5a57)" stroke-width="${R1(Math.max(W, H) / 180)}"/>`);
@@ -49,8 +49,8 @@ function relief(front, x, y, w, h, sw) {
 
 // Вид под углом (косая проекция: лицо без искажений, справа и сверху видны бок и верх) — для кроватей, столов, скамей
 const KX = 0.42, KY = 0.3, HAIR = { leg: 22, pole: 60 };
-export function obliqueSvg(parts, extras, W, H, D, { size = 120, vars = '' } = {}) {
-  const items = parts.filter((p) => p.box).map((p) => ({ p, b: p.box, fill: p.mat === 'front' || p.mat === 'top' ? 'var(--tf, #f4efe6)' : p.mat === 'back' ? 'var(--tb, #e6e2da)' : 'var(--tc, #ebe6dc)' }));
+export function obliqueSvg(parts, extras, W, H, D, { size = 120, vars = '', own = false } = {}) {
+  const items = parts.filter((p) => p.box).map((p) => ({ p, b: p.box, fill: own && p.mat !== 'back' ? flatCol(p) : p.mat === 'front' || p.mat === 'top' ? 'var(--tf, #f4efe6)' : p.mat === 'back' ? 'var(--tb, #e6e2da)' : 'var(--tc, #ebe6dc)' }));
   for (const e of extras) {
     if (e.type === 'slab') items.push({ b: e.box, fill: e.color });
     if (e.type === 'leg' || e.type === 'pole') { const q = HAIR[e.type]; items.push({ b: [e.x - q, 0, e.z - q, 2 * q, e.h, 2 * q], fill: 'var(--tm, #6d6a65)' }); if (e.base) items.push({ b: [e.x - e.base, 0, e.z - e.base, 2 * e.base, 12, 2 * e.base], fill: 'var(--tm, #6d6a65)' }); }
@@ -86,6 +86,14 @@ function cardVars(P) {
   return `--tf:${f};--tc:${b};--tt:${b};--th:${dark(f) ? '#d8d2c7' : '#3b3a38'};--ts:${dark(b) || dark(f) ? '#8f887d' : '#6f675c'}`;
 }
 
+// плоский цвет детали: у декора с рисунком — его средний цвет
+const flatCol = (p) => (p.sides?.['+'] && p.mat === 'front' ? p.sides['+'].color : DECORS[String(p.decor || '').split('|')[0]]?.color || p.color || '#ebe6dc');
+// Картинка открытого изделия своими цветами (варианты, сравнение)
+export function modelThumb(m, b, size = 130) {
+  const main = (k) => { const n = {}; for (const p of b.parts) if (p.mat === k) { const c = flatCol(p); n[c] = (n[c] || 0) + p.L * p.Wd; } return Object.entries(n).sort((x, y) => y[1] - x[1])[0]?.[0]; };
+  const f = main('front') || main('body') || '#f4efe6', c = main('body') || f, vars = `--th:${dark(f) ? '#d8d2c7' : '#3b3a38'};--ts:${dark(c) || dark(f) ? '#8f887d' : '#6f675c'}`;
+  return m.frame && !FLAT.test(m.frame.k) ? obliqueSvg(b.parts, b.extras || [], m.W, m.H, m.D, { size, vars, own: true }) : frontSvg(b.parts, m.W, m.H, { size, vars, own: true, style: m.style || null, glass: /^(glass|reeded)$/.test(m.style?.front || '') });
+}
 // Картинка вида изделия из каталога (кэш: одна на вид и размер)
 const cache = new Map(), FLAT = /^(slats|zigzag|stair)$/;
 // over — отличия строки каталога от вида (ширина, наполнение, число дверей)

@@ -4,7 +4,7 @@ import { FACT_ROWS, addVariant, curName, dropVariant, facts, openVariant, rename
 import { COPY_PARTS, putSettings, takeSettings, targetsOf } from './setcopy.js';
 import { nodeName } from './cfg.js';
 import { newId } from './model.js';
-import { frontSvg } from './thumb.js';
+import { modelThumb } from './thumb.js';
 import { loadPrices, money } from './prices.js';
 import { fileBlob, libAll, libDel, libPut, newEntry } from './library.js';
 import { tr } from './i18n.js';
@@ -76,7 +76,7 @@ export function createStdUI(api) {
   function factsTable(M, heads, acts) {
     const miss = M.some((F) => F.missing);
     return `<div class="tw"><table class="cmp facts"><thead><tr><th></th>${heads.map((h) => `<th>${h}</th>`).join('')}</tr></thead><tbody>
-      <tr class="pic"><td></td>${M.map((F) => `<td>${frontSvg(F.b.parts, F.m.W, F.m.H, { size: 130 })}</td>`).join('')}</tr>
+      <tr class="pic"><td></td>${M.map((F) => `<td>${modelThumb(F.m, F.b, 130)}</td>`).join('')}</tr>
       ${FACT_ROWS.map(([k, t]) => { const v = M.map((F) => val(F, k)); return `<tr${new Set(v).size > 1 ? ' class="df"' : ''}><td>${t}</td>${v.map((x) => `<td>${x}</td>`).join('')}</tr>`; }).join('')}
       <tr class="act"><td></td>${acts.map((a) => `<td>${a}</td>`).join('')}</tr></tbody></table></div>${miss ? '<p class="hint">* Не для всех материалов вписана цена («Стоимость»), поэтому сумма неполная.</p>' : ''}`;
   }

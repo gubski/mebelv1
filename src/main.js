@@ -1,3 +1,4 @@
+import { HANGS, HANG_KG, HANG_LOAD } from './hang.js';
 import { slopeLine, slopeOn, slopeWhy } from './slope.js';
 import { FRAMES, frameOf } from './frames.js';
 import { cornerOf, setCornerKind, twoWalls, CORNER_KINDS } from './corner.js';
@@ -869,7 +870,7 @@ function cornerHtml() {
       ${s('Петли', 'hinge', two ? { r: 'У задней стены', l: 'У боковой стены' } : { r: C.k === 'end' ? 'На торцевом боку' : 'На дальнем боку', l: C.k === 'end' ? 'На глубоком боку' : 'У стыка' }, C.hinge)}</div>
     <p class="hint">${{ L: 'Две створки складываются и открываются вместе — виден весь угол.', diag: 'Одна дверь под углом. Столешница над ней срезана по той же линии.', blind: 'Часть модуля уходит за соседний ряд и закрыта фальшпанелью.', end: 'Боковая сторона короче, фасад идёт наискосок — удобно у прохода.' }[C.k]}</p>`;
 }
-const cornerConstr = () => { const r = m.rules; return `<div class="dims two"><label>Основание<select data-act="rule-s" data-k="base">${opt(BASES, r.base)}</select></label>${r.base === 'none' ? '<span></span>' : numIn('Высота опор', 'legH', r.legH)}
+const cornerConstr = () => { const r = m.rules; return `${r.base === 'none' ? hangHtml() : ''}<div class="dims two"><label>Основание<select data-act="rule-s" data-k="base">${opt(BASES, r.base)}</select></label>${r.base === 'none' ? '<span></span>' : numIn('Высота опор', 'legH', r.legH)}
     <label>Верх<select data-act="rule-s" data-k="top">${opt(TOPS_MIN, r.top)}</select></label>${r.top === 'countertop' ? numIn('Толщина столешницы', 'topT', r.topT) : '<span></span>'}</div>
     <label>Крепёж корпуса<select data-act="rule-s" data-k="joint">${opt(JOINTS, r.joint || 'confirmat')}</select></label><div class="row2"><button data-act="open-rules">Правила…</button></div>`; };
 // цвета деталей острова: столешница, облицовка, цоколь
@@ -1254,7 +1255,14 @@ function treeHtml() {
 const cap = (t) => `<p class="cap">${t}</p>`;
 const valBox = (l, v) => `<div class="ins-v"><span>${l}</span><b>${v}</b></div>`;
 const swOf = (v) => decorInfo(v)?.color || '#cccccc';
-const matCard = (k, name) => more(`fin-${k}`, `<span class="ins-sw" style="background:${swOf(finCurrent(k))}"></span><span class="ins-mn"><b>${name}</b><small>${esc(decorName(finCurrent(k)))}</small></span>`, finishPicker(k));
+const matCard = (k, name) => more(`fin-${k}`, `<span class="ins-sw" style="background:${swOf(finCurrent(k))}"></span><span class="ins-mn"><b>${name}</b><small>${esc(decorName(finCurrent(k)))}</small></span>`, finishPicker(k) + (k === 'front' && ['cabinet', 'corner'].includes(m.type) ? innerHtml() : ''));
+// Навесной шкаф: чем висит и сколько держит
+function hangHtml() {
+  const r = m.rules, P = built.hang, n = P ? P.items.length + (P.thru?.length || 0) : 0;
+  return `<label>Как висит на стене<select data-act="rule-s" data-k="hang">${opt(HANGS, HANGS[r.hang] ? r.hang : 'plate')}</select></label>
+    ${r.hang === 'own' ? '<p class="hint">Крепление подбираете сами: в список фурнитуры ничего не добавлено.</p>' : `<div class="dims two">${numIn('Вещей на метр полки, кг', 'hangLoad', r.hangLoad > 0 ? r.hangLoad : HANG_LOAD)}${numIn('Держит один навес, кг', 'hangKg', r.hangKg > 0 ? r.hangKg : HANG_KG[P?.items.some((q) => q.flat) ? 'flat' : r.hang] || HANG_KG.plate)}</div>
+    ${P ? `<p class="hint">Шкаф около ${Math.round(P.kg)} кг, вещи до ${Math.round(P.stuff)} кг. Точек крепления: ${n + P.brackets.length}, держат ${Math.round(P.held)} кг. Нагрузка типовая — сверьте с паспортом навеса.</p>` : ''}`}`;
+}
 function constrHtml() {
   const r = m.rules;
   const thk = (l, k) => `<div class="thk"><span>${l}</span><span class="seg" role="group" aria-label="${l}, мм">${[16, 18, 22].map((v) => `<button data-act="thk" data-k="${k}" data-v="${v}" aria-pressed="${r[k] === v}">${v}</button>`).join('')}</span><input type="text" inputmode="decimal" data-act="thk-in" data-k="${k}" value="${mm(r[k])}" aria-label="${l}: своя толщина, мм"></div>`;
@@ -1265,6 +1273,7 @@ function constrHtml() {
       <label>Основание<select data-act="rule-s" data-k="base">${opt(BASES, r.base)}</select></label>
       ${r.base === 'plinth' ? numIn('Высота цоколя', 'plinth', r.plinth) : ['legs', 'clip', 'wheels'].includes(r.base) ? numIn('Высота опор', 'legH', r.legH) : '<span></span>'}
     </div>
+    ${r.base === 'none' ? hangHtml() : ''}
     ${TOP.html()}
     ${r.base === 'plinth' || r.base === 'clip' ? `<div class="dims two">${numIn('Отступ цоколя от фасада', 'plinthSetback', r.plinthSetback)}<span></span></div>` : ''}
     <label class="tog"><input type="checkbox" data-act="back" ${r.back ? 'checked' : ''}> Задняя стенка ХДФ</label>
@@ -1414,6 +1423,7 @@ function selHtml() {
     ${lockHtml(ps)}${LV.scopeHtml()}${EU.partHtml(one)}${LV.partExtra(one)}${sh && m.type === 'cabinet' ? `<div class="ins-grid2">${yBox}</div>` : ''}
     ${cap('Материал')}
     <details class="more ins-mat"><summary><span class="ins-sw" style="background:${one.color}"></span><span class="ins-mn"><b>${esc(one.decorName)}</b><small>${esc(matName(one))} · ${one.T} мм${one.painted ? ' · покрашена отдельно' : ''}</small></span></summary><div class="more-in sel-paint">${pal}${one.painted || m.mk?.[one.key] ? '<button data-act="sel-unpaint">Вернуть материал изделия</button>' : ''}</div></details>
+    ${sidesHtml(one)}
     <div class="ins-rows">${one.note ? `<div class="ins-row"><span>Примечание</span><b>${esc(one.note)}</b></div>` : ''}</div>
     <div class="row2"><button class="pri" data-act="show-part" data-k="${esc(one.key)}" title="Чертёж детали: отверстия, вырезы, пазы, перфорация, фурнитура">Обработать деталь</button></div>
     ${jointsHtml(one)}${doorHtml(ps)}${shapeHtml(one)}${cutUpHtml(one)}${simHtml(one)}
@@ -1552,7 +1562,16 @@ const swCache = new Map();
 const texImg = (t, color) => { const k = `${t}|${color}`; if (!swCache.has(k)) swCache.set(k, swatchUrl(t, color)); return swCache.get(k); };
 const hexOf = (c) => DECORS[c]?.color || (/^#[0-9a-f]{6}$/i.test(c) ? c : '#cccccc');
 const FIN_DEF = { body: 'white', front: 'white', top: 'marbleW', trim: 'brass', clad: 'powder' };
-const finCurrent = (target) => (target === 'rep' ? MU.rep() || 'white' : target === 'sel' ? selParts()[0]?.decor || 'white' : FIN_DEF[target] ? m.decor[target] || FIN_DEF[target] : paint.color);
+// стороны плиты: 'side:+' / 'side:-' — выбранной детали, 'inner' — изнанка всех фасадов
+const sideCur = (t) => { if (t === 'inner') return m.sides?.['@front']?.['-']; const p = selParts()[0]; return p && (m.sides?.[p.key] || (p.mat === 'front' && m.sides?.['@front']))?.[t.slice(5)]; };
+function setSide(m, key, k, v) { const base = m.sides?.[key] || (key[0] !== '@' && built.parts.find((p) => p.key === key)?.mat === 'front' ? m.sides?.['@front'] : null), s = { ...base }; if (v) s[k] = v; else delete s[k]; const role = key[0] !== '@' && built.parts.find((p) => p.key === key)?.mat === 'front' && m.sides?.['@front']; if (Object.keys(s).length || role) (m.sides ||= {})[key] = s; else if (m.sides) delete m.sides[key]; if (m.sides && !Object.keys(m.sides).length) delete m.sides; }
+function sidesHtml(p) {
+  if (!p.decor || p.look || p.mat === 'back' || p.mat === 'glass' || p.bent || p.prism) return '';
+  const N = SIDES[p.tilt && p.mat === 'front' ? 2 : thickAx(p)], row = (k) => { const v = sideCur(`side:${k}`); return `<div class="sd-row"><span class="ins-sw" style="background:${swOf(v || p.decor)}"></span><span><b>${N[k][0].toUpperCase()}${N[k].slice(1)}</b><small>${esc(v ? decorName(v) : 'как вся деталь')}</small></span><button data-act="side-pick" data-k="${k}" aria-expanded="${ui.side === k}">Цвет…</button>${v ? `<button class="x" data-act="side-off" data-k="${k}" title="Как вся деталь" aria-label="Как вся деталь">×</button>` : ''}</div>${ui.side === k ? `<div class="sel-paint">${finishPicker(`side:${k}`)}</div>` : ''}`; };
+  return more('sides', `Стороны: ${p.sides ? esc(p.decorName) : 'одного цвета'}`, `${row('+')}${row('-')}<p class="hint">Кромка и торцы — цвета всей детали. Двухцветная плита считается отдельным листом.</p>`);
+}
+const innerHtml = () => { const v = sideCur('inner'); return `<label class="tog"><input type="checkbox" data-act="inner" ${v ? 'checked' : ''}> Фасады изнутри другого цвета</label>${v ? finishPicker('inner') : ''}`; };
+const finCurrent = (target) => (target === 'inner' ? sideCur('inner') || 'white' : /^side:/.test(target) ? sideCur(target) || selParts()[0]?.decor || 'white' : target === 'rep' ? MU.rep() || 'white' : target === 'sel' ? selParts()[0]?.decor || 'white' : FIN_DEF[target] ? m.decor[target] || FIN_DEF[target] : paint.color);
 function finishPicker(target, cur = finCurrent(target)) {
   const { c } = splitFinish(cur), t = effTex(cur), hex = hexOf(c);
   const rgb = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
@@ -1572,6 +1591,8 @@ function setFinish(target, value) {
   if (target === 'row') { paintRow(value); return; }
   if (target === 'rep') { MU.setRep(value); return; }
   if (target === 'sel') { const keys = [...sel]; commit((m) => { keys.forEach((k) => { m.paint[k] = value; }); }); return; }
+  if (target === 'inner') { commit((m) => setSide(m, '@front', '-', value)); return; }
+  if (/^side:/.test(target)) { const k = selParts()[0]?.key; if (k) commit((m) => setSide(m, k, target.slice(5), value)); return; }
   commit((m) => { m.decor[target] = value; });
 }
 function finishEvent(el, isChange) {
@@ -1892,6 +1913,7 @@ document.addEventListener('change', (e) => {
     showNote(`Новое изделие: «${PRODUCTS[k].name}». Прежнее можно вернуть кнопкой ↶.`);
   }
   if (a === 'linked') commit((m) => { m.linked = el.checked; });
+  if (a === 'inner') commit((m) => setSide(m, '@front', '-', el.checked ? 'white' : null));
   if (a === 'back') commit((m) => { m.rules.back = el.checked ? 1 : 0; });
   if (a === 'decor') commit((m) => { m.decor[el.dataset.k] = el.value; });
   if (a === 'sec-w' && v) commit((m) => setSectionWidth(m, +el.dataset.s, v));
@@ -1999,7 +2021,7 @@ document.addEventListener('click', (e) => {
   if (a === 'paint-pip') { paint.pip = !paint.pip; paint.open = false; renderPaintBar(); }
   if (a === 'paint-done') { paint.on = false; paint.open = paint.pip = false; renderPaintBar(); }
   if (a === 'paint-all') commit((m) => { built.parts.filter((p) => p.mat !== 'back').forEach((p) => { m.paint[p.key] = paint.color; }); });
-  if (a === 'paint-clear') commit((m) => { m.paint = {}; });
+  if (a === 'paint-clear') commit((m) => { m.paint = {}; delete m.sides; });
   if (a === 'row-part') { setSel([cutList(built.parts)[+el.dataset.i].keys[0]]); setTab('parts'); }
   if (a === 'show-part') { setSel([el.dataset.k]); setTab('parts'); }
   if (a === 'zoom-in') view.zoomBy(1.25);
@@ -2084,6 +2106,8 @@ document.addEventListener('click', (e) => {
     splitErr = r.err || '';
     if (r.err) { renderSpecs(); const i = $('[data-share-t]'); if (i) { i.value = t; i.focus(); } } else commit((m) => { shareSections(m, t); });
   }
+  if (a === 'side-pick') { ui.side = ui.side === el.dataset.k ? null : el.dataset.k; renderSpecs(); }
+  if (a === 'side-off') { const k = selParts()[0]?.key; if (k) commit((m) => setSide(m, k, el.dataset.k, null)); }
   if (a === 'sel-unpaint') { const keys = [...sel]; commit((m) => { keys.forEach((k) => { delete m.paint[k]; if (m.mk) delete m.mk[k]; }); }); }
   if (a === 'sel-paint') { const keys = [...sel]; commit((m) => { keys.forEach((k) => { m.paint[k] = el.dataset.c; }); }); }
   if (a === 'door-cfg') {
