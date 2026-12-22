@@ -4,6 +4,8 @@ import { compAt, sectionAt } from './cfg.js';
 import { innerDims, manualDims } from './dims.js';
 import * as THREE from 'three';
 import { tr } from './i18n.js';
+import { uAuto } from './units.js';
+import { manyFingers, longTouch } from './touch.js';
 import { faceGeometry } from './facegeo.js';
 import { createCut3d } from './cut3d.js';
 import { drillMap } from './drill.js';
@@ -149,7 +151,7 @@ export function createView(host, { onPick, onHolo = () => {}, onMove = () => {},
   scene.add(dimsG);
   const dimMat = new THREE.LineBasicMaterial({ color: '#1f5fbf', depthTest: false, transparent: true, toneMapped: false });
   function dimLabel(text, size) {
-    text = tr(text);
+    text = uAuto(tr(text));
     const c = document.createElement('canvas'), fs = 64;
     const g = c.getContext('2d');
     g.font = `600 ${fs}px system-ui, sans-serif`;
@@ -1371,12 +1373,14 @@ export function createView(host, { onPick, onHolo = () => {}, onMove = () => {},
   renderer.domElement.addEventListener('pointerup', (e) => {
     if (!down || Math.hypot(e.clientX - down[0], e.clientY - down[1]) > 4) return;
     if (e.button !== 0 && e.pointerType === 'mouse') return;
+    if (manyFingers(e)) return;
     if (edit?.clickTool()) { edit.click(e); return; }
     if (edit?.busy()) return;
     const rect = renderer.domElement.getBoundingClientRect();
     ptr.set(((e.clientX - rect.left) / rect.width) * 2 - 1, -((e.clientY - rect.top) / rect.height) * 2 + 1);
     ray.setFromCamera(ptr, camera);
-    if (!roomMode && !holo.on && !e.metaKey && !e.ctrlKey) {
+    const add = e.metaKey || e.ctrlKey || longTouch(e);
+    if (!roomMode && !holo.on && !add) {
       const q = ray.intersectObjects([...(dimsG.visible && onDim ? dimsG.children : []), ...(lvlG.visible && onAdd ? lvlG.children : [])].filter((c) => c.isSprite && (c.userData.dim || c.userData.add)), false)[0]?.object.userData;
       if (q?.dim) { down = null; quiet = performance.now(); onDim(q.dim, e.clientX, e.clientY); return; }
       if (q?.add) { down = null; quiet = performance.now(); onAdd(q.add, e.clientX, e.clientY); return; }
@@ -1384,7 +1388,7 @@ export function createView(host, { onPick, onHolo = () => {}, onMove = () => {},
     const hit = hitTop();
     if ((!roomMode && (!hit || holo.on) && countClick(e.clientX, e.clientY)) || holo.on) return; // пасхалка: 5 щелчков по пустому месту
     const p = hit?.object.userData.part || null;
-    onPick(p, { add: e.metaKey || e.ctrlKey, pt: ptOf(hit) }); // Cmd (Mac) / Ctrl (Windows) — добавить к выделению
+    onPick(p, { add, pt: ptOf(hit) }); // Cmd (Mac) / Ctrl (Windows) — добавить к выделению
   });
 
   // Двойной щелчок: открыть/закрыть одну дверь или ящик.
@@ -1706,16 +1710,19 @@ export function createView(host, { onPick, onHolo = () => {}, onMove = () => {},
     look.explode = roomMode ? 0 : st.explode; applyLook();
   }
   // сцена → двоичный glTF; служебное (рёбра, размеры, выделение, точечные лампы) прячем, материалы — без подсветки
-  async function toGlb(parts, more = [], animations = []) {
+  async function toGlb(parts, more = [], animations = [], { tex = 2048, jpeg = false } = {}) {
     const undo = [], swap = (obj, k, v) => { undo.push([obj, k, obj[k]]); obj[k] = v; }, ex = new THREE.Group();
     for (const g of parts) g.traverse((c) => {
       if (!c.visible) return;
+      if (c.isMesh && jpeg) for (const q of ['map', 'normalMap', 'roughnessMap', 'metalnessMap']) for (const mt of [c.userData.base || c.material].flat()) if (mt?.[q] && mt[q].userData.mimeType !== 'image/jpeg') swap(mt[q].userData, 'mimeType', 'image/jpeg');
       if (c.isLine || c.isLineSegments || c.isSprite || c.isPoints || c.isLight) swap(c, 'visible', false);
       else if (c.isMesh && c.userData.base && (c.material === selMat || c.userData.asset)) swap(c, 'material', c.userData.base);
     });
+    // сведения о деталях (размеры, кромка, материалы) в файл модели не попадают
+    for (const g of parts) g.traverse((c) => { for (const o of [c, ...(c.material ? [c.material].flat() : [])]) if (o && Object.keys(o.userData).length) swap(o, 'userData', {}); });
     try {
       for (const g of [...parts, ...more]) ex.add(g);
-      return await new GLTFExporter().parseAsync(ex, { binary: true, animations, maxTextureSize: 2048, onlyVisible: true });
+      return await new GLTFExporter().parseAsync(ex, { binary: true, animations, maxTextureSize: tex, onlyVisible: true });
     } finally {
       for (const g of parts) scene.add(g);
       for (let i = undo.length - 1; i >= 0; i--) { const [obj, k, v] = undo[i]; obj[k] = v; }
@@ -1756,6 +1763,7 @@ export function createView(host, { onPick, onHolo = () => {}, onMove = () => {},
       if (ob === cam || moves(P[j], 3)) tracks.push(new THREE.VectorKeyframeTrack(`${ob.uuid}.position`, times, P[j]));
       if (ob === cam || moves(Q[j], 4)) tracks.push(new THREE.QuaternionKeyframeTrack(`${ob.uuid}.quaternion`, times, Q[j]));
     });
+    if (o.view) { const q = tracks.filter((t) => !t.name.startsWith(cam.uuid)); return toGlb([group, ...(shell.visible ? [shell] : [])], [], q.length ? [new THREE.AnimationClip('open', -1, q)] : [], { tex: 1024, jpeg: true }); }
     const clip = new THREE.AnimationClip('Mebel', -1, tracks);
     // свет для Blender: направление солнца, лампы «Вечера», цвета фона и пола
     const lamps = [];

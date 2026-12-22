@@ -9,7 +9,7 @@ Status of every feature from the task list, judged by what the code does. The ID
 | Stage | Features | Done | Partial | Missing |
 |---|---|---|---|---|
 | 1 | 85 | 85 | 0 | 0 |
-| 2 | 76 | 72 | 2 | 2 |
+| 2 | 76 | 74 | 2 | 0 |
 | 3 | 42 | 7 | 18 | 17 |
 
 ## CFG: levels and settings
@@ -274,13 +274,13 @@ Status of every feature from the task list, judged by what the code does. The ID
 | PRJ-2 | 2 | done | versions.js, verui.js | Automatic and named versions, comparison, restore with undo, open as a copy. |
 | PRJ-3 | 1 | done | main.js treeModel | Select, rename (double-click or F2), hide with the eye. Hiding is for the view and is not saved. |
 | PRJ-4 | 1 | done | editui.js partHtml, main.js selHtml | Name, size, position, edges, grain, material, shape, holes, doors. |
-| PRJ-5 | 2 | partial | basis.js | Basis .b3d only. Other formats were dropped on your decision. |
+| PRJ-5 | 2 | partial | basis.js, b3dread.js, dxfin.js, dxfui.js | Basis .b3d and DXF outlines (lines, arcs, circles, polylines, splines, blocks; units; holes and cut-outs) become parts. DWG: save as DXF first. 3D formats (STEP, OBJ, SKP, GLB) were dropped on your decision. |
 | PRJ-6 | 2 | done | step.js, xlsx.js, export.js | PNG, CSV, XLSX, DXF, SVG, STEP with holes, GLB, OBJ, print to PDF. |
-| PRJ-7 | 2 | missing | - | Needs hosting. |
+| PRJ-7 | 2 | partial | viewfile.js, viewer/viewer.js | "File for the client": one HTML file with a 3D view, doors open, no prices or part data, works without internet. A web link needs hosting (a server or your own site). |
 | PRJ-8 | 3 | missing | - |  |
 | PRJ-9 | 3 | partial | syncfs.cjs | Shared folder with conflict protection, not simultaneous editing. |
 | PRJ-10 | 3 | missing | - |  |
-| PRJ-11 | 2 | missing | - | Phone layout only. |
+| PRJ-11 | 2 | done | touch.js | Large buttons, pinch and pan in 3D and drawings, two / three finger tap = undo / redo, long press = add to selection, pen draws while fingers move the drawing. Tested with simulated touch, not on a real tablet. |
 | PRJ-12 | 2 | done | keysui.js | F1 or ? opens the list; also in Settings and in the 3D help card. |
 | PRJ-13 | 3 | missing | - |  |
-| PRJ-14 | 2 | partial | i18n.js | Russian and English; mm only. |
+| PRJ-14 | 2 | done | units.js, i18n.js | Russian and English; mm, cm, inches, inch fractions on screen, in fields and in commands. Parts, production and machine files stay in mm. |

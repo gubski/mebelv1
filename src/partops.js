@@ -465,7 +465,7 @@ export function measure(pts) {
 // «600», «60 см», «1,2 м», «+35», «600/2», «18*2+4» → мм; null — не число
 export function parseLen(s, unit = 'mm') {
   let t = String(s ?? '').toLowerCase().replace(/,/g, '.').replace(/\s+/g, '').replace(/×|х/g, '*').replace(/÷/g, '/').replace(/−/g, '-');
-  const U = { мм: 1, mm: 1, см: 10, cm: 10, м: 1000, m: 1000 }, def = { mm: 1, cm: 10, m: 1000 }[unit] || 1;
+  const U = { мм: 1, mm: 1, см: 10, cm: 10, м: 1000, m: 1000 }, def = { mm: 1, cm: 10, m: 1000, in: 25.4 }[unit] || 1;
   let any = false;
   t = t.replace(/(\d*\.?\d+)(мм|mm|см|cm|м|m)/g, (_, n, u) => { any = true; return `(${n}*${U[u]})`; });
   if (!t || !/^[\d.+\-*/()]+$/.test(t)) return null;

@@ -18,7 +18,7 @@ To work, the Program keeps data on your device. All of it is **needed for the Pr
 | Version history | the ".versions" folder inside the projects folder; in a browser, IndexedDB "mebel3d-ver" | earlier versions of your projects, to compare or go back; if the projects folder is in your cloud, the versions sync with it |
 | Texture cache | IndexedDB "mebel3d-tex" | not drawing textures again, faster start |
 | Bazis data | IndexedDB, program memory | returning a .b3d file without losses |
-| Settings | localStorage (keys "mebel3d.*") | language, theme, mode, panels, last room, last copied settings, favourites and your own variants of 3D library models, consent record |
+| Settings | localStorage (keys "mebel3d.*") | language, theme, units, large buttons, mode, panels, last room, last copied settings, favourites and your own variants of 3D library models, consent record |
 | Window and folders | the desktop version's data folder | window size, chosen folders, export log |
 | AI assistant key | the data folder (encrypted by the system); in a browser — localStorage | only if you turned the AI assistant on |
 

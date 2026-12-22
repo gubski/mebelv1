@@ -56,10 +56,12 @@
         <button data-w="png4k">Снимок 4K (3840×2160)</button>
       </div></details>
       <button data-w="quote" title="Документ для клиента: картинка, что входит, итоговая цена">Коммерческое предложение</button>
+      <button data-w="view" title="3D-модель одним файлом: клиент откроет её в браузере, покрутит и откроет двери. Без цен и чертежей">Файл для клиента</button>
     </span>
     <details class="dd file-dd"><summary>Файл</summary><div class="ddm">
       <button data-w="json">Сохранить проект в файл</button>
       <button data-w="open">Открыть проект или файл Базиса…</button>
+      <button data-w="dxf-in" title="Замкнутые контуры чертежа станут деталями: с дугами, вырезами и отверстиями">Детали из DXF…</button>
       <button data-w="versions">История версий…</button>
       <hr>
       <button data-w="xlsx" title="Раскрой, материалы и фурнитура с артикулами — на разных листах">Раскрой и фурнитура в Excel</button>
@@ -75,7 +77,7 @@
   <button id="savest" class="savest" data-act="versions" title="История версий" aria-live="polite"></button>
   <div class="hist"><button id="undo" aria-label="Отменить" title="Отменить (Cmd / Ctrl + Z)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 14L4.5 9.5 9 5"/><path d="M5 9.5h9a5.5 5.5 0 0 1 0 11h-3"/></svg></button><button id="redo" aria-label="Повторить" title="Повторить"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 14l4.5-4.5L15 5"/><path d="M19 9.5h-9a5.5 5.5 0 0 0 0 11h3"/></svg></button></div>
   <button class="pri go-make" data-act="go-make" title="Раскрой, чертежи, присадка, этикетки, стоимость">В производство →</button>
-  <input type="file" id="file" accept=".json,.b3d,application/json" hidden>
+  <input type="file" id="file" accept=".json,.b3d,.dxf,application/json" hidden>
 </header>
 <main class="app">
   <aside id="panel" class="side" aria-label="Параметры"></aside>
@@ -101,6 +103,7 @@
             <button data-act="view-preset" data-v="back">Сзади</button><button data-act="view-preset" data-v="left">Слева</button><button data-act="view-preset" data-v="bottom">Снизу</button><button data-act="view-preset" data-v="isom" title="Равные углы ко всем осям, без перспективы">Изометрия</button>
             <label class="tog"><input type="checkbox" data-act="ortho"> Без перспективы</label>
             <button data-act="zoom-sel">Приблизить выбранное</button>
+            <button class="vm-eye" data-act="view-preset" data-v="eye">Как фото</button>
             <div class="vsave" data-vsave></div></div></details>
         </div>
         <div class="tb-right">

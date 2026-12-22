@@ -3,6 +3,11 @@ import { slopeLine, slopeOn, slopeWhy } from './slope.js';
 import { FRAMES, frameOf } from './frames.js';
 import { cornerOf, setCornerKind, twoWalls, CORNER_KINDS } from './corner.js';
 import { lang, setLang, tr } from './i18n.js';
+import { unit, UNITS, setUnit, startUnits, cmdToMm, cmdShow, uNum, uName } from './units.js';
+import { viewHtml } from './viewfile.js';
+import { createDxfUI } from './dxfui.js';
+import { startTouch, saveTouch, readTouch } from './touch.js';
+import { loadPrices } from './prices.js';
 import { ISLAND_ENDS, ISLAND_DEFAULT, FRONT_STYLES, HANDLES, HW_SYSTEMS, BACK_MODES, exampleWardrobe, newProduct, migrate, compartment, newId, presetSection, TEXTURES, splitFinish, joinFinish, effTex, LIB_TEX_NAMES, DOOR_SYSTEMS, DOOR_MECH, HANDLE_DIRS, DECORS, BRAND_DECORS, linkDecorPhotos, FILLS, FRONTS, BASES, TOPS_MIN, PRODUCTS, SECTION_PRESETS, DEFAULT_RULES, DEFAULT_TABLE, DEFAULT_FREE, productOptions, normalizeFree, fromBasis } from './model.js';
 import { solve, setSectionWidth, setCompHeight } from './layout.js';
 import { JOINT_NAMES, JOINTS as JOINT_KINDS } from './joints.js';
@@ -1306,7 +1311,7 @@ function listsHtml() {
     <p class="hint">Нажмите на строку — что это, размеры, присадка, как ставить.</p>${BK.addedHtml()}
     ${Object.entries(built.hardware).sort((a, b) => a[0].localeCompare(b[0], 'ru')).map(([k, v]) => `<details class="hw-row"><summary><span>${esc(k)}</span><b>${hwQty(k, v)}</b></summary>${hwCard(k, null)}</details>`).join('')}</div></details>
   <details class="more"><summary>Детали (${cl.length} позиций)</summary><div class="more-in"><div class="tw"><table><thead><tr><th>Деталь</th><th>Д</th><th>Ш</th><th>Т</th><th>Шт</th></tr></thead>
-    <tbody>${cl.map((r, i) => `<tr ${simple() ? '' : `class="lnk" data-act="row-part" data-i="${i}"`}><td>${esc(r.name)}</td><td>${n1(r.L)}</td><td>${n1(r.Wd)}</td><td>${r.T}</td><td>${r.qty}</td></tr>`).join('')}</tbody></table></div></div></details>`;
+    <tbody>${cl.map((r, i) => `<tr ${simple() ? '' : `class="lnk" data-act="row-part" data-i="${i}"`}><td>${esc(r.name)}</td><td data-len>${n1(r.L)}</td><td data-len>${n1(r.Wd)}</td><td data-len>${r.T}</td><td>${r.qty}</td></tr>`).join('')}</tbody></table></div></div></details>`;
 }
 // ничего не выбрано — само изделие: размеры, материалы, стиль, конструкция, сводка
 // размеры, оставленные инструментом «Измерить»
@@ -2184,7 +2189,7 @@ const cmdBar = $('.cmdbar');
 function placeCmd() {
   const room = tab === 'room', host = room ? $('#room') : $('#asm');
   if (cmdBar.parentNode !== host) { closeCmdHelp(); host.append(cmdBar); }
-  $('#cmdin').placeholder = tr(room ? '«Поставь посудомойку справа от мойки», «комната 4000 x 3000»' : 'Скажите, что изменить: «ширина 2000», «подними полку 2 на 64», «добавь секцию»');
+  $('#cmdin').placeholder = cmdShow(tr(room ? '«Поставь посудомойку справа от мойки», «комната 4000 x 3000»' : 'Скажите, что изменить: «ширина 2000», «подними полку 2 на 64», «добавь секцию»'));
 }
 function closeCmdHelp() { cmdBar.querySelector('.cmd-pop')?.remove(); }
 function cmdHelp(msg = '') {
@@ -2193,18 +2198,18 @@ function cmdHelp(msg = '') {
   const on = aiSettings().on, room = tab === 'room';
   if (room) {
     cmdBar.insertAdjacentHTML('afterbegin', `<div class="cmd-pop">${msg ? `<p class="cmd-msg">${esc(msg)}</p>` : ''}<p class="hint">Строка понимает такие команды о помещении — нажмите, чтобы подставить.</p>
-      <div class="cmd-ex">${ROOM_EX.map((t) => `<button type="button" data-act="cmd-ex" data-t="${esc(t)}">${esc(t)}</button>`).join('')}</div></div>`);
+      <div class="cmd-ex">${ROOM_EX.map((t) => cmdShow(tr(t))).map((t) => `<button type="button" data-act="cmd-ex" data-t="${esc(t)}">${esc(t)}</button>`).join('')}</div></div>`);
     return;
   }
   cmdBar.insertAdjacentHTML('afterbegin', `<div class="cmd-pop">${msg ? `<p class="cmd-msg">${esc(msg)}</p>` : ''}<p class="hint">Без интернета строка понимает такие команды — нажмите, чтобы подставить.
     ${on ? 'Всё остальное пишите своими словами: просьбу поймёт ИИ-помощник (Claude).' : 'Просьбы своими словами («сделай шкаф для прихожей поуже, с ящиками внизу») понимает ИИ-помощник — он включается в настройках.'}</p>
     ${on ? '' : '<p><button type="button" class="ghost" data-act="cmd-ai-set">Включить ИИ-помощника</button></p>'}
-    <div class="cmd-ex">${CMD_EX.map((t) => `<button type="button" data-act="cmd-ex" data-t="${esc(t)}">${esc(t)}</button>`).join('')}</div></div>`);
+    <div class="cmd-ex">${CMD_EX.map((t) => cmdShow(tr(t))).map((t) => `<button type="button" data-act="cmd-ex" data-t="${esc(t)}">${esc(t)}</button>`).join('')}</div></div>`);
 }
 document.addEventListener('pointerdown', (e) => { if (!e.target.closest('.cmdbar')) closeCmdHelp(); });
 // Команда о помещении: сначала пробуем на копии — неудача не оставляет шага в «Отменить»
 function runRoomCmd(text) {
-  const c = parseRoomCommand(text);
+  const c = parseRoomCommand(cmdToMm(text));
   if (!RM) return false;
   if (!c) { cmdHelp(`Не понял: «${text}».`); return false; }
   closeCmdHelp();
@@ -2230,7 +2235,7 @@ function runRoomCmd(text) {
 function runCmd(text) {
   if (tab === 'room') return runRoomCmd(text);
   const p0 = selParts()[0], k0 = p0 && SHELF.exec(p0.key);
-  const c = parseCommand(text, { shelf: k0 && /^s\d+$/.test(k0[1]) ? { si: +k0[1].slice(1), ci: +k0[2] } : null });
+  const c = parseCommand(cmdToMm(text), { shelf: k0 && /^s\d+$/.test(k0[1]) ? { si: +k0[1].slice(1), ci: +k0[2] } : null });
   const cab = m.type === 'cabinet';
   const no = (t) => { showNote(t); return false; };
   if (aiSettings().on && wantsAi(text, c)) { aiCmd(text); return false; }
@@ -2308,7 +2313,7 @@ const cmdPlace = () => `${space}|${editing || ''}|${space === 'room' ? RM?.pid |
 async function aiCmd(text) {
   if (cmdBusy) return;
   if (!(await aiKey())) { cmdPop('<p class="cmd-msg">Нет ключа ИИ-помощника.</p><p><button type="button" class="ghost" data-act="cmd-ai-set">Открыть настройки ИИ</button></p>'); return; }
-  const req = cmdRequest(text, m, built, { sel: selText(), history: cmdHist.filter((x) => x.at === cmdPlace()) });
+  const req = cmdRequest(text, m, built, { unit, sel: selText(), history: cmdHist.filter((x) => x.at === cmdPlace()) });
   cmdPending = { text, req, at: cmdPlace() };
   if (aiSettings().cmdAuto) return aiCmdSend();
   cmdPop(`<p class="cmd-msg">Отправить просьбу ИИ-помощнику?</p>
@@ -2466,6 +2471,7 @@ async function exportAs(kind) {
     showNote(`Записано тел: ${r.solids}${r.holes ? `, отверстий: ${r.holes}` : ''}.${o.room ? ' Отверстия — в файле отдельного модуля: откройте его и выгрузите ещё раз.' : r.skipped ? ` Не попало отверстий у самого края: ${r.skipped}.` : ''}`);
   }
   if (kind === 'glb') try { const v = o.room ? rview : view; await download(`${fn}.glb`, await v.exportGlb(), 'model/gltf-binary'); } catch (e) { alertBox(`Не получилось: ${e.message || e}`); }
+  if (kind === 'view') openViewFile(o, fn);
   if (kind === 'csv') download(`${safe()}_раскрой.csv`, toCSV(m, built), 'text/csv');
   if (kind === 'obj') download(`${fn}.obj`, toOBJ({ name: o.name }, o));
   if (kind === 'dxf') download(`${safe()}_детали.dxf`, toDXF(m, built, drillMap(m, built)), 'application/dxf');
@@ -2479,6 +2485,29 @@ async function exportAs(kind) {
     const nm = space === 'room' && v === rview ? (RM.name || 'Помещение').replace(/[^\p{L}\p{N}_-]+/gu, '_') : safe();
     fetch(v.snapshot(size)).then((r) => r.blob()).then((b) => download(`${nm}_${big ? '4K' : 'FullHD'}.png`, b));
   }
+}
+
+// «Файл для клиента»: 3D без цен и чертежей одним файлом HTML
+function openViewFile(o, fn) {
+  const F = loadPrices().firm || {}, by = [F.name, F.phone].filter(Boolean).join('\n'), sz = o.room ? RM.room : m;
+  openModal('Файл для клиента', `<form class="vf"><p>Один файл с 3D-моделью: клиент откроет его в браузере на компьютере или телефоне, покрутит и откроет двери. Программа и интернет не нужны.</p>
+    <label>Название<input name="title" value="${esc(o.name)}" maxlength="80" required></label>
+    <label class="tog"><input type="checkbox" name="size" checked> Показать габариты</label>
+    ${by ? `<label class="tog"><input type="checkbox" name="by" checked> Показать мастерскую: ${esc(by.replace('\n', ', '))}</label>` : ''}
+    <p class="hint">Цен, раскроя, чертежей, списка фурнитуры и артикулов в файле нет. Исправить модель по нему нельзя. Программа никуда его не отправляет: пришлите его клиенту сами.</p>
+    <p class="hint" data-vf-st role="status"></p>
+    <div class="row2"><button type="button" data-act="close">Отмена</button><button class="pri">Сохранить файл</button></div></form>`);
+  modal.onsubmit = async (e) => {
+    e.preventDefault(); const f = e.target, go = f.querySelector('.pri'), st = f.querySelector('[data-vf-st]'); if (go.disabled) return; go.disabled = true; st.textContent = 'Готовлю модель…';
+    const title = f.elements.title.value.trim() || o.name, size = f.elements.size.checked ? (o.room ? ['W', 'D', 'H'] : ['W', 'H', 'D']).map((k) => sz[k]) : null, sign = f.elements.by?.checked ? by : '';
+    await new Promise((r) => setTimeout(r, 40));
+    try {
+      const v = o.room ? rview : view, K = v.animKeys(), keys = [...K.doors, ...K.drawers], n = 13;
+      const glb = await v.exportAnim({ view: true, w: 16, h: 9, fps: n - 1, frames: n, stateAt: (t) => ({ az: 0, dist: 1, explode: 0, open: Object.fromEntries(keys.map((k) => [k, t])) }) });
+      const html = viewHtml({ title, room: o.room, by: sign, glb, size: size ? `${size.map((q) => uNum(q)).join(' × ')}${uName()}` : '' }, { open: tr('Открыть двери'), close: tr('Закрыть двери'), front: tr('Спереди'), side: tr('Сбоку'), top: tr('Сверху'), load: tr('Загружаю модель…'), bad: tr('Модель не открылась') });
+      await download(`${fn}_просмотр.html`, new Blob([html], { type: 'text/html' }), 'text/html'); closeModal(); showNote(`Файл сохранён, ${String(Math.round(html.length / 1e5) / 10).replace('.', ',')} МБ. Отправьте его клиенту.`);
+    } catch (x) { st.textContent = `Не получилось: ${x.message || x}`; go.disabled = false; }
+  };
 }
 
 // Окно «Из эскиза»
@@ -2514,7 +2543,8 @@ $('#menu').addEventListener('click', (e) => {
   if (w === 'cut') openCutList();
   if (w === 'spec') { showSide('r', true); setTab('asm'); $('#specs').scrollTop = 0; document.querySelectorAll('#specs details').forEach((d) => { d.open = true; }); }
   if (w === 'versions') VER.open();
-  if (['csv', 'xlsx', 'step', 'glb', 'obj', 'dxf', 'json', 'png', 'png4k', 'b3d'].includes(w)) exportAs(w);
+  if (w === 'dxf-in') $('#file').click();
+  if (['csv', 'xlsx', 'step', 'glb', 'obj', 'dxf', 'json', 'png', 'png4k', 'b3d', 'view'].includes(w)) exportAs(w);
   b.closest('details')?.removeAttribute('open');
 });
 $('#file').addEventListener('change', async (e) => {
@@ -2522,12 +2552,19 @@ $('#file').addEventListener('change', async (e) => {
   if (!f) return;
   const head = new Uint8Array(await f.slice(0, 16).arrayBuffer());
   if (isB3D(head)) { e.target.value = ''; return openBasis(f); }
+  if (/\.(dxf|dwg)$/i.test(f.name)) { const t = await f.text(); e.target.value = ''; return DXI.open(f.name, t); }
   try {
     const data = JSON.parse(await f.text());
     if (!data.rules) throw new Error('не тот формат');
     await openProject(data, { keep: true });
   } catch (err) { alertBox(`Не удалось открыть файл: ${err.message}`); }
   e.target.value = '';
+});
+// Детали из DXF: новое изделие «С нуля» или добавить к открытому
+const DXI = createDxfUI({
+  modal: (title, html, h) => { openModal(title, html); modal.onclick = h.click; modal.firstElementChild.onchange = h.change; }, close: () => closeModal(), model: () => m,
+  onNew: (put, nm) => { closeStart(); setSpace('furn', null); let ids = []; commit(() => { m = newProduct('free', { empty: true }); m.name = nm || m.name; ids = put(m); }); sel = ids.slice(0, 1); setTab('asm'); renderSpecs(); view.reframe(m); showNote(`Деталей из чертежа: ${ids.length}.`); },
+  onAdd: (put) => { let ids = []; commit((q) => { ids = put(q); }); sel = ids.slice(0, 1); renderSpecs(); view.reframe(m); showNote(`Добавлено деталей: ${ids.length}.`); },
 });
 // Файл Базиса: детали, материалы, кромки и фурнитура → изделие «С нуля»
 async function openBasis(f) {
@@ -2899,6 +2936,11 @@ const files = createFiles($('#files'), {
   ...filesOpt, only: ['sync', 'lib', 'exp', 'mem', 'ai', 'legal'], title: '',
   head: () => ({ title: 'Интерфейс', sub: `${lang === 'en' ? 'English' : 'Русский'} · ${document.body.classList.contains('dark') ? 'тёмная тема' : 'светлая тема'} · ${simple() ? 'простой режим' : 'полный режим'}`, html: `<div class="set-ui">
     <div class="set-row"><b>Язык</b><span class="seg"><button data-act="lang" aria-pressed="${lang !== 'en'}"${lang !== 'en' ? ' disabled' : ''}>Русский</button><button data-act="lang" aria-pressed="${lang === 'en'}"${lang === 'en' ? ' disabled' : ''}>English</button></span></div>
+    <div class="set-row"><b>Единицы</b><span class="seg">${Object.entries(UNITS).map(([k, t]) => `<button data-set-unit="${k}" aria-pressed="${unit === k}">${t}</button>`).join('')}</span>
+      <span class="fl-dim">Размеры в конструкторе и помещении. «Детали», производство и файлы для станков — всегда в миллиметрах. В поле можно вписать и другую единицу: «18 мм», «70 7/8″».</span></div>
+    <div class="set-row"><b>Планшет и перо</b><span class="seg">${[['auto', 'Сам'], ['on', 'Крупные кнопки'], ['off', 'Обычные']].map(([k, t]) => `<button data-set-touch="${k}" aria-pressed="${readTouch().big === k}">${t}</button>`).join('')}</span>
+      <label class="tog"><input type="checkbox" data-set-pen${readTouch().pen ? ' checked' : ''}> Когда есть перо, палец только двигает чертёж</label>
+      <span class="fl-dim">Два пальца — сдвиг и масштаб. Касание двумя пальцами — отменить, тремя — вернуть. Долгое касание в 3D — выбрать ещё одну деталь.</span></div>
     <div class="set-row"><b>Стандарты мастерской</b><button data-std="open">Открыть…</button></div>
     <div class="set-row"><b>Горячие клавиши</b><button data-act="keys">Показать…</button></div>
     <div class="set-row"><b>Тема</b><span class="seg"><button data-set-theme="light" aria-pressed="${!document.body.classList.contains('dark')}">Светлая</button><button data-set-theme="dark" aria-pressed="${document.body.classList.contains('dark')}">Тёмная</button></span></div>
@@ -2908,6 +2950,9 @@ const files = createFiles($('#files'), {
 });
 // «Главная»: список всех проектов
 const homeFiles = createFiles($('#home .home-proj'), { ...filesOpt, only: ['proj'], flat: true, title: '' });
+document.addEventListener('click', (e) => { const b = e.target.closest('[data-set-touch]'); if (b) { saveTouch({ big: b.dataset.setTouch }); files.render(); dispatchEvent(new Event('resize')); } });
+document.addEventListener('change', (e) => { if (e.target.matches?.('[data-set-pen]')) saveTouch({ pen: e.target.checked }); });
+document.addEventListener('click', (e) => { const b = e.target.closest('[data-set-unit]'); if (b) { clearTimeout(saveT); autosave(); setUnit(b.dataset.setUnit); } });
 document.addEventListener('click', (e) => { const b = e.target.closest('[data-set-theme]'); if (b) { setTheme(b.dataset.setTheme === 'dark'); files.render(); } });
 // перед закрытием окна — сохранить последнюю правку
 window.addEventListener('pagehide', () => { clearTimeout(saveT); autosave(); });
@@ -3001,3 +3046,8 @@ document.addEventListener('click', (e) => {
   if (e.target.closest('[data-act="iss-steps"]')) setMv('specs');
   else if (e.target.closest('[data-act="goto-free"], [data-w="spec"]')) setMv(e.target.closest('[data-w="spec"]') ? 'specs' : 'stage');
 }, true);
+
+startTouch({ undo: () => { if (!$('#undo').disabled) { $('#undo').click(); showNote('Отменено.'); } }, redo: () => { if (!$('#redo').disabled) { $('#redo').click(); showNote('Возвращено.'); } }, note: showNote });
+startUnits();
+
+document.addEventListener('click', (e) => { if (e.target.closest('[data-w-dxf]')) $('#file').click(); });

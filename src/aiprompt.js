@@ -132,10 +132,10 @@ export const CMD_SYSTEM = `Ты помощник в программе-конс�
 Не меняй того, о чём не просили. Если просьба неясна или невыполнима — ops пустой, а в reply коротко объясни или задай уточняющий вопрос.
 reply — 1–2 коротких предложения на языке пользователя: что сделано (или почему нет). Без markdown.`;
 
-export function cmdRequest(text, m, built, { sel = '', history = [] } = {}) {
+export function cmdRequest(text, m, built, { sel = '', history = [], unit = 'mm' } = {}) {
   const h = history.slice(-3).map((x) => `Пользователь: ${x.q}\nТы: ${x.a}`).join('\n');
   return `${h ? `Предыдущие просьбы:\n${h}\n\n` : ''}Текущее изделие:\n${modelSummary(m, built, [], { parts: false, name: false })}
 Стиль: фасад ${m.style?.front || 'flat'}, ручка ${m.style?.handle || 'any'}, фурнитура ${m.rules?.hwSys || 'std'}.${sel ? `\nВыбрано: ${sel}.` : ''}
 
-Просьба: ${text}`;
+Просьба: ${text}${unit === 'mm' ? '' : `\n(Числа без единицы в просьбе — ${unit === 'cm' ? 'сантиметры' : 'дюймы'}; в ops всегда миллиметры.)`}`;
 }

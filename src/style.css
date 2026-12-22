@@ -2345,3 +2345,38 @@ button.link:hover{text-decoration:underline;background:none}
 .sd-row small{display:block;color:var(--mut)}
 .mf-surf label{display:grid;grid-template-columns:130px 1fr 70px;gap:8px;align-items:center;margin:4px 0}
 .mf-surf input.auto{opacity:.45}
+
+/* «Файл для клиента» */
+.vf{display:grid;gap:12px;max-width:520px}.vf p{margin:0}.vf>label:not(.tog){display:grid;gap:4px}
+
+/* «Детали из DXF» */
+.dxi{display:grid;gap:12px;width:min(720px,82vw)}.dxi p{margin:0}.dxi-set{display:flex;flex-wrap:wrap;gap:12px}.dxi-set label{display:grid;gap:4px;font-size:13px;color:var(--mut)}.dxi-set input{width:90px}
+.dxi-list{display:grid;grid-template-columns:repeat(auto-fill,minmax(132px,1fr));gap:8px;max-height:46vh;overflow:auto;padding:2px}
+.dxi-it{position:relative;display:grid;justify-items:center;gap:4px;padding:10px 8px;border:1px solid var(--line);border-radius:10px;text-align:center;cursor:pointer}.dxi-it:has(:checked){border-color:var(--acc);background:var(--soft)}
+.dxi-it input{position:absolute;left:8px;top:8px;margin:0}.dxi-it svg{fill:none;stroke:var(--ink);stroke-width:1.3}.dxi-it small{color:var(--mut)}
+
+/* Планшет: крупные кнопки и поля (body.touch — touch.js) */
+body.touch{--rail:72px}
+body.touch :is(#panel,#specs,.modal,#files,#home,.dz-insp,.dz-bar,.cmdbar,.top,.r3d,.stage,#room) :is(button,select,summary):not(.v3-knob,.tr-it,.swb,.edge-tog,.x){min-height:40px}
+body.touch :is(#panel,#specs,.modal,#files,.dz-insp,#room) input:is([type=text],[type=number],:not([type])){min-height:40px;font-size:16px}
+body.touch input:is([type=checkbox],[type=radio]){width:22px;height:22px}
+body.touch :is(#panel,#specs,.dz-insp) label.tog{min-height:40px;align-items:center}
+body.touch .tr-it{min-height:40px}body.touch .tr-eye{width:40px;height:40px;opacity:.75}
+body.touch .v3-knob{height:42px;min-height:42px;border-radius:21px;padding:0 14px 0 11px;font-size:15px}
+body.touch .edge-tog{width:28px;height:72px}body.touch .swb{min-width:44px;min-height:44px}body.touch .x{min-width:44px;min-height:44px}
+body.touch :is(.fz-h,.dz-pgrip){stroke-width:14px;stroke:transparent;paint-order:stroke}
+.hold-ring{position:fixed;z-index:90;width:76px;height:76px;margin:-38px 0 0 -38px;border:3px solid var(--acc);border-radius:50%;pointer-events:none;animation:hold .22s ease-out}@keyframes hold{from{transform:scale(.4);opacity:0}}
+@media (prefers-reduced-motion:reduce){.hold-ring{animation:none}}
+
+/* Планшет и узкое окно: ничего не наезжает друг на друга */
+.vm-eye{display:none}.valbar.near button,.top .tabs button,.top #menu>*,.top [data-act=go-make]{flex:none}
+@media (min-width:1101px) and (max-width:1279px){
+  body[data-wsp=furn] .app,body[data-wsp=room] .app{grid-template-columns:var(--lw,232px) var(--ls,1px) minmax(0,1fr) var(--rs,1px) var(--rw,300px)}
+  body.in-room.room-new .app{grid-template-columns:minmax(0,1fr)}
+  #asm .v3-nav{bottom:84px}
+  .top{gap:8px;padding:0 10px 0 12px}#wshdim,#savest{display:none}.top .tabs button{padding:0 10px}.top .pname{flex:0 1 170px;width:170px}
+  #asm .cx-tools .views>button[data-v=eye]{display:none}.vm-eye{display:block}#asm .cx-tools .views button{padding:0 9px}#asm>.cx-tools{gap:6px;flex-wrap:nowrap}
+  .valbar.near .vb-row{flex-wrap:wrap}
+}
+@media (min-width:721px) and (max-width:1100px){#wshdim,#savest{display:none}.valbar.near .vb-row{flex-wrap:wrap}}
+@media (max-width:1279px){#panel .seg{flex-wrap:wrap}#panel .seg button{flex:1 0 auto}}

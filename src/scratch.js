@@ -36,6 +36,7 @@ export function createScratch(host, { get, commit, getSel, setSel, getIssues = (
             <button data-fa="add" data-v="back" title="Задняя стенка из ХДФ за всем изделием">+ Задняя</button>
             <button data-fa="add" data-v="door" title="Дверь на петлях спереди">+ Дверь</button>
             <button data-fa="add" data-v="legs" title="Четыре опоры под изделием">+ Опоры</button>
+            <button data-w-dxf title="Замкнутые контуры чертежа станут деталями">Из DXF…</button>
           </span>
           <label class="inl">Шаг<select data-fk="step">${[1, 5, 10, 32, 50].map((s) => `<option ${s === st.step ? 'selected' : ''}>${s}</option>`).join('')}</select> мм</label>
           <span class="fz-tip hint">Тяните деталь мышью · края — за квадратики · Alt — без прилипания · стрелки — сдвиг</span>

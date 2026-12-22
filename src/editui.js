@@ -1,5 +1,6 @@
 // Инструменты правки в «Конструкторе»: полоса инструментов, строка значений под 3D, действия с выбранным,
 // клавиши, буфер обмена, группы, цифровая клавиатура и точные поля детали справа. Жесты — edit3d.js, изменения — partops.js.
+import { unit as appUnit } from './units.js';
 import { anchor, addDim } from './dims.js';
 import { noEdgeMat, grainAcross, hasGrain } from './materials.js';
 import * as P from './partops.js';
@@ -35,12 +36,12 @@ export const ED_TOOLS = [
 
 export function createEditUI({ view, bar, get, setSel, commit, stepBack, note, onDrill, afterTool = () => {}, addPanelExtra = null, labelOf = null, ctx = () => null, onCtx = () => {} }) {
   const S = {
-    tool: 'sel', axis: 0, from: 0, sub: null, group: null, hidden: new Set(), last: null, unit: get0(UNIT) || 'mm', pad: get0(PAD) === '1' || matchMedia?.('(pointer:coarse)').matches,
+    tool: 'sel', axis: 0, from: 0, sub: null, group: null, hidden: new Set(), last: null, unit: { cm: 'cm', in: 'in', fr: 'in' }[appUnit] || get0(UNIT) || 'mm', pad: get0(PAD) === '1' || matchMedia?.('(pointer:coarse)').matches,
     panel: { kind: 'v', t: '', setback: 0 }, arr: { mode: 'row', n: [2, 1, 1], step: [100, 100, 100], cn: 6, total: 360, axis: 1, turn: true }, drill: { d: 5, depth: 12, n: 1, step: 32, dir: 'v' }, meas: null, angle: 90, gd: { k: 'plane', ax: 0 },
   };
   const ed = view.edit, keysNow = () => get().sel, ps = () => keysNow().map((k) => P.partOf(get().built, k)).filter(Boolean);
-  const len = (s) => P.parseLen(s, S.unit), kU = { mm: 1, cm: 10, m: 1000 }[S.unit] || 1;
-  const show = (v) => n1(v / ({ mm: 1, cm: 10, m: 1000 }[S.unit])), uName = () => ({ mm: 'мм', cm: 'см', m: 'м' })[S.unit];
+  const len = (s) => P.parseLen(s, S.unit), kU = { mm: 1, cm: 10, m: 1000, in: 25.4 }[S.unit] || 1;
+  const show = (v) => n1(v / ({ mm: 1, cm: 10, m: 1000, in: 25.4 }[S.unit])), uName = () => ({ mm: 'мм', cm: 'см', m: 'м', in: '″' })[S.unit];
   // одно действие = один шаг отмены; fn возвращает ключи, которые станут выбранными
   function act(fn, keep = true) {
     let r = null; const b = get().built;
@@ -330,7 +331,7 @@ export function createEditUI({ view, bar, get, setSel, commit, stepBack, note, o
   function drawPad() {
     const isLen = !padEl.dataset.edIn || !/^(rot|atot|acn|an\d|dn)$/.test(padEl.dataset.edIn), v = buf ? P.parseLen(buf, isLen ? S.unit : 'mm') : null;
     pad.innerHTML = `<div class="np-d"><b>${esc(buf || padEl.value || '0')}</b><small>${v != null && isLen ? `${n1(v)} мм` : '&nbsp;'}</small></div>
-      ${isLen ? `<div class="seg np-u">${[['mm', 'мм'], ['cm', 'см'], ['m', 'м']].map(([k, t]) => `<button data-pk="u-${k}" aria-pressed="${S.unit === k}">${t}</button>`).join('')}</div>` : ''}
+      ${isLen ? `<div class="seg np-u">${[['mm', 'мм'], ['cm', 'см'], ['m', 'м'], ['in', '″']].map(([k, t]) => `<button data-pk="u-${k}" aria-pressed="${S.unit === k}">${t}</button>`).join('')}</div>` : ''}
       <div class="np-g">${['7', '8', '9', '⌫', '4', '5', '6', '÷', '1', '2', '3', '×', '0', ',', '−', '+'].map((k) => `<button data-pk="${k}">${k}</button>`).join('')}</div><div class="np-f"><button data-pk="esc">Отмена</button><button class="primary" data-pk="ok">Готово</button></div>`;
   }
   function padKey(k) {
