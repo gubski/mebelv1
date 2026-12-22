@@ -69,3 +69,7 @@ test('отступ секции от стены: вырез в дне и кры�
   // все секции мельче — вырезов нет, просто мельче корпус
   const a = newProduct('wardrobe'); a.rules.backMode = 'nail'; a.sections.forEach((s) => { s.step = 100; }); solve(a); const ab = build(a); assert.ok(!ab.parts.find((p) => p.key === 'top').outline); assert.deepEqual(check(a, ab).filter((i) => i.level === 'error').map((i) => i.text), []);
 });
+test('скат: сколько петель нужно, считается по срезанной двери — без ложных замечаний', () => {
+  for (const side of ['l', 'r']) { const m = newProduct('wardrobe'); Object.assign(m, { W: 1000, H: 2400, D: 600 }); m.slope = { side, h: 1800 }; solve(m); const b = build(m);
+    assert.deepEqual(check(m, b).filter((i) => i.id.startsWith('hinge-few')).map((i) => i.id), []); assert.ok(b.parts.filter((p) => p.name === 'Дверь').every((p) => p.hinges === p.need)); }
+});

@@ -25,6 +25,7 @@ export function createNavHelp(host, { room = false } = {}) {
     const pad = readNav().dev === 'pad';
     el.innerHTML = `<header><b>Как управлять</b><div class="seg" role="group" aria-label="Чем вы управляете"><button type="button" data-nh="mouse" aria-pressed="${!pad}">Мышь</button><button type="button" data-nh="pad" aria-pressed="${pad}">Тачпад</button></div></header>
       <ul>${rows(pad, room).map(([k, a, b]) => `<li><svg viewBox="0 0 24 24" aria-hidden="true">${I[k]}</svg><span><b>${a}</b><small>${b}</small></span></li>`).join('')}</ul>
+      <button type="button" class="nh-keys" data-act="keys">Горячие клавиши (F1)</button>
       <button type="button" class="primary" data-nh="ok">Понятно</button>`;
   };
   el.addEventListener('click', (e) => {

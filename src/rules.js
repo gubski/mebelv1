@@ -966,6 +966,12 @@ export function cutList(parts) {
   return [...map.values()];
 }
 
+// «Выбрать похожие»: size — те же размеры (в любом повороте), mat — тот же материал, цвет и толщина, type — то же название
+export function similarParts(parts, p, by) {
+  const dim = (x) => [x.L, x.Wd].map((v) => Math.round(v * 2)).sort((a, b) => a - b).join() + `|${x.T}`, mat = (x) => [x.mat === 'front' ? 'front' : x.sheet || '', x.mk || '', x.decorName, x.T].join('|');
+  const f = by === 'size' ? dim : by === 'mat' ? mat : (x) => x.name;
+  return parts.filter((x) => x.mat !== 'hw' && f(x) === f(p));
+}
 // Для покраски «все такие»: детали с тем же названием и размером.
 export function sameParts(parts, p) {
   return parts.filter((x) => x.name === p.name && Math.abs(x.L - p.L) < 0.5 && Math.abs(x.Wd - p.Wd) < 0.5 && x.T === p.T);

@@ -150,18 +150,23 @@ export function openShare(p, f, parts) {
   }
   return open / n;
 }
-// Видимые края без кромки: спереди; с боков; сверху — если верх ниже глаз. Низ и зад не видны.
-export function bareEdges(m, parts) {
+// Видимые края, где кромка тоньше need (по умолчанию — где её нет): спереди; с боков; сверху — если верх ниже глаз. Низ и зад не видны.
+export function bareEdges(m, parts, need = 0.01) {
   const out = [];
   for (const p of parts) {
     if (p.prism || p.tilt || p.buy || p.order || p.sheet === 'МДФ' || p.mat === 'back' || p.mat === 'top' || noEdgeMat(p) || p.outline || /купе/.test(p.name)) continue;
     for (const f of edgeFaces(p)) {
-      if (p.edges[f.i] > 0 || p.hid?.includes(f.i)) continue;
+      if (p.edges[f.i] >= need - 0.001 || p.hid?.includes(f.i)) continue;
       const seen = f.ax === 2 ? f.s > 0 : f.ax === 0 ? true : f.s > 0 && p.box[1] + p.box[4] < SEEN_TOP && m.rules?.base !== 'none';
       if (seen && openShare(p, f, parts) > 0.34) out.push({ p, i: f.i, ax: f.ax, s: f.s });
     }
   }
   return out;
+}
+// «Кромка на все видимые края» одним действием: ставит толщину e там, где её нет или она тоньше. Вернёт число краёв
+export function bandEdges(m, list, e) {
+  for (const x of list) { const o = ((m.edit ||= {})[x.p.key] ||= {}); o.edges = [0, 1, 2, 3].map((i) => (i === x.i ? e : o.edges?.[i] ?? null)); }
+  return list.length;
 }
 export { EDGE_NAMES };
 

@@ -9,7 +9,7 @@ Status of every feature from the task list, judged by what the code does. The ID
 | Stage | Features | Done | Partial | Missing |
 |---|---|---|---|---|
 | 1 | 85 | 85 | 0 | 0 |
-| 2 | 76 | 53 | 17 | 6 |
+| 2 | 76 | 57 | 14 | 5 |
 | 3 | 42 | 7 | 18 | 17 |
 
 ## CFG: levels and settings
@@ -72,7 +72,7 @@ Status of every feature from the task list, judged by what the code does. The ID
 | ID | Stage | Status | Files | What is lacking / notes |
 |---|---|---|---|---|
 | EDT-1 | 1 | done | edit3d.js, editui.js | Click, Cmd/Ctrl+click, frame (left to right = inside, right to left = touching), Ctrl+A. |
-| EDT-2 | 2 | partial | rules.js sameParts | Only used by the paint brush. |
+| EDT-2 | 2 | done | rules.js similarParts, main.js | Same type, same size or same material; the count is shown first. |
 | EDT-3 | 1 | done | edit3d.js, editui.js, partops.js moveParts | Arrows, free drag, Shift = one axis, typed distance right after a drag or without one. |
 | EDT-4 | 1 | done | edit3d.js, editui.js, partops.js rotateParts | Rings with a live angle, ±90°, typed angle, pivot picked on a corner or edge. |
 | EDT-5 | 1 | done | edit3d.js, editui.js, partops.js resizePart | Handles on all six sides, typed W/H/D, choice of the side that stays. |
@@ -85,7 +85,7 @@ Status of every feature from the task list, judged by what the code does. The ID
 | EDT-12 | 1 | done | editui.js, partops.js distributeParts | "Equal gaps" in Align. |
 | EDT-13 | 1 | done | editui.js, partops.js groupParts | Ctrl+G; double-click edits inside, Esc leaves. |
 | EDT-14 | 2 | done | blocks.js, blockui.js | Same as CFG-17; undo in one step. When a closed setting is edited the app asks: all copies or only this one. |
-| EDT-15 | 2 | missing | - |  |
+| EDT-15 | 2 | done | cfg.js, main.js | Lock one or several parts (key L). Any change that would move, resize or machine a locked part is stopped, with "Unlock and do it". |
 | EDT-16 | 1 | done | edit3d.js, partops.js measure | Distance with X/Y/Z, then angle, area and path. |
 | EDT-17 | 2 | missing | - |  |
 | EDT-18 | 1 | done | main.js pushUndo | 300 steps, separate for product and room. |
@@ -194,7 +194,7 @@ Status of every feature from the task list, judged by what the code does. The ID
 | MAT-7 | 1 | done | matui.js, materials.js | Name, photo with real size, sheet, thickness, price. Copied into the project. |
 | MAT-8 | 2 | partial | textures.js | Built in per texture, not editable. |
 | MAT-9 | 1 | done | editui.js | 0 / 0.4 / 1 / 2 or any value for each edge, or all at once. |
-| MAT-10 | 2 | partial | rules.js | By rule, no one-click action. |
+| MAT-10 | 2 | done | verify.js bandEdges, main.js | One button in the construction panel, also a fix in the checks. |
 | MAT-11 | 1 | done | materials.js cutSize, rules.js, nesting.js | Cutting uses the cut size; both sizes are shown in the list, CSV, labels and the part panel. |
 | MAT-12 | 3 | missing | - |  |
 | MAT-13 | 2 | partial | compare.js | Variants with different colours are compared, but the small pictures do not show the colours yet. |
@@ -281,6 +281,6 @@ Status of every feature from the task list, judged by what the code does. The ID
 | PRJ-9 | 3 | partial | syncfs.cjs | Shared folder with conflict protection, not simultaneous editing. |
 | PRJ-10 | 3 | missing | - |  |
 | PRJ-11 | 2 | missing | - | Phone layout only. |
-| PRJ-12 | 2 | partial | main.js | Undo, delete, Esc. No list. |
+| PRJ-12 | 2 | done | keysui.js | F1 or ? opens the list; also in Settings and in the 3D help card. |
 | PRJ-13 | 3 | missing | - |  |
 | PRJ-14 | 2 | partial | i18n.js | Russian and English; mm only. |

@@ -2269,3 +2269,20 @@ button.link:hover{text-decoration:underline;background:none}
 /* раскрытое меню 3D-вида — поверх командной строки */
 #asm>.cx-tools:has(details[open]){z-index:12}#lookdd .ddm{max-height:calc(100vh - 150px);overflow:auto;width:290px;align-content:start;gap:8px}
 .look-m label.tog{min-height:28px;padding:0;margin:0}.look-m label[hidden]{display:none}.look-m select[data-look]{width:100%;margin-left:0}.look-m label.tog input[type=checkbox]{flex:none;width:16px;height:16px;min-height:0;margin:0}.look-m .bk{white-space:nowrap}
+
+/* замок детали, «выбрать похожие», горячие клавиши */
+.plk button{width:100%;display:flex;align-items:center;justify-content:center;gap:8px}
+.plk svg,.tr-lock svg{width:15px;height:15px;fill:none;stroke:currentColor;stroke-width:1.5;stroke-linecap:round}
+.plk button[aria-pressed=true]{background:var(--acc-bg,var(--soft));color:var(--acc);border-color:transparent}
+.tr-lock{flex:none;display:grid;place-items:center;width:20px;color:var(--acc)}
+.sim{display:grid;gap:6px;margin:12px 0}
+.sim button{display:flex;justify-content:space-between;align-items:center}.sim i{font:500 12px var(--mono);color:var(--ink2)}
+.keys{columns:2;column-gap:36px}.keys section{break-inside:avoid;margin:0 0 20px}
+.keys h3{margin:0 0 6px;font-size:14px}.keys dl{margin:0}
+.keys dl div{display:grid;grid-template-columns:138px 1fr;gap:12px;align-items:center;padding:4px 0}
+.keys dt{display:flex;gap:4px;flex-wrap:wrap}.keys dd{margin:0;font-size:13.5px}
+.keys kbd{min-width:24px;padding:2px 7px;border-radius:6px;border:1px solid var(--line);background:var(--soft);font:500 12px var(--mono);text-align:center}
+.nav-help .nh-keys{width:100%;margin-bottom:8px}
+.ws-head:has(>.sp){display:flex;flex-wrap:wrap;gap:8px;align-items:center}.ws-head>.sp{flex:1}.ws-head:has(>.sp) h2{flex-basis:100%}
+@media (max-width:720px){.keys{columns:1}}
+.tr-r:has(.tr-lock){grid-template-columns:1fr 20px 28px}

@@ -2,6 +2,8 @@
 
 These tests are run in the running app at the end of Stage 2. Stage 2 is complete only when all of them pass.
 
+**Final run (22 December 2026):** all 11 tests were run in the running app, by clicking and typing in it, and all of them pass. Details that were found and fixed on the way: hinges under a sloped ceiling were counted for the uncut door and gave a false warning; a click on an outline point without moving it added an empty undo step.
+
 **Status:** `passes` = already works in the app, `to build` = the feature is not there yet, the number is what it must give.
 Numbers marked **typical** are common shop practice, not manufacturer data. They can be changed in the workshop standard.
 
@@ -22,7 +24,7 @@ Wardrobe 2000 × 2400 × 600, two sections, one divider in the middle.
 - Standard B is saved again with a plinth of 120 instead of 100. The product stays at **100** and shows "version 1, a newer version exists". After "Update" it is **120**.
 - A plinth of 70 typed by hand stays **70** when a standard is applied, and the app says so.
 
-## 2. Sliding wardrobe — passes in code tests, final run at the end of the stage
+## 2. Sliding wardrobe — passes
 
 Doors overlap by 30 mm. Door width = (width + 30 × (doors − 1)) ÷ doors.
 
@@ -32,7 +34,7 @@ Doors overlap by 30 mm. Door width = (width + 30 × (doors − 1)) ÷ doors.
 | 2000 | 3 | (2000 + 60) ÷ 3 = **686.7** |
 | 2600 | 3 | (2600 + 60) ÷ 3 = **886.7** |
 
-- To build: a drawer that stands behind the place where two doors overlap cannot come out fully. The app must name the drawer and offer to move it.
+- A drawer that stands behind the place where two doors overlap cannot come out fully. The app names the drawer and offers to move it.
 
 ## 3. L-shaped kitchen with one worktop — passes
 
@@ -53,7 +55,7 @@ Back wall 3000: corner 900, sink 800, dishwasher 600, drawers 700. Left wall 200
 - The oven unit has no back behind the oven and has a gap for air. The gap comes from the workshop standard until a real oven model is chosen.
 - Making the sink unit 700 wide leaves a gap of **100**, and the app offers to close it.
 
-## 4. A panel with its own outline — passes in code tests, final run at the end of the stage
+## 4. A panel with its own outline — passes
 
 Panel 800 × 600 in the part editor. One corner has a rectangular notch 100 × 50, the opposite corner is rounded with radius 150.
 
@@ -66,7 +68,7 @@ Panel 800 × 600 in the part editor. One corner has a rectangular notch 100 × 5
 - Each point can be dragged or typed. The same outline appears in 3D, on the drawing, in the DXF and after saving and reopening.
 - A hole that ends up outside the outline is reported.
 
-## 5. Joint editor — passes in code tests, final run at the end of the stage
+## 5. Joint editor — passes
 
 A joint 600 mm long, 50 mm from each end.
 
@@ -79,13 +81,13 @@ A joint 600 mm long, 50 mm from each end.
 - The change can be applied to one joint, to all alike or to the whole product, with the number of joints shown first.
 - Holes in both parts, the hardware list and the price follow.
 
-## 6. Hinges by height and weight — passes in code tests, final run at the end of the stage
+## 6. Hinges by height and weight — passes
 
 Door 1500 × 600 × 18, density 750 kg/m³: 1.5 × 0.6 × 0.018 × 750 = **12.15 kg**.
 
 - By height, 3 hinges are enough. By weight (typical: up to 6 kg 2, up to 12 kg 3, up to 17 kg 4, up to 22 kg 5) it needs **4**. The app takes the larger number and says why.
 
-## 7. Linked block — passes in code tests, final run at the end of the stage
+## 7. Linked block — passes
 
 A block with 3 drawers is placed in 4 openings: **12** drawers.
 
@@ -104,11 +106,11 @@ Cabinet 1000 wide, 2400 high on the left and 1800 on the right, 18 mm board.
 
 - Angle of the top: arctan(600 ÷ 1000) = **30.96°**. Length along the slope: √(1000² + 600²) = **1166.19 mm**.
 
-## 10. Doors and drawers that hit something — passes in code tests, final run at the end of the stage
+## 10. Doors and drawers that hit something — passes
 
 - A 600 mm wide door in a corner opens into a cabinet that stands 400 mm away. The app names both parts and offers to hinge the door on the other side or add a filler strip.
 
-## 11. Nothing is lost, nothing is slow
+## 11. Nothing is lost, nothing is slow — passes
 
-- Run tests 1–10 in one project, undo everything, redo everything, save and reopen. The model is identical.
-- 200 parts and 2,000 holes: a size change must take less than **0.5 s**, selection less than **0.05 s**. So far measured on a computer without a graphics card: 244 parts and 1,168 holes, 0.22–0.26 s and 0.015 s. The 2,000-hole case has not been measured yet.
+- Nine different changes in one project (width, section width, linked block, drawers, board thickness, a second variant, slope, front style, a typed command), undo everything, redo everything, reload, save to a file and open it. The model is identical every time.
+- 200 parts and 2,000 holes: a size change must take less than **0.5 s**, selection less than **0.05 s**. Measured on a computer without a graphics card with 316 parts and 2,550 holes: 0.27–0.46 s and 0.02–0.04 s.

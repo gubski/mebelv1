@@ -25,7 +25,7 @@ export function parseSplit(text, total) {
 export function renameKeys(m, fn) {
   const map = (o, f = fn) => { if (!o) return o; const r = {}; for (const [k, v] of Object.entries(o)) { const q = f(k); if (q) r[q] = v; } return r; };
   const two = (k) => { const [a, b] = k.split('|'), x = fn(a), y = fn(b); return x && y ? `${x}|${y}` : null; };
-  for (const f of ['paint', 'edit', 'ops', 'shape', 'doorCfg', 'names', 'own']) if (m[f]) m[f] = map(m[f]);
+  for (const f of ['paint', 'edit', 'ops', 'shape', 'doorCfg', 'names', 'own', 'plock']) if (m[f]) m[f] = map(m[f]);
   // «кто поставил» и замки: пути вида own.<ключ>.<поле>
   for (const f of ['who', 'lock']) if (m[f]) m[f] = map(m[f], (p) => { const q = /^(paint|mk|own|doorCfg|edit|part)\.([^.]+)(\..+)?$/.exec(p); if (!q || q[2][0] === '@') return p; const k = fn(q[2]); return k ? `${q[1]}.${k}${q[3] || ''}` : null; });
   if (m.mk) m.mk = map(m.mk, (k) => (k[0] === '@' ? k : fn(k)));

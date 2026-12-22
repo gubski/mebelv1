@@ -91,7 +91,7 @@ export function createOutline({ part, get, commit, note, G, X, Y, k, setPart }) 
     }
     st.live = N;
   }
-  function up(d) { const L = st.live; st.live = null; if (L) { if (tracePath(L).cross) note('Линии пересекаются: так деталь не вырезать.'); write(L); return true; } return false; }
+  function up(d) { const L = st.live; st.live = null; if (L) { if (JSON.stringify(L) === JSON.stringify(d.N)) return true; if (tracePath(L).cross) note('Линии пересекаются: так деталь не вырезать.'); write(L); return true; } return false; }
   // двойной щелчок по стороне — новая точка
   function insert(i, at) {
     const N = nodes(), a = N[i], b = N[(i + 1) % N.length], p = at ? snapTo(at, -1) : [(a.x + b.x) / 2, (a.y + b.y) / 2];

@@ -4,7 +4,9 @@ import { lang, setLang, tr } from './i18n.js';
 import { ISLAND_ENDS, ISLAND_DEFAULT, FRONT_STYLES, HANDLES, HW_SYSTEMS, BACK_MODES, exampleWardrobe, newProduct, migrate, compartment, newId, presetSection, TEXTURES, splitFinish, joinFinish, effTex, LIB_TEX_NAMES, DOOR_SYSTEMS, DOOR_MECH, HANDLE_DIRS, DECORS, BRAND_DECORS, linkDecorPhotos, FILLS, FRONTS, BASES, TOPS, PRODUCTS, SECTION_PRESETS, DEFAULT_RULES, DEFAULT_TABLE, DEFAULT_FREE, productOptions, normalizeFree, fromBasis } from './model.js';
 import { solve, setSectionWidth, setCompHeight } from './layout.js';
 import { JOINT_NAMES, JOINTS as JOINT_KINDS } from './joints.js';
-import { build, cutList, sameParts, decorInfo, slideCount, thickAx, TILT_AX } from './rules.js';
+import { keysHtml } from './keysui.js';
+import { bandEdges, bareEdges } from './verify.js';
+import { build, cutList, sameParts, similarParts, decorInfo, slideCount, thickAx, TILT_AX } from './rules.js';
 import { CORNER_NAMES, faceAxes, shapeTrace, isShaped } from './shape.js';
 import { ensureConsent, openLegal } from './legal.js';
 import { decorPal } from './decorpal.js';
@@ -33,7 +35,7 @@ import { createWorkshop } from './workshop.js';
 import { billOfMaterials, createCost } from './costs.js';
 import { createLevelUI } from './levelui.js';
 import { boxOf, coverOf, direct, emptyIn, exists as lvExists, isNode, keepOf, nid, nkey, parentOf, partsOf, pathAt, pathOf, pick } from './levels.js';
-import { brokenLocks, chain, compAt, levelOf, lockName, lockedValues, nodeName, partPatch, sectionAt, spreadPatch, stamp, summary, values } from './cfg.js';
+import { brokenLocks, brokenParts, isPartLocked, lockedParts, setPartLock, chain, compAt, levelOf, lockName, lockedValues, nodeName, partPatch, sectionAt, spreadPatch, stamp, summary, values } from './cfg.js';
 import { createDesigner, moveShelf } from './designer.js';
 import { parseRoomCommand, ROOM_EX } from './roomcmd.js';
 import { applyRoomCmd, findItem } from './roomops.js';
@@ -184,12 +186,12 @@ function leaveModule() { editing = null; m = furn; sel = []; recompute(); setTab
 // who — кто правит ('user' | 'ai'): отметка «откуда значение». Запертые значения правка изменить не может:
 // всё возвращается как было и предлагается снять замок (unlock). Если пересчёт сломался — тоже возвращаемся назад.
 function commit(fn, { who = 'user', unlock = null, blk = null } = {}) {
-  const h = H(), redo = h.redo.slice(), was = snap(), m0 = m, before = values(m), locks = m.lock ? lockedValues(m) : null, b0 = built, iss0 = new Set(issues.map((x) => x.id)), sc = LV.scope(), at0 = curKey();
+  const h = H(), redo = h.redo.slice(), was = snap(), m0 = m, before = values(m), locks = m.lock ? lockedValues(m) : null, held = m.plock ? lockedParts(m, built.parts) : null, b0 = built, iss0 = new Set(issues.map((x) => x.id)), sc = LV.scope(), at0 = curKey();
   const back = () => { h.undo.pop(); h.redo.push(...redo); restore(was); recompute(); render(); };
   pushUndo();
   let extra, paths = [];
   try {
-    if (unlock) for (const p of unlock) if (m.lock) delete m.lock[p];
+    if (unlock) for (const p of unlock) if (p[0] === '#') setPartLock(m, Object.keys(m.plock || {}).filter((k) => `#${m.plock[k]}` === p), false); else if (m.lock) delete m.lock[p];
     extra = fn(m) || [];
     if (m === m0) {
       paths = stamp(m, before, who);
@@ -204,10 +206,10 @@ function commit(fn, { who = 'user', unlock = null, blk = null } = {}) {
     console.error(e); back();
     showNote(`Не получилось: ${e.message || e}. Всё осталось как было.`); return false;
   }
-  const broken = locks && m === m0 ? brokenLocks(m, locks) : [];
-  if (broken.length) {
-    const names = broken.map((p) => lockName(m, p));
-    back(); showLocked(names, () => commit(fn, { who, unlock: broken, blk })); return false;
+  const broken = locks && m === m0 ? brokenLocks(m, locks) : [], bp = held && m === m0 ? brokenParts(m, held, built.parts) : [];
+  if (broken.length || bp.length) {
+    const names = broken.map((p) => lockName(m, p)); broken.push(...bp.map((q) => `#${q.id}`));
+    back(); names.push(...bp.map((q) => labelOf(q.key))); showLocked(names, () => commit(fn, { who, unlock: [...(unlock || []), ...broken], blk })); return false;
   }
   // правка копии связанного блока: закрытые настройки меняются у всех копий или копию отвязывают
   const stray = m === m0 && m.blocks ? strayed(m) : [];
@@ -1198,7 +1200,8 @@ function treeHtml() {
   const hid = EU.S.hidden, off = (keys) => keys.length > 0 && keys.every((k) => hid.has(k));
   const eye = (keys, at) => `<button class="tr-eye" data-act="tr-eye" ${at} aria-pressed="${off(keys)}" title="${off(keys) ? 'Показать в 3D' : 'Скрыть в 3D'}" aria-label="${off(keys) ? 'Показать в 3D' : 'Скрыть в 3D'}">${off(keys) ? EYE_OFF : EYE}</button>`;
   const field = (id, val) => `<input class="tr-ren" data-ren="${esc(id)}" value="${esc(val)}" maxlength="60" aria-label="Новое название">`;
-  const row = (g, it, i) => (renaming === `p:${it.id}` ? field(renaming, it.label) : `<div class="tr-r ${off(it.keys) ? 'off' : ''}"><button class="tr-it" data-act="tr-sel" data-g="${esc(g.id)}" data-i="${i}" data-ren-id="p:${esc(it.id)}" aria-pressed="${isOn(it)}" title="Двойной щелчок или F2 — переименовать"><span>${esc(it.label)}</span></button>${eye(it.keys, `data-g="${esc(g.id)}" data-i="${i}"`)}</div>`);
+  const lk = (it) => (it.keys.length && it.keys.some((k) => isPartLocked(m, k)) ? `<span class="tr-lock" title="Деталь заперта">${PLOCK(true)}</span>` : '');
+  const row = (g, it, i) => (renaming === `p:${it.id}` ? field(renaming, it.label) : `<div class="tr-r ${off(it.keys) ? 'off' : ''}"><button class="tr-it" data-act="tr-sel" data-g="${esc(g.id)}" data-i="${i}" data-ren-id="p:${esc(it.id)}" aria-pressed="${isOn(it)}" title="Двойной щелчок или F2 — переименовать"><span>${esc(it.label)}</span></button>${lk(it)}${eye(it.keys, `data-g="${esc(g.id)}" data-i="${i}"`)}</div>`);
   // секция: полки и отсеки сверху вниз, внутри отсека — ящики, детали и вложенные секции
   const curN = nkey(node);
   const branch = (g, sec) => {
@@ -1239,6 +1242,7 @@ function constrHtml() {
   const thk = (l, k) => `<div class="thk"><span>${l}</span><span class="seg" role="group" aria-label="${l}, мм">${[16, 18, 22].map((v) => `<button data-act="thk" data-k="${k}" data-v="${v}" aria-pressed="${r[k] === v}">${v}</button>`).join('')}</span><input type="text" inputmode="decimal" data-act="thk-in" data-k="${k}" value="${mm(r[k])}" aria-label="${l}: своя толщина, мм"></div>`;
   return `<div class="thks"><span class="cap">Толщина плиты, мм</span>${thk('Корпус', 't')}${thk('Фасады', 'tFront')}${thk('Ящики', 'tBox')}</div>
     <div class="dims two">${numIn('Кромка на видимых краях', 'edgeVisible', r.edgeVisible)}${numIn('Кромка на скрытых краях', 'edgeHidden', r.edgeHidden)}</div>
+    ${bandHtml()}
     <div class="dims two">
       <label>Основание<select data-act="rule-s" data-k="base">${opt(BASES, r.base)}</select></label>
       ${r.base === 'plinth' ? numIn('Высота цоколя', 'plinth', r.plinth) : ['legs', 'clip', 'wheels'].includes(r.base) ? numIn('Высота опор', 'legH', r.legH) : '<span></span>'}
@@ -1373,7 +1377,7 @@ function selHtml() {
   if (!one) {
     return `${cap('Выбрано')}<h2 class="ins-h">${plural(ps.length, 'деталь', 'детали', 'деталей')}</h2>
       <p class="ins-sub">${Object.entries(counts).map(([k, v]) => `${esc(k)} × ${v}`).join(', ')}<br>Площадь: ${n1(area)} м²</p>
-      ${doorHtml(ps)}${flatHtml(ps)}${cap('Покрасить выбранные')}<div class="sel-paint">${pal}</div>
+      ${lockHtml(ps)}${doorHtml(ps)}${flatHtml(ps)}${cap('Покрасить выбранные')}<div class="sel-paint">${pal}</div>
       <div class="row2"><button data-act="tpl-block">Сохранить блок как шаблон</button></div><div class="row2"><button data-act="sel-clear">Снять выделение</button></div>`;
   }
   const sh = SHELF.exec(one.key), y = Math.round(one.box[1]);
@@ -1382,13 +1386,34 @@ function selHtml() {
     ? `<label class="ins-v ed"><span>Высота от пола</span><input type="number" step="1" data-act="shelf-y" data-s="${esc(sh[1])}" data-c="${sh[2]}" value="${y}" title="Полка встанет на эту высоту, отсеки пересчитаются"></label>`
     : valBox('Высота от пола', y);
   return `${cap('Выбрано')}<h2 class="ins-h">${esc(labelOf(one.key))}</h2><p class="ins-sub">${esc(where)}</p>
-    ${LV.scopeHtml()}${EU.partHtml(one)}${LV.partExtra(one)}${sh && m.type === 'cabinet' ? `<div class="ins-grid2">${yBox}</div>` : ''}
+    ${lockHtml(ps)}${LV.scopeHtml()}${EU.partHtml(one)}${LV.partExtra(one)}${sh && m.type === 'cabinet' ? `<div class="ins-grid2">${yBox}</div>` : ''}
     ${cap('Материал')}
     <details class="more ins-mat"><summary><span class="ins-sw" style="background:${one.color}"></span><span class="ins-mn"><b>${esc(one.decorName)}</b><small>${esc(matName(one))} · ${one.T} мм${one.painted ? ' · покрашена отдельно' : ''}</small></span></summary><div class="more-in sel-paint">${pal}${one.painted || m.mk?.[one.key] ? '<button data-act="sel-unpaint">Вернуть материал изделия</button>' : ''}</div></details>
     <div class="ins-rows">${one.note ? `<div class="ins-row"><span>Примечание</span><b>${esc(one.note)}</b></div>` : ''}</div>
     <div class="row2"><button class="pri" data-act="show-part" data-k="${esc(one.key)}" title="Чертёж детали: отверстия, вырезы, пазы, перфорация, фурнитура">Обработать деталь</button></div>
-    ${jointsHtml(one)}${doorHtml(ps)}${shapeHtml(one)}${cutUpHtml(one)}
+    ${jointsHtml(one)}${doorHtml(ps)}${shapeHtml(one)}${cutUpHtml(one)}${simHtml(one)}
     <div class="row2">${simple() ? '' : `<button data-act="show-part" data-k="${esc(one.key)}">Во вкладке «Детали»</button>`}<button data-act="sel-clear">Снять выделение</button></div>`;
+}
+// Замок на детали и «Выбрать похожие»
+const PLOCK = (on) => `<svg viewBox="0 0 16 16" aria-hidden="true"><rect x="3.5" y="7" width="9" height="6.5" rx="1.5"/><path d="${on ? 'M5.500 7V5a2.500 2.500 0 0 1 5 0v2' : 'M5.500 7V4.500a2.500 2.500 0 0 1 4.800-1'}"/></svg>`;
+function lockHtml(ps) {
+  const on = ps.every((p) => isPartLocked(m, p.key));
+  return `<div class="plk"><button data-act="part-lock" aria-pressed="${on}" title="Размер, место, кромка и обработка не изменятся, пока замок не снят. Клавиша L">${PLOCK(on)}<span>${on ? 'Деталь заперта' : ps.length > 1 ? 'Запереть детали' : 'Запереть деталь'}</span></button></div>`;
+}
+function simHtml(one) {
+  const sim = [['type', 'Того же вида'], ['size', 'Того же размера'], ['mat', 'Из того же материала']].map(([k, n]) => [k, n, similarParts(built.parts, one, k).length]).filter((x) => x[2] > 1);
+  return `${sim.length ? `<div class="sim"><span class="cap">Выбрать похожие</span>${sim.map(([k, n, c]) => `<button data-act="sel-sim" data-v="${k}"><span>${n}</span><i>${c}</i></button>`).join('')}</div>` : ''}`;
+}
+function toggleLock(keys) {
+  if (!keys.length) return;
+  const on = !keys.every((k) => isPartLocked(m, k)); commit((mm) => setPartLock(mm, keys, on), { unlock: on ? null : keys.map((k) => `#${m.plock?.[k]}`) });
+  showNote(on ? 'Заперто: размер, место и обработка не изменятся.' : 'Замок снят.');
+}
+// Кромка на все видимые края одной кнопкой (боксы ящиков со скрытой кромкой не трогаем)
+const thinEdges = () => bareEdges(m, built.parts, +m.rules.edgeVisible || 1).filter((x) => x.p.group !== 'Ящики' || x.p.mat === 'front');
+function bandHtml() {
+  const n = thinEdges().length, e = +m.rules.edgeVisible || 1;
+  return n ? `<div class="row2"><button data-act="band-all" title="Края, которые видно снаружи и у которых кромки нет или она тоньше">На все видимые края: кромка ${mm(e)} мм, краёв ${n}</button></div>` : `<p class="hint">Все видимые края с кромкой, ${mm(e)} мм.</p>`;
 }
 // «Разрезать»: одна деталь → две или больше; «Соединить» и «Склеить» — для нескольких выбранных
 const splitSt = { dir: 'h', n: 2, at: '' };
@@ -1989,6 +2014,10 @@ document.addEventListener('click', (e) => {
   if (a === 'go-make') goWsp('make'); if (a === 'versions') VER.open();
   if (a === 'tr-lv') selectKey(nkey(el.dataset.n));
   if (a === 'blk-all' || a === 'blk-off') { const f = blkRun; blkRun = null; hideToast(); f?.(a === 'blk-all' ? 'all' : 'off'); }
+  if (a === 'part-lock') toggleLock(sel);
+  if (a === 'sel-sim') { const p = selParts()[0]; if (p) setSel(similarParts(built.parts, p, el.dataset.v).map((x) => x.key)); }
+  if (a === 'band-all') { const n = thinEdges().length; if (commit((mm) => { bandEdges(mm, thinEdges(), +mm.rules.edgeVisible || 1); })) showNote(`Кромка поставлена на края: ${n}.`); }
+  if (a === 'keys') openModal('Горячие клавиши', keysHtml());
   if (a === 'unlock-run') { const f = unlockRun; unlockRun = null; hideToast(); f?.(); }
   if (a === 'chg-show') { selectKey(null); view.select(built.parts.filter((p) => chgKeys.includes(p.key)).map((p) => p.id)); }
   if (a === 'depth-eng') { if (simple()) setMode('full'); if (!sel.length) { const k = curKey(), p = k ? partsOf(m, built, k)[0] : built.parts[0]; if (p) setSel([p.key]); } setTab('parts'); }
@@ -2519,6 +2548,7 @@ document.addEventListener('change', (e) => {
 $('#undo').onclick = () => step(-1);
 $('#redo').onclick = () => step(1);
 document.addEventListener('keydown', (e) => {
+  if (e.key === 'F1' || (e.key === '?' && !['INPUT', 'SELECT', 'TEXTAREA'].includes(document.activeElement?.tagName))) { e.preventDefault(); if (modal.hidden) openModal('Горячие клавиши', keysHtml()); return; }
   if (modal.hidden && EU.key(e)) return;
   if (modal.hidden && tab === 'parts' && PU.key(e)) { e.preventDefault(); return; }
   if (e.key === 'Escape' && view.cancelKnob()) { syncKnobs(); return; }
@@ -2528,6 +2558,7 @@ document.addEventListener('keydown', (e) => {
   const typing = ['INPUT', 'SELECT', 'TEXTAREA'].includes(document.activeElement?.tagName);
   // Esc — на уровень выше, с уровня изделия — снять выбор
   if (e.key === 'Escape' && modal.hidden && (sel.length || node) && !view.isHolo()) { const k = curKey(); if (m.type === 'cabinet' && tab === 'asm' && k) selectKey(parentOf(m, k)); else if (tab === 'asm' && node) selectKey(null); else setSel([]); }
+  if (e.code === 'KeyL' && !typing && !e.ctrlKey && !e.metaKey && !e.altKey && modal.hidden && tab === 'asm' && sel.length) { e.preventDefault(); toggleLock(sel); return; }
   if (e.code === 'KeyO' && !typing && !e.ctrlKey && !e.metaKey && !e.altKey && modal.hidden && tab === 'asm' && !objIt()) {
     // открыть выбранную дверь или ящик (секцию — все её двери), без выбора — всё
     const ids = openIds();
@@ -2804,6 +2835,7 @@ const files = createFiles($('#files'), {
   head: () => ({ title: 'Интерфейс', sub: `${lang === 'en' ? 'English' : 'Русский'} · ${document.body.classList.contains('dark') ? 'тёмная тема' : 'светлая тема'} · ${simple() ? 'простой режим' : 'полный режим'}`, html: `<div class="set-ui">
     <div class="set-row"><b>Язык</b><span class="seg"><button data-act="lang" aria-pressed="${lang !== 'en'}"${lang !== 'en' ? ' disabled' : ''}>Русский</button><button data-act="lang" aria-pressed="${lang === 'en'}"${lang === 'en' ? ' disabled' : ''}>English</button></span></div>
     <div class="set-row"><b>Стандарты мастерской</b><button data-std="open">Открыть…</button></div>
+    <div class="set-row"><b>Горячие клавиши</b><button data-act="keys">Показать…</button></div>
     <div class="set-row"><b>Тема</b><span class="seg"><button data-set-theme="light" aria-pressed="${!document.body.classList.contains('dark')}">Светлая</button><button data-set-theme="dark" aria-pressed="${document.body.classList.contains('dark')}">Тёмная</button></span></div>
     <div class="set-row"><b>Режим</b><span class="seg"><button data-mode="simple" aria-pressed="${simple()}">Простой</button><button data-mode="full" aria-pressed="${!simple()}">Полный</button></span>
       <span class="fl-dim">Простой — только главное. Полный — покраска отдельных деталей, правила, фиксация размеров.</span></div>

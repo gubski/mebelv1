@@ -69,6 +69,7 @@ export function applySlope(m, c, { hinges, hingeAt }) {
         const cfg = m.doorCfg?.[p.key] || {}, n = p.hy ? p.hy.filter((v) => v <= hs - 30).length : cfg.hn > 0 ? p.hinges : hinges(p, hs), own = c.owned.get(p.key) || [], rec = own.find(([k]) => /^Петля/.test(k));
         if (rec && n !== rec[1]) { c.hardware[rec[0]] += n - rec[1]; rec[1] = n; }
         const x = p.hinge === 'r' ? xr : xl, mate = !p.hy && hung.find((q) => Math.abs(q.x - x) < 40 && Math.abs(q.y - b[1]) < 1 && q.n === n && Math.abs(q.hs - hs) < 12);
+        if (p.need) { p.need = hinges(p, hs); p.byH = Math.min(p.byH || p.need, hinges({ ...p, kg: 0 }, hs)); }
         p.hinges = n; p.hy = p.hy ? p.hy.filter((v) => v <= hs - 30) : mate ? mate.hy : hingeAt({}, hs, n); // у двух дверей на одной перегородке петли на одной высоте
         hung.push({ x, y: b[1], n, hs, hy: p.hy });
         if (hs < 0.5 * hh) c.warnings.push(`«${p.name}» под скатом висит на короткой стороне (${Math.round(hs)} мм) — перевесьте петли на высокую.`);

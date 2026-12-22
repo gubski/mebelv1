@@ -175,6 +175,20 @@ export function setLock(m, path, on) {
 export const lockedValues = (m) => new Map(Object.keys(m.lock || {}).map((p) => [p, J(getPath(m, p))]));
 // Какие запертые значения правка изменила бы: [путь]. Сам замок снят этой же правкой — можно.
 export const brokenLocks = (m, before) => [...before].filter(([p, v]) => m.lock?.[p] && J(getPath(m, p)) !== v).map(([p]) => p);
+// Замок на детали целиком: m.plock[ключ] = номер замка. Заперты размер, место, кромка, форма и обработка (цвет — нет).
+// Номер нужен, чтобы узнать деталь после добавления секции, когда ключи сдвигаются.
+export const isPartLocked = (m, key) => !!m.plock?.[key];
+export function setPartLock(m, keys, on) {
+  for (const k of keys) if (on) { const L = (m.plock ||= {}); L[k] ||= Math.max(0, ...Object.values(L)) + 1; } else if (m.plock) delete m.plock[k];
+  if (m.plock && !Object.keys(m.plock).length) delete m.plock;
+}
+const partSig = (m, p) => J([p.box.map((v) => Math.round(v * 10) / 10), p.T, p.edges, p.tilt || 0, m.shape?.[p.key] || 0, m.ops?.[p.key] || 0]);
+export const lockedParts = (m, parts) => new Map(parts.filter((p) => m.plock?.[p.key]).map((p) => [m.plock[p.key], { key: p.key, sig: partSig(m, p) }]));
+// Какие запертые детали правка сдвинула, изменила или убрала: [{ id, key — прежний ключ }]
+export function brokenParts(m, before, parts) {
+  const ids = new Set(Object.values(m.plock || {})), now = lockedParts(m, parts), freed = new Set([...before].filter(([id, q]) => !ids.has(id) && parts.some((p) => p.key === q.key)).map(([id]) => id));
+  return [...before].filter(([id, q]) => !freed.has(id) && now.get(id)?.sig !== q.sig).map(([id, q]) => ({ id, key: q.key }));
+}
 export function lockName(m, path) {
   const [a, b, c] = seg(path);
   if (a === 'W' || a === 'H' || a === 'D') return { W: 'Ширина изделия', H: 'Высота изделия', D: 'Глубина изделия' }[a];

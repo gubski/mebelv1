@@ -9,7 +9,7 @@ import { mismatches, HINGES } from './compat.js';
 import { compAt, nodeName, rulesAt, sectionAt, setOwn } from './cfg.js';
 import { spliceSections, spliceComps } from './divide.js';
 import { build, slideCount, contact, overlap } from './rules.js';
-import { verify } from './verify.js';
+import { bandEdges, verify } from './verify.js';
 import { MAX_DOOR_KG } from './hinges.js';
 import { slideBlocked } from './swing.js';
 import { deleteParts } from './partops.js';
@@ -121,7 +121,7 @@ export function checkWorkshop(m, built, add) {
   if (be.length) {
     const e = +m.rules.edgeVisible || 1;
     add({ id: 'bare-edge', keys: [...new Set(be.map((x) => x.p.key))], text: `Видимые края без кромки: ${be.length} — ${some(be.map((x) => nameOf(x.p)))}.`, why: 'На открытом торце плиты видна стружка, и он набирает влагу.',
-      fixes: [{ label: `Поставить кромку ${mm(e)} мм`, apply: (m) => { for (const x of be) { const o = ((m.edit ||= {})[x.p.key] ||= {}); o.edges = [0, 1, 2, 3].map((i) => (i === x.i ? e : o.edges?.[i] ?? null)); } } }] });
+      fixes: [{ label: `Поставить кромку ${mm(e)} мм`, apply: (m) => { bandEdges(m, be, e); } }] });
   }
   // обработка мимо детали или разрезавшая её
   for (const p of built.parts) {
