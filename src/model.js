@@ -502,7 +502,7 @@ export function fromBasis(r) {
   const m = newProduct('free', { empty: true });
   const colors = r.colors || {};
   m.name = r.name;
-  m.free = r.parts.map((p) => { const fp = freePart(JSON.parse(JSON.stringify(p))); delete fp.T; if (colors[p.matName]) m.paint[fp.id] = colors[p.matName]; return fp; });
+  m.free = r.parts.map((p) => { const { shape, ops, ...q } = JSON.parse(JSON.stringify(p)), fp = freePart(q); delete fp.T; if (shape) (m.shape ||= {})[fp.id] = shape; if (ops) (m.ops ||= {})[fp.id] = ops; if (colors[p.matName]) m.paint[fp.id] = colors[p.matName]; return fp; });
   m.hwFree = Object.entries(r.hardware).map(([name, n]) => ({ name, n }));
   m.basisHw = true;
   // всё остальное из файла Базиса — для экспорта обратно без потерь

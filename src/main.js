@@ -2505,8 +2505,9 @@ async function openBasis(f) {
     const hwN = Object.values(r.hardware).reduce((a, b) => a + b, 0);
     openModal('Открыт файл Базиса', `<p><b>${esc(r.name)}</b>${r.app ? ` · Базис ${esc(r.app)}` : ''}</p>
       <dl class="kv"><dt>Панелей</dt><dd>${rp.panels}</dd><dt>Позиций</dt><dd>${arts}</dd><dt>Дверей на петлях</dt><dd>${rp.doors}</dd><dt>Фурнитура</dt><dd>${hwN} шт., ${Object.keys(r.hardware).length} наименований</dd><dt>Материалы</dt><dd>${[...new Set(r.parts.map((p) => p.matName))].map(esc).join('<br>')}</dd></dl>
-      ${rp.shaped ? `<p class="hint">Фигурных деталей (вырезы, скругления): ${rp.shaped}. Здесь они показаны прямоугольником по габариту, в раскрое — с габаритными размерами.</p>` : ''}
-      ${rp.rotated ? `<p class="hint">Деталей под углом: ${rp.rotated} — показаны по габариту.</p>` : ''}
+      ${rp.shaped ? `<p class="hint">Фигурных деталей (вырезы, скругления): ${rp.shaped}.</p>` : ''}
+      ${rp.rotated ? `<p class="hint">Деталей под углом: ${rp.rotated}.</p>` : ''}
+      ${rp.kept ? `<p class="hint">Сложных пазов: ${rp.kept}. На 3D-модели их не видно, но в Базис они вернутся без изменений.</p>` : ''}
       <p class="hint">Изделие открыто как «своё»: детали можно двигать во вкладке «С нуля», спецификация и раскрой — справа и в «Мастерской». Обратно в Базис — «Экспорт → Базис-Мебельщик».</p>
       <div class="row2"><button data-act="close" class="pri">Готово</button></div>`);
   } catch (err) { alertBox(`Не удалось открыть файл Базиса: ${err.message}`); }
@@ -2522,7 +2523,7 @@ async function quoteImg(v) {
   } catch (e) { return ''; }
 }
 // снимок 3D 256×256 для картинки в файле Базиса
-async function thumbPng() {
+async function thumbPng(view) {
   try {
     const img = new Image();
     img.src = view.snapshot();
@@ -2536,10 +2537,20 @@ async function thumbPng() {
   } catch (e) { return undefined; }
 }
 async function exportBasis() {
-  const raw = await getSide(m.b3dRef);
-  if (m.b3dRef && !raw) showNote('Фурнитура и штанги из исходного файла Базиса не найдены в этом браузере — в файл уйдут только детали. Откройте исходный .b3d заново, чтобы перенести всё.');
-  const bytes = modelToB3D(m, built, { thumbnail: await thumbPng(), cutRows: cutList(built.parts), side: raw ? unpackSide(raw) : null });
-  download(`${safe()}.b3d`, new Blob([bytes], { type: 'application/octet-stream' }));
+  const o = outOf(), rep = {}, order = orderRows(o.pieces), cutRows = cutList(o.parts), thumbnail = await thumbPng(o.room ? rview : view);
+  let bytes, noSide = false;
+  if (o.room) { const { W, H, D } = RM.room; bytes = modelToB3D({ name: o.name, W, H, D }, RB, { thumbnail, cutRows, order, report: rep }); }
+  else {
+    const raw = await getSide(m.b3dRef); noSide = !!m.b3dRef && !raw;
+    bytes = modelToB3D(m, built, { thumbnail, cutRows, side: raw ? unpackSide(raw) : null, order, report: rep });
+  }
+  await download(`${o.name.replace(/[^\p{L}\p{N}_-]+/gu, '_')}.b3d`, new Blob([bytes], { type: 'application/octet-stream' }));
+  const row = (k, v) => (v ? `<dt>${k}</dt><dd>${v}</dd>` : '');
+  openModal('Файл для Базиса записан', `<dl class="kv">${row('Панелей', rep.panels)}${row('Гнутых деталей', rep.profiles)}${row('Фигурных и наклонных', rep.shaped)}${row('Пазов и карманов', rep.cuts)}${row('Строк фурнитуры в смете', rep.hardware)}</dl>
+    <p class="hint">Контуры, вырезы, пазы, кромка, волокна и материалы уже в модели. Петли, направляющие и стяжки записаны списком в смету: поставьте их в Базисе из своей базы, присадка появится вместе с ними.</p>
+    ${rep.lost.length ? `<p class="hint"><b>Не передалось:</b></p><ul class="hint">${rep.lost.slice(0, 12).map((t) => `<li>${esc(tr(t))}</li>`).join('')}</ul>` : ''}
+    ${noSide ? '<p class="hint">Фурнитура и штанги из исходного файла Базиса не найдены в этом браузере — в файл уйдут только детали. Откройте исходный .b3d заново, чтобы перенести всё.</p>' : ''}
+    <div class="row2"><button data-act="close" class="pri">Готово</button></div>`);
 }
 
 setDownloadError((msg) => alertBox(msg));

@@ -78,7 +78,7 @@ export function freeInspector(m, built, st) {
   return `<div class="dz-head"><h2>${esc(p.name)}</h2>
       <p class="hint">${p.art ? `Позиция № ${esc(p.art)} · ` : ''}${p.role === 'door' ? `дверь, петли ${p.hinge === 'r' ? 'справа' : 'слева'}` : FREE_MATS[p.mat] || ''}</p></div>
     <div class="dz-blk"><h3>Размеры, мм</h3><dl class="kv"><dt>Длина</dt><dd>${R(d.L)}</dd><dt>Ширина</dt><dd>${R(d.Wd)}</dd><dt>Толщина</dt><dd>${R(d.T)}</dd></dl>
-      ${p.shaped ? '<p class="hint">Фигурная деталь (вырез или скругление) — здесь показана по габариту.</p>' : ''}</div>
+      </div>
     <div class="dz-blk"><h3>Материал</h3><div class="df-mat"><b>${esc(p.matName || FREE_MATS[p.mat] || '—')}</b></div></div>
     <div class="dz-blk"><h3>Кромка, мм</h3><table class="df-edges">${edges}</table><p class="hint">Д — длинные стороны, Ш — короткие.</p></div>
     <div class="dz-blk"><h3>Положение, мм</h3><div class="dims">${pos.map(([n, i, hint]) => `<label title="${hint}">${n}<input type="number" step="any" data-dfp="${i}" value="${R(p.box[i])}"></label>`).join('')}</div>

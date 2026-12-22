@@ -119,7 +119,7 @@ const QUARTERS = (() => {
   return out;
 })();
 // q = наклон ∘ четверть-обороты: четверти меняют саму коробку, остаток хранится как наклон
-function splitQ(q) {
+export function splitQ(q) {
   let best = QUARTERS[0], bd = -1;
   for (const g of QUARTERS) { const d = Math.abs(g.reduce((s, v, i) => s + v * q[i], 0)); if (d > bd + 1e-9) { bd = d; best = g; } }
   let r = qmul(q, qinv(best)); if (r[3] < 0) r = r.map((v) => -v);
