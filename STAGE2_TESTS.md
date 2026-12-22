@@ -34,7 +34,7 @@ Doors overlap by 30 mm. Door width = (width + 30 × (doors − 1)) ÷ doors.
 
 - To build: a drawer that stands behind the place where two doors overlap cannot come out fully. The app must name the drawer and offer to move it.
 
-## 3. L-shaped kitchen with one worktop — to build
+## 3. L-shaped kitchen with one worktop — passes
 
 Back wall 3000: corner 900, sink 800, dishwasher 600, drawers 700. Left wall 2000: corner 900, oven 600, base unit 500.
 
