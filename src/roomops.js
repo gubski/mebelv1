@@ -1,6 +1,7 @@
 // Правки помещения по команде (строка команд; позже — и ИИ-помощник). Чистые функции: меняют переданное помещение R.
 // applyRoomCmd(R, c, { sel, rows, alt, decors, room }) → { ok, sel?, note? } | { err }
-import { addItem, dimsOf, itemName, wallLen, spanOf, snapU, nextSpot, spotOn, blockedOn, itemBox, itemFrom, WALLS } from './room.js';
+import { addItem, dimsOf, itemName, wallLen, spanOf, snapU, nextSpot, spotOn, blockedOn, itemBox, itemFrom, wallName, wallOf } from './room.js';
+import { resizeRoom } from './walls.js';
 import { newId } from './model.js';
 import { bestBy } from './roomcmd.js';
 import { findDecor } from './commands.js';
@@ -48,7 +49,7 @@ export function applyRoomCmd(R, c, { sel = null, rows = [], alt = () => [], deco
   if (c.t === 'room') {
     for (const k of ['W', 'D', 'H']) if (c[k] != null) {
       if (!(c[k] >= 600 && c[k] <= 20000)) return { err: 'Размер комнаты — в миллиметрах, от 600 до 20 000.' };
-      R.room[k] = Math.round(c[k]);
+      const err = k === 'H' ? (R.room.H = Math.round(c.H), '') : resizeRoom(R, k, Math.round(c[k])); if (err) return { err };
     }
     return { ok: 1 };
   }
@@ -88,7 +89,7 @@ export function applyRoomCmd(R, c, { sel = null, rows = [], alt = () => [], deco
     }
     if (c.wall) {
       const s = spotOn(R, { ...item, wall: c.wall }, c.wall);
-      if (!s) return { err: `${WALLS[c.wall]}: нет свободного места.` };
+      if (!s) return { err: `${wallName(R, c.wall)}: нет свободного места.` };
       Object.assign(item, s);
       return { ok: 1, sel: item.id };
     }
@@ -117,10 +118,10 @@ export function copyItem(R, src) {
 }
 // Поворот: модуль у стены при повороте отходит от неё и становится свободным на том же месте
 export function rotItem(R, it, deg) {
-  if (it.wall !== 'free') toFree(R, it, { b: 0, l: 90, r: 270, f: 180 }[it.wall] || 0);
+  if (it.wall !== 'free') toFree(R, it);
   it.rot = ((it.rot || 0) + deg + 360) % 360;
 }
-export function toFree(R, it, rot = 0) {
+export function toFree(R, it, rot = it.wall === 'free' ? it.rot || 0 : wallOf(R, it.wall).r) {
   const b = itemBox(R, it);
-  it.cx = b[0] + b[3] / 2; it.cz = b[2] + b[5] / 2; it.rot = rot; it.wall = 'free';
+  it.cx = b[0] + b[3] / 2; it.cz = b[2] + b[5] / 2; it.rot = rot; it.wall = 'free'; delete it.niche;
 }

@@ -20,6 +20,9 @@ import { FullScreenQuad } from 'three/examples/jsm/postprocessing/Pass.js';
 import { WebGLPathTracer, DenoiseMaterial } from 'three-gpu-pathtracer';
 import { GLTFExporter } from 'three/examples/jsm/exporters/GLTFExporter.js';
 import { texSet, boxUV, SURFACE } from './textures.js';
+import { TILE } from './texgen.js';
+import { grow, insidePoly, isPoly, linkOf, wallAt, wallIds, wallOf } from './walls.js';
+import { MARKS, isRound } from './wallmarks.js';
 import { modelNow, loadModel, placeModel } from './assets.js';
 import { thingObject } from './things3d.js';
 import { APPL_THING, isThing } from './things.js';
@@ -102,14 +105,15 @@ export function createView(host, { onPick, onHolo = () => {}, onMove = () => {},
       const { W: RW, H: RH, D: RD } = R.room, win = day ? (R.openings || []).find((o) => o.kind === 'window') : null;
       if (win) {
         const c = win.u + win.w / 2, out = 3.2, up = (win.y + win.h) * S + 2.2;
-        const pos = { b: [(c - RW / 2) * S + 0.9, up, -RD / 2 * S - out], l: [-RW / 2 * S - out, up, (RD - c - RD / 2) * S + 0.9], r: [RW / 2 * S + out, up, (c - RD / 2) * S - 0.9] }[win.wall];
-        if (pos) sun.position.set(...pos);
+        const w = wallOf(R, win.wall), [wx, wz] = wallAt(R, win.wall, c), sh = win.wall === 'b' ? 0.9 : -0.9;
+        sun.position.set((wx - RW / 2) * S - w.n[0] * out + w.t[0] * sh, up, (wz - RD / 2) * S - w.n[1] * out + w.t[1] * sh);
       } else sun.position.set(RW * S * 0.3, RH * S * 2, RD * S * 1.2);
       if (night) {
         // потолочные светильники сеткой ~1,5 м, чуть ниже потолка
         const nx = Math.max(1, Math.round(RW / 1600)), nz = Math.max(1, Math.round(RD / 1600));
         for (let i = 0; i < nx; i++) for (let j = 0; j < nz; j++) {
           const x = ((i + 0.5) / nx - 0.5) * RW * S, z = ((j + 0.5) / nz - 0.5) * RD * S, y = (RH - 30) * S;
+          if (isPoly(R) && !insidePoly(R.room.pts, x / S + RW / 2, z / S + RD / 2)) continue;
           const pl = new THREE.PointLight('#ffe4c4', 9, 0, 2); pl.position.set(x, y - 0.06, z); rig.add(pl);
           const disc = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, 0.02, 24), lampMat); disc.position.set(x, y, z); rig.add(disc);
         }
@@ -920,38 +924,63 @@ export function createView(host, { onPick, onHolo = () => {}, onMove = () => {},
   // стены стоят на WG мм за границей комнаты: иначе грань стены и задняя/боковая стенка шкафа
   // в одной плоскости и мерцают (кажется, что шкаф «влез» в стену)
   const WG = 2;
-  // стена из кусков вокруг проёмов. wall: b, l, r (передняя не рисуется — оттуда смотрим)
-  function drawWall(R, wall, len, ops, H, T) {
-    const pieces = [], sorted = ops.filter((o) => o.wall === wall).sort((a, b) => a.u - b.u);
-    let u = 0;
-    for (const o of sorted) {
-      if (o.u > u) pieces.push([u, 0, o.u - u, H]);
-      const oy0 = o.kind === 'window' ? o.y : 0, oy1 = Math.min(H, oy0 + o.h);
-      if (oy0 > 0) pieces.push([o.u, 0, o.w, oy0]);
-      if (oy1 < H) pieces.push([o.u, oy1, o.w, H - oy1]);
-      if (o.kind === 'window') pieces.push({ glass: [o.u, oy0, o.w, oy1 - oy0] });
-      u = Math.max(u, o.u + o.w);
+  // стена из кусков вокруг проёмов — в своей системе: x вдоль стены, z внутрь комнаты (как у модулей)
+  let wallGs = []; // { g, w } — стены, за которыми стоит камера, не рисуются
+  const T = 80;
+  function wallGroup(R, w) { const { W: RW, D: RD } = R.room, g = new THREE.Group(); g.position.set((w.a[0] - RW / 2) * S, 0, (w.a[1] - RD / 2) * S); g.rotation.y = (w.r * Math.PI) / 180; shell.add(g); return g; }
+  const plaster = (g, x, y, z, w, h, d) => { const m = box(w, h, d, wallMat, { kind: 'plaster', org: [x, y, 0], grain: 1 }); m.position.set((x + w / 2) * S, (y + h / 2) * S, (z + d / 2) * S); g.add(m); return m; };
+  function drawWall(R, id, H) {
+    const w = wallOf(R, id), g = wallGroup(R, w), len = w.len, front = w.n[1] < -0.3;
+    // куски без проёмов: по высотам каждого столбца (проёмы могут стоять один над другим)
+    const O = R.openings.filter((o) => o.wall === id).map((o) => { const y0 = o.kind === 'window' || o.kind === 'niche' ? Math.min(H, o.y || 0) : 0; return { ...o, a: Math.max(0, o.u), b: Math.min(len, o.u + o.w), y0, y1: Math.min(H, y0 + o.h) }; }).filter((o) => o.b > o.a && o.y1 > o.y0);
+    const us = [...new Set([0, len, ...O.flatMap((o) => [o.a, o.b])])].sort((a, b) => a - b), top = H - (w.i % 2) * 0.5; // верх соседних стен не в одной плоскости
+    for (let i = 0; i < us.length - 1; i++) {
+      const [a, b] = [us[i], us[i + 1]]; if (b - a < 0.5) continue;
+      let y = 0; for (const o of O.filter((q) => q.a < b - 0.1 && q.b > a + 0.1).sort((p, q) => p.y0 - q.y0)) { if (o.y0 > y + 0.5) plaster(g, a, y, -T - WG, b - a, o.y0 - y, T); y = Math.max(y, o.y1); }
+      if (y < top - 0.5) plaster(g, a, y, -T - WG, b - a, top - y, T);
     }
-    if (u < len) pieces.push([u, 0, len - u, H]);
-    const { W: RW, D: RD } = R.room;
-    // (u, y) на стене → центр в сцене
-    const place = (mesh, [pu, py, pw, ph], depth, inset = -WG) => {
-      const cu = pu + pw / 2, cy = py + ph / 2;
-      if (wall === 'b') mesh.position.set((cu - RW / 2) * S, cy * S, (-depth / 2 + inset - RD / 2) * S);
-      if (wall === 'l') { mesh.rotation.y = Math.PI / 2; mesh.position.set((-depth / 2 + inset - RW / 2) * S, cy * S, (RD - cu - RD / 2) * S); }
-      if (wall === 'r') { mesh.rotation.y = -Math.PI / 2; mesh.position.set((RW + depth / 2 - inset - RW / 2) * S, cy * S, (cu - RD / 2) * S); }
-      shell.add(mesh);
-    };
-    for (const pc of pieces) {
-      if (pc.glass) {
-        const [gu, gy, gw, gh] = pc.glass;
-        place(box(gw, gh, 8, winMat), pc.glass, 8, T / 2 + 4);
-        place(box(gw, 50, T + 40, frameMat), [gu, gy - 25 + 25, gw, 50], T + 40, 0); // подоконник
-        place(box(40, gh, 60, frameMat), [gu + gw / 2 - 20, gy, 40, gh], 60, T / 2 + 30);
-        continue;
+    for (const o of O) {
+      const w0 = o.b - o.a, h0 = o.y1 - o.y0, put = (m, x, y, z) => { m.position.set(x * S, y * S, z * S); g.add(m); };
+      if (o.kind === 'window') {
+        put(box(w0, h0, 8, winMat), o.a + w0 / 2, o.y0 + h0 / 2, -T / 2);
+        put(box(w0, 50, T + 40, frameMat), o.a + w0 / 2, o.y0 + 25, -T / 2 - 20); // подоконник
+        put(box(40, h0, 60, frameMat), o.a + w0 / 2, o.y0 + h0 / 2, -T / 2);
       }
-      place(box(pc[2], pc[3], T, wallMat, { kind: 'plaster', org: [pc[0], pc[1], 0], grain: 1 }), pc, T);
+      if (o.kind === 'niche') { // ниша: задняя стенка, бока, верх и низ
+        const d = o.d || 600, e = 30;
+        plaster(g, o.a - e, Math.max(0, o.y0 - e), -d - WG - e, w0 + 2 * e, h0 + 2 * e, e); plaster(g, o.a - e, o.y0, -d - WG, e, h0, d - 0.5); plaster(g, o.b, o.y0, -d - WG, e, h0, d - 0.5);
+        if (o.y1 < H - 1) plaster(g, o.a - e, o.y1, -d - WG, w0 + 2 * e, e, d - 0.5); if (o.y0 > 1) plaster(g, o.a - e, o.y0 - e, -d - WG, w0 + 2 * e, e, d - 0.5); else put(box(w0, 20, d, floorMat), o.a + w0 / 2, -11, -d / 2 - WG);
+      }
     }
+    for (const k of (R.marks || []).filter((q) => q.wall === id)) drawMark(g, k);
+    // угол в начале стены: клин, чтобы сверху не было щели
+    const [pid, , deg] = linkOf(R, id, 0);
+    if (deg < 179) { const p = wallOf(R, pid), c = 1 + p.n[0] * w.n[0] + p.n[1] * w.n[1], { W: RW, D: RD } = R.room, o = T + WG, P = [[-p.n[0] * WG, -p.n[1] * WG], [-p.n[0] * o, -p.n[1] * o], [(-(p.n[0] + w.n[0]) * o) / c, (-(p.n[1] + w.n[1]) * o) / c], [-w.n[0] * o, -w.n[1] * o], [-w.n[0] * WG, -w.n[1] * WG]].map(([x, z]) => [x + w.a[0] - RW / 2, z + w.a[1] - RD / 2]);
+      const m = slab(P, 0, H, wallMat, 'plaster'); m.castShadow = true; shell.add(m); wallGs.push({ g: m, ws: [w, p], R }); }
+    if (front) g.traverse((m) => { m.castShadow = false; }); // передние стены не загораживают свет комнаты
+    wallGs.push({ g, ws: [w], R });
+  }
+  // плита по контуру в плане (мм от середины комнаты): пол, клин в углу, колонна
+  function slab(P, y0, h, mat, kind) {
+    const geo = new THREE.ExtrudeGeometry(new THREE.Shape(P.map(([x, z]) => new THREE.Vector2(x * S, z * S))), { depth: h * S, bevelEnabled: false });
+    geo.rotateX(Math.PI / 2); geo.translate(0, (y0 + h) * S, 0); geo.computeVertexNormals();
+    const [tw, th] = TILE[kind] || [600, 600], pos = geo.attributes.position, nor = geo.attributes.normal, uv = geo.attributes.uv;
+    for (let i = 0; i < pos.count; i++) { const x = pos.getX(i) / S, y = pos.getY(i) / S, z = pos.getZ(i) / S; if (Math.abs(nor.getY(i)) > 0.7) uv.setXY(i, x / tw, z / th); else uv.setXY(i, (x * Math.abs(nor.getZ(i)) + z * Math.abs(nor.getX(i))) / tw, y / th); }
+    const m = new THREE.Mesh(geo, mat); m.receiveShadow = true; return m;
+  }
+  // розетки, выводы труб, решётки — на стене, в натуральную величину
+  function drawMark(g, k) {
+    const K = MARKS[k.kind]; if (!K) return;
+    const put = (m, x, y, z) => { m.position.set(x * S, y * S, z * S); m.userData.prop = true; g.add(m); }, plate = (w, h, d, c, x = k.u, y = k.y, z = 0) => put(box(w, h, d, propMat(c, 'ceramic')), x, y, z + d / 2);
+    const tube = (r, l, c, x, y) => { const m = new THREE.Mesh(new THREE.CylinderGeometry(r * S, r * S, l * S, 24), propMat(c, k.kind === 'cable' ? 'fabric' : 'steel')); m.rotation.x = Math.PI / 2; put(m, x, y, l / 2); };
+    if (k.kind === 'socket') { plate(k.w, k.h, 9, '#f4f2ee'); tube(Math.min(k.w, k.h) * 0.27, 10, '#8d8a85', k.u, k.y); }
+    else if (k.kind === 'switch') { plate(k.w, k.h, 9, '#f4f2ee'); plate(k.w * 0.7, k.h * 0.7, 4, '#ffffff', k.u, k.y, 9); }
+    else if (k.kind === 'vent') { plate(k.w, k.h, 8, '#e9e7e2'); for (let i = 1; i < 7; i++) plate(k.w * 0.84, k.h * 0.045, 3, '#8f8c86', k.u, k.y - k.h / 2 + (k.h * i) / 7, 8); }
+    else tube(k.w / 2, k.kind === 'cable' ? 90 : 60, K.c, k.u, k.y);
+  }
+  // стена между камерой и комнатой прячется: внутрь видно с любой стороны
+  function cutWalls() {
+    for (const { g, ws, R } of wallGs) g.visible = ws.some((w) => (camera.position.x / S + R.room.W / 2 - w.a[0]) * w.n[0] + (camera.position.z / S + R.room.D / 2 - w.a[1]) * w.n[1] > 0);
   }
   const applMat = (c) => new THREE.MeshStandardMaterial({ color: c, roughness: 0.35, metalness: 0.15 });
   const darkMat = new THREE.MeshStandardMaterial({ color: '#1b1c1f', roughness: 0.15, metalness: 0.3 });
@@ -1015,12 +1044,16 @@ export function createView(host, { onPick, onHolo = () => {}, onMove = () => {},
     shellOn(true);
     // пол и стены
     const fk = shellMaps(R, opt.floor);
-    const fl = box(RW + 160, 20, RD + 160, floorMat, { kind: fk, grain: 2 }); fl.position.set(0, -11 * S, 0); fl.receiveShadow = true; shell.add(fl);
-    if (opt.walls !== false) {
-      for (const w of ['b', 'l', 'r']) drawWall(R, w, w === 'b' ? RW : RD, R.openings, RH, 80);
-      // углы — чтобы сверху не было щели между стенами
-      for (const sx of [-1, 1]) { const c = box(80 + WG, RH, 80 + WG, wallMat, { kind: 'plaster', grain: 1 }); c.position.set(sx * (RW / 2 + 40 + WG / 2) * S, RH / 2 * S, (-RD / 2 - 40 - WG / 2) * S); shell.add(c); }
+    if (isPoly(R)) shell.add(slab(grow(R, 80).map(([x, z]) => [x - RW / 2, z - RD / 2]), -21, 20, floorMat, fk));
+    else { const fl = box(RW + 160, 20, RD + 160, floorMat, { kind: fk, grain: 2 }); fl.position.set(0, -11 * S, 0); fl.receiveShadow = true; shell.add(fl); }
+    wallGs = [];
+    if (opt.walls !== false) for (const w of wallIds(R)) if (isPoly(R) || w !== 'f' || (R.openings || []).some((o) => o.wall === 'f' && o.kind === 'niche') || (R.marks || []).some((k) => k.wall === 'f')) drawWall(R, w, RH);
+    for (const c of R.cols || []) {
+      const h = c.h || RH - (c.y || 0), y = c.y || 0, x = (c.x - RW / 2) * S, z = (c.z - RD / 2) * S;
+      const m = isRound(c) ? new THREE.Mesh(new THREE.CylinderGeometry((c.w / 2) * S, (c.w / 2) * S, h * S, 40), c.kind === 'pipe' ? propMat('#e6e3dd', 'ceramic') : wallMat) : box(c.w, h, c.d, wallMat, { kind: 'plaster', grain: 1 });
+      m.position.set(x, (y + h / 2) * S - 0.0003, z); m.rotation.y = ((c.rot || 0) * Math.PI) / 180; m.castShadow = m.receiveShadow = true; shell.add(m);
     }
+    cutWalls();
     // тени на всю комнату
     const k = Math.max(RW, RD) * S * 0.75 + 0.5;
     Object.assign(sun.shadow.camera, { left: -k, right: k, top: k, bottom: -k }); sun.shadow.camera.updateProjectionMatrix();
@@ -1590,7 +1623,7 @@ export function createView(host, { onPick, onHolo = () => {}, onMove = () => {},
   resize();
   let loopT = 0;
   const loop = (time) => { if (!host.clientWidth || !host.clientHeight) { loopT = time; return; } // скрытый вид не рисуем
-    const dt = Math.min(0.1, (time - loopT) / 1000 || 0); loopT = time; applyMotion(false, dt); animateHolo(time); nav.tick(); if (!nav.st.fly) controls.update(); hoverAgain(); doHover(); nav.show(!holo.on && !quietUi); host.parentElement?.classList.toggle('v3-drag', !!(mv || rd) || nav.dragging()); nav.place(); if (real && !holo.on) composer.render(); else renderer.render(scene, camera); };
+    const dt = Math.min(0.1, (time - loopT) / 1000 || 0); loopT = time; applyMotion(false, dt); animateHolo(time); nav.tick(); if (!nav.st.fly) controls.update(); if (roomMode) cutWalls(); hoverAgain(); doHover(); nav.show(!holo.on && !quietUi); host.parentElement?.classList.toggle('v3-drag', !!(mv || rd) || nav.dragging()); nav.place(); if (real && !holo.on) composer.render(); else renderer.render(scene, camera); };
   renderer.setAnimationLoop(loop);
 
   // ---------- «Видео»: кадр за кадром по расписанию сцен (anim.js) ----------
@@ -1809,7 +1842,7 @@ export function createView(host, { onPick, onHolo = () => {}, onMove = () => {},
         renderer.setPixelRatio(1); renderer.setSize(w, h, false);
         camera.aspect = w / h; camera.updateProjectionMatrix();
         composer.setPixelRatio(1); composer.setSize(w, h);
-        if (real && !holo.on) composer.render(); else renderer.render(scene, camera);
+        if (roomMode) cutWalls(); if (real && !holo.on) composer.render(); else renderer.render(scene, camera);
         return renderer.domElement.toDataURL('image/png');
       } finally {
         renderer.setPixelRatio(pr); camera.aspect = asp; resize();

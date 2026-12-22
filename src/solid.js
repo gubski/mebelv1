@@ -5,6 +5,7 @@ import { tiltQ, qrot } from './partops.js';
 export const OTHER = [[1, 2], [0, 2], [0, 1]]; // оси плоскости детали: по порядку x → y → z
 const rect = (a, b, c, d) => [[a, b], [c, b], [c, d], [a, d]];
 export function solidsOf(p) {
+  if (p.at) return solidsOf({ ...p, box: p.at.box, at: null }).map((s) => ({ ...s, at: p.at })); // деталь модуля в комнате: своё место и поворот
   if (p.prism) { const q = p.prism; return [{ ax: 1, n0: q.y0, n1: q.y0 + q.h, pts: q.pts, holes: q.holes || [] }]; }
   const b = p.box, rot = p.tilt ? { q: tiltQ(p.tilt), c: [b[0] + b[3] / 2, b[1] + b[4] / 2, b[2] + b[5] / 2] } : null;
   if (!p.face) { const ax = [3, 4, 5].reduce((m, i) => (b[i] < b[m] ? i : m), 3) - 3, [i, j] = OTHER[ax]; return [{ ax, n0: b[ax], n1: b[ax] + b[ax + 3], pts: rect(b[i], b[j], b[i] + b[i + 3], b[j] + b[j + 3]), holes: [], rot }]; }
@@ -15,6 +16,7 @@ export function solidsOf(p) {
 }
 // углы призмы: [[x, y, z] низ…], [[x, y, z] верх…] — с учётом скоса торцов и поворота
 export function ringAt(s, pts, n) {
+  if (s.at) { const a = (s.at.r * Math.PI) / 180, c = Math.cos(a), k = Math.sin(a), O = s.at.O; return ringAt({ ...s, at: null }, pts, n).map(([x, y, z]) => [O[0] + c * x + k * z, O[1] + y, O[2] - k * x + c * z]); }
   const [i, j] = OTHER[s.ax];
   return pts.map(([u, v]) => {
     let a = u, b = v;

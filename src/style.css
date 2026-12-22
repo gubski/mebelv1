@@ -2286,3 +2286,42 @@ button.link:hover{text-decoration:underline;background:none}
 .ws-head:has(>.sp){display:flex;flex-wrap:wrap;gap:8px;align-items:center}.ws-head>.sp{flex:1}.ws-head:has(>.sp) h2{flex-basis:100%}
 @media (max-width:720px){.keys{columns:1}}
 .tr-r:has(.tr-lock){grid-template-columns:1fr 20px 28px}
+
+/* стены контуром: ручки на плане, списки слева */
+.wshapes{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;margin-bottom:12px}
+.wshapes button{height:36px;min-height:36px;padding:0;display:grid;place-items:center}
+.wshapes svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linejoin:round}
+.wshapes .wdraw{grid-column:1/-1;font-size:13px}
+.wlist{display:grid;gap:4px;margin-bottom:6px}
+.wrow{display:grid;grid-template-columns:minmax(0,1fr) 56px 50px 40px;gap:4px;align-items:center;padding:2px 0 2px 4px;border-radius:9px;border:1px solid transparent}
+.wrow b{font-weight:500;font-size:12.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.wrow input{width:100%;height:32px;padding:0 5px;font:400 13px var(--mono)}
+.wrow.wh{font-size:11.5px;color:var(--mut);padding-bottom:0}
+.wrow .wb{display:flex}.wrow .wb button{width:20px;min-width:0;height:32px;padding:0;border:0;background:none;color:var(--mut);font-size:16px}
+.wrow .wb button:hover{color:var(--ink)}
+.wrow.on,.rop.on,.wmk.on{border-color:var(--acc);background:var(--acc2)}
+.wmk{margin-bottom:10px;padding:10px;border:1px solid var(--line);border-radius:12px;background:var(--paper)}
+.wmk .rop-h b,.rop .rop-h b{display:flex;align-items:center;gap:8px;font-weight:500;font-size:13.5px;min-height:28px}
+.wmk i{width:10px;height:10px;border-radius:50%}
+.wpen{display:grid;gap:5px;font-size:12.5px;color:var(--mut);margin:10px 0}
+.wadd{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-bottom:6px}
+.wadd button{height:auto;min-height:34px;padding:5px 8px;font-size:13px;line-height:1.2;white-space:normal}
+.wpen+.hint+.row2{margin-bottom:8px}
+.rnich{align-items:end;margin-top:10px}
+.rd-walls{display:contents}.rd-walls select,.rl-to .seg select,.rwalls select{height:30px;min-height:30px;border:0;background:transparent;font-size:12.5px;width:100%}
+.rd-walls select{width:auto}
+.draw-svg polygon{vector-effect:non-scaling-stroke}
+.pl-col circle,.pl-col polygon,.wl-col{fill:var(--dr-wall);fill-opacity:.55;stroke:var(--dr-wall);stroke-width:1}
+.pl-col.up circle,.pl-col.up polygon{fill:none;stroke-dasharray:6 4}
+.wh.off{pointer-events:none}
+.pl-mk circle,.pl-mk rect{stroke:var(--dr-paper);stroke-width:1}
+.pl-hop polygon,.pl-hop rect{fill:transparent;stroke:none;cursor:grab}
+.pl-hop:hover polygon,.pl-hop:hover rect,.pl-hop.on polygon,.pl-hop.on rect{fill:color-mix(in srgb,var(--acc) 22%,transparent);stroke:var(--acc);stroke-width:2}
+.pl-hw path{stroke:transparent;stroke-width:14;cursor:grab}
+.pl-hw:hover path{stroke:color-mix(in srgb,var(--acc) 40%,transparent);stroke-width:6}.pl-hw.on path{stroke:var(--acc);stroke-width:5}
+.pl-hp circle{fill:var(--dr-paper);stroke:var(--acc);stroke-width:2;cursor:move}
+.pl-hp:hover circle,.pl-hp.on circle{fill:var(--acc)}
+.pl-col:not(.off),.pl-mk:not(.off){cursor:grab}
+.pl-col.on circle,.pl-col.on polygon,.pl-mk.on circle,.pl-mk.on rect{stroke:var(--acc);stroke-width:3}
+.rsvg.pen .draw-svg{cursor:crosshair}.rsvg.pen .pl-wall{opacity:.18}.rsvg.pen .pl-floor{opacity:.5}
+.pen-l{fill:none;stroke:var(--acc);stroke-width:3}.pen-p{fill:var(--dr-paper);stroke:var(--acc);stroke-width:2}

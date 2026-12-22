@@ -5,6 +5,10 @@
 // sph {p:[cx,cy,cz], r}; c — цвет, m — материал matte|steel|glass|leaf|ceramic|fabric|wood.
 // roomProps(R, b) → { items: [{ id, prims }] — в координатах модуля (как его детали), room: prims в координатах комнаты }.
 
+import { outside, quadsHit, toWall, wallAt, wallIds, wallOf } from './walls.js';
+import { quadOf } from './room.js';
+import { colQuad } from './wallmarks.js';
+
 const hash = (s) => { let h = 2166136261; for (const ch of String(s)) h = Math.imul(h ^ ch.charCodeAt(0), 16777619); return h >>> 0; };
 const rnd = (seed) => { let x = seed || 1; return () => ((x = Math.imul(x ^ (x >>> 15), 2246822507) ^ Math.imul(x ^ (x >>> 13), 3266489909)) >>> 0) / 4294967296; };
 
@@ -137,18 +141,11 @@ export function roomProps(R, b) {
     }
     if (prims.length) items.push({ id: it.id, prims });
   }
-  // большое растение в свободном углу (без мебели и дверей рядом)
-  const { W: RW, D: RD } = R.room, m = 300;
-  const busy = (x, z) => b.items.some((e) => e.box && x + 350 > e.box[0] && x - 350 < e.box[0] + e.box[3] && z + 350 > e.box[2] && z - 350 < e.box[2] + e.box[5])
-    || (R.openings || []).some((o) => o.kind !== 'window' && near(o, x, z));
-  const near = (o, x, z) => {
-    const L = o.wall === 'b' || o.wall === 'f' ? RW : RD, u = o.wall === 'b' ? x : o.wall === 'f' ? RW - x : o.wall === 'l' ? RD - z : z;
-    const dist = o.wall === 'b' ? z : o.wall === 'f' ? RD - z : o.wall === 'l' ? x : RW - x;
-    return dist < 700 && u > o.u - 300 && u < o.u + o.w + 300 && L > 0;
-  };
-  if (R.roomType !== 'bath') {
-    // только у задней стены: спереди растение заслоняло бы вид
-    for (const [x, z] of [[RW - m, m], [m, m]]) if (!busy(x, z)) { room.push(...bigPlant(x, z)); break; }
-  }
+  // большое растение в свободном углу (без мебели, колонн и дверей рядом); только у задней стены: спереди оно заслоняло бы вид
+  const m = 300, back = wallIds(R).map((k) => wallOf(R, k)).filter((w) => w.n[1] > 0.9 && w.len > 1000).sort((p, q) => p.a[1] - q.a[1] || q.len - p.len)[0];
+  const quad = (x, z) => [[x - 350, z - 350], [x + 350, z - 350], [x + 350, z + 350], [x - 350, z + 350]], fixed = (R.cols || []).filter((c) => !c.y).map(colQuad);
+  const busy = (x, z) => b.items.some((e) => e.box && quadsHit(quad(x, z), quadOf(e.box))) || fixed.some((q) => quadsHit(quad(x, z), q)) || (R.openings || []).some((o) => o.kind !== 'window' && near(o, x, z)) || outside(R, quad(x, z), 120);
+  const near = (o, x, z) => { const [u, v] = toWall(wallOf(R, o.wall), x, z); return v < 700 && u > o.u - 300 && u < o.u + o.w + 300; };
+  if (R.roomType !== 'bath' && back) for (const u of [back.len - m, m]) { const [x, z] = wallAt(R, back.id, u, m); if (!busy(x, z)) { room.push(...bigPlant(x, z)); break; } }
   return { items, room };
 }

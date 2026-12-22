@@ -1,15 +1,15 @@
 // Помещение: комната со стенами, окнами и дверями, в ней — модули (наши изделия) и техника / чужая мебель.
 // Чистые функции без DOM: описание помещения → детали всех модулей в координатах комнаты, столешница, проверки.
 //
-// Комната — прямоугольник W × D × H (мм). Начало координат — задний левый угол на полу.
+// Комната — прямоугольник W × D × H (мм) или контур с любыми углами (walls.js). Начало координат — задний левый угол на полу.
 // x — слева направо вдоль задней стены, y — вверх, z — от задней стены к передней.
 // Стены: b — задняя, l — левая, r — правая, f — передняя. Позиция на стене u — от ЛЕВОГО края стены,
 // если стоять к ней лицом. Модуль стоит спиной к стене; его ось x идёт вдоль стены слева направо.
 // Свободно стоящие (остров, кровать, диван): wall 'free', центр cx, cz и поворот rot (0/90/180/270).
 
 import { PRODUCTS, newProduct, newId, DECORS, BRAND_DECORS, migrate } from './model.js';
-import { solve } from './layout.js';
-import { build, decorInfo, summarize, overlap, applyShape } from './rules.js';
+import { openings, solve } from './layout.js';
+import { build, decorInfo, summarize, overlap as boxHit, applyShape } from './rules.js';
 import { armDepth, cornerOf, cornerTop, frontLine, mirrorPts, twoWalls } from './corner.js';
 import { connectors } from './kitchen.js';
 import { inheritSet, kitOf } from './roomset.js';
@@ -17,6 +17,9 @@ import { assetById, assetY } from './packs.js';
 import { thingOf, thingOpen } from './things.js';
 import { check } from './checks.js';
 import { blockOf, movers } from './swing.js';
+import { clampIn, isPoly, isRight, linkOf, outline, outside, quadGap, quadsHit, slideOut, spanIn, toWall, wallIds, wallLen, wallOf, wallOrder, wallTitle, wallsIn } from './walls.js';
+import { checkMarks, colName, colQuad, nicheOf } from './wallmarks.js';
+export { wallIds, wallLen, wallOf };
 
 const R = Math.round;
 
@@ -108,8 +111,8 @@ export const ROOM_TYPES = {
 };
 
 export const WALLS = { b: 'Задняя стена', l: 'Левая стена', r: 'Правая стена', f: 'Передняя стена' };
-export const OPENINGS = { window: 'Окно', door: 'Дверь', arch: 'Проём' };
-export const wallLen = (R0, w) => (w === 'b' || w === 'f' ? R0.room.W : R0.room.D);
+export const OPENINGS = { window: 'Окно', door: 'Дверь', arch: 'Проём', niche: 'Ниша' };
+export const wallName = (R0, w) => wallTitle(R0, w, WALLS);
 
 // Пол помещения: R.floor = 'auto' (по умолчанию: пол EGGER того же рисунка, что фасады или корпус, иначе обычный),
 // 'plain' (обычный паркет, в ванной — плитка) или код пола EGGER (EL2064, EDF200…).
@@ -132,7 +135,7 @@ export function newRoom(type = 'kitchen', over = {}) {
   return {
     version: 1, type: 'room', roomType: type, name: over.name || T.name,
     room: { W: +over.W || T.W, D: +over.D || T.D, H: +over.H || T.H },
-    openings: [], items: [], cur: null,
+    openings: [], items: [], cols: [], marks: [], cur: null,
     decor: { body: over.body || 'white', front: over.front || 'white', top: over.top || 'craft' },
     worktop: { on: !!T.worktop, T: KITCHEN.topT, over: KITCHEN.topOver },
     plinth: { on: !!T.worktop, h: KITCHEN.legH, set: KITCHEN.plinthSet },
@@ -147,6 +150,8 @@ export function migrateRoom(R0) {
   const out = { ...d, ...R0, room: { ...d.room, ...R0.room }, decor: { ...d.decor, ...R0.decor }, worktop: { ...d.worktop, ...R0.worktop }, plinth: { ...d.plinth, ...R0.plinth }, rules: { ...d.rules, ...R0.rules }, walls: { ...d.walls, ...R0.walls } };
   out.type = 'room'; out.roomType = d.roomType;
   out.openings = Array.isArray(out.openings) ? out.openings : []; out.items = Array.isArray(out.items) ? out.items : [];
+  for (const k of ['cols', 'marks']) out[k] = Array.isArray(out[k]) ? out[k] : [];
+  if (out.room.pts && !(Array.isArray(out.room.pts) && out.room.pts.length >= 3)) delete out.room.pts;
   out.items.forEach((it) => { if (it.m) it.m = migrate(it.m); });
   return out;
 }
@@ -219,30 +224,38 @@ export function itemFrom(R0, c) {
 // Положение элемента: начало его системы координат в комнате (O) и поворот r (0, 90, 180, 270).
 export function placeOf(R0, it) {
   const { W, D } = dimsOf(it), { W: RW, D: RD } = R0.room, u = it.u || 0, y = it.y || 0;
-  if (it.wall === 'l') return { O: [0, y, RD - u], r: 90 };
-  if (it.wall === 'r') return { O: [RW, y, u], r: 270 };
-  if (it.wall === 'f') return { O: [RW - u, y, RD], r: 180 };
   if (it.wall === 'free') {
     const r = ((it.rot || 0) % 360 + 360) % 360, cx = it.cx ?? RW / 2, cz = it.cz ?? RD / 2;
     // центр коробки в комнате = (cx, cz): начало ставим так, чтобы центр совпал
     const c = xf([W / 2, 0, D / 2], [0, 0, 0], r);
     return { O: [cx - c[0], y, cz - c[2]], r };
   }
-  return { O: [u, y, 0], r: 0 };
+  const w = wallOf(R0, it.wall), back = nicheOf(R0, it)?.d || 0; // модуль в нише стоит глубже стены
+  return { O: [w.a[0] + w.t[0] * u - w.n[0] * back, y, w.a[1] + w.t[1] * u - w.n[1] * back], r: w.r };
 }
 // точка элемента → комната
 export function xf([x, y, z], O, r) {
   if (r === 90) return [O[0] + z, O[1] + y, O[2] - x];
   if (r === 180) return [O[0] - x, O[1] + y, O[2] - z];
   if (r === 270) return [O[0] - z, O[1] + y, O[2] + x];
-  return [O[0] + x, O[1] + y, O[2] + z];
+  if (!r) return [O[0] + x, O[1] + y, O[2] + z];
+  const a = (r * Math.PI) / 180, c = Math.cos(a), s = Math.sin(a); return [O[0] + c * x + s * z, O[1] + y, O[2] - s * x + c * z];
 }
-// коробка [x,y,z,w,h,d] элемента → коробка в комнате
+// коробка [x,y,z,w,h,d] элемента → коробка в комнате; у стоящих под углом .q — настоящий четырёхугольник на плане
 export function xfBox(b, O, r) {
-  const a = xf([b[0], b[1], b[2]], O, r), c = xf([b[0] + b[3], b[1] + b[4], b[2] + b[5]], O, r);
-  const lo = [0, 1, 2].map((i) => Math.min(a[i], c[i])), hi = [0, 1, 2].map((i) => Math.max(a[i], c[i]));
-  return [lo[0], lo[1], lo[2], hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2]];
+  const at = (x, y, z) => xf([x, y, z], O, r), P = [at(b[0], b[1], b[2]), at(b[0] + b[3], b[1] + b[4], b[2]), at(b[0] + b[3], b[1], b[2] + b[5]), at(b[0], b[1], b[2] + b[5])];
+  const lo = [0, 1, 2].map((i) => Math.min(...P.map((p) => p[i]))), hi = [0, 1, 2].map((i) => Math.max(...P.map((p) => p[i])));
+  const out = [lo[0], lo[1], lo[2], hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2]];
+  if (r % 90) out.q = P.map((p) => [p[0], p[2]]);
+  return out;
 }
+// деталь в комнате: коробка по осям комнаты, а если стоит под углом — ещё и своё место (at), по нему её рисуют
+const seat = (b, pl) => ({ box: xfBox(b, pl.O, pl.r), ...(pl.r % 90 ? { at: { O: pl.O, r: pl.r, box: b } } : {}) });
+export const quadOf = (b) => b.q || [[b[0], b[2]], [b[0] + b[3], b[2]], [b[0] + b[3], b[2] + b[5]], [b[0], b[2] + b[5]]];
+// пересечение коробок: стоящие под углом — по настоящему контуру
+export const overlap = (a, b, eps = 0.6) => boxHit(a, b, eps) && (!(a.q || b.q) || quadsHit(quadOf(a), quadOf(b), eps));
+// колонны и короба комнаты как коробки: { id, fix:true, c, box }
+export const fixedOf = (R0) => (R0.cols || []).map((c) => { const y = c.y || 0, h = c.h || Math.max(1, R0.room.H - y), q = colQuad(c), r = ((c.rot || 0) % 180 + 180) % 180, X = q.map((p) => p[0]), Z = q.map((p) => p[1]), box = [Math.min(...X), y, Math.min(...Z), Math.max(...X) - Math.min(...X), h, Math.max(...Z) - Math.min(...Z)]; if (r % 90) box.q = q; return { id: c.id, fix: true, c, box }; });
 export const itemBox = (R0, it) => { const { W, H, D } = dimsOf(it), p = placeOf(R0, it); return xfBox([0, 0, 0, W, H, D], p.O, p.r); };
 
 // Отрезок стены, который занимает элемент [u0, u1] (для свободных — null).
@@ -250,7 +263,8 @@ export const spanOf = (it) => (it.wall === 'free' ? null : [it.u || 0, (it.u || 
 
 // ---------- Угловые модули ----------
 // Угол комнаты на конце стены: end 0 = левый край (u = 0), 1 = правый (u = длина стены) → [соседняя стена, её конец]
-export const CORNER = { b: [['l', 1], ['r', 0]], f: [['r', 1], ['l', 0]], l: [['f', 1], ['b', 0]], r: [['b', 1], ['f', 0]] };
+// угол годится для угловых модулей и общей столешницы, только если он прямой
+export const cornerLink = (R0, wall, end) => { const [w, e, deg] = linkOf(R0, wall, end); return { w, e, deg, right: isRight(deg) }; };
 export const isCorner = (it) => it?.m?.type === 'corner' && cornerOf(it.m).k !== 'end';
 export const isTwoWalls = (it) => !!it?.m && twoWalls(it.m);
 // В каком углу стоит элемент: { end, wall — соседняя стена, u0, u1 — сколько он на ней занимает } или null
@@ -258,7 +272,7 @@ export function cornerAt(R0, it) {
   if (!isCorner(it) || it.wall === 'free') return null;
   const L = wallLen(R0, it.wall), [u0, u1] = spanOf(it), end = u0 < 5 ? 0 : u1 > L - 5 ? 1 : -1;
   if (end < 0) return null;
-  const [w, e] = CORNER[it.wall][end], NL = wallLen(R0, w), D = dimsOf(it).D;
+  const { w, e, right } = cornerLink(R0, it.wall, end), NL = wallLen(R0, w), D = dimsOf(it).D; if (!right) return null;
   return { end, wall: w, at: e, u0: e ? NL - D : 0, u1: e ? NL : D };
 }
 // Сторона углового модуля — по углу, в котором он стоит; у торцевого глубокая сторона — к соседу
@@ -275,21 +289,50 @@ export function fitCorners(R0) {
 }
 // Настоящие прямоугольники на плане: Г-образный модуль не занимает вырез
 export function solidBoxes(R0, it) {
+  // отступ секции от стены (короб, труба): место за ней свободно
+  if (it.m?.type === 'cabinet' && it.wall !== 'free' && it.m.sections?.some((s) => s.step > 0)) {
+    const { W, H, D } = dimsOf(it), p = placeOf(R0, it);
+    return stepBands(it.m).map(({ x0, x1, st }) => xfBox([x0, 0, st, x1 - x0, H, D - st], p.O, p.r));
+  }
   if (!isTwoWalls(it) || cornerOf(it.m).k !== 'L') return [itemBox(R0, it)];
   const { W, H, D } = dimsOf(it), C = cornerOf(it.m), p = placeOf(R0, it), r = C.side === 'r';
   return [[0, 0, 0, W, H, C.d], [r ? W - C.d : 0, 0, C.d, C.d, H, D - C.d]].map((b) => xfBox(b, p.O, p.r));
+}
+// секции с отступом сзади: где по ширине какой отступ (граница — у перегородки, как в rules.js)
+function stepBands(m) {
+  const O = openings(m).filter((o) => !o.depth), S = m.sections, st = (i) => S[i].step || 0, x = [];
+  S.forEach((s, i) => { const o = O.find((q) => q.si === i), p = O.find((q) => q.si === i - 1); x.push(!i ? 0 : !o || !p ? (m.W * i) / S.length : st(i) > st(i - 1) ? o.x0 : p.x1); });
+  return S.map((s, i) => ({ x0: x[i], x1: i < S.length - 1 ? x[i + 1] : m.W, st: st(i) }));
+}
+// Какой отступ секций спасает модуль от короба у стены → { secs, step } или null
+function stepFor(R0, it, box) {
+  const m = it.m; if (m?.type !== 'cabinet' || it.wall === 'free' || nicheOf(R0, it) || m.rules.backMode === 'groove') return null;
+  const w = wallOf(R0, it.wall), vs = quadOf(box).map((p) => toWall(w, ...p)[1]); if (Math.min(...vs) > 60) return null;
+  const step = Math.ceil((Math.max(...vs) + 5) / 5) * 5; if (step > m.D - 150) return null;
+  const iv = spanIn(w, quadOf(box), 0, m.D); if (!iv) return null;
+  const u = it.u || 0, secs = stepBands({ ...m, sections: m.sections.map((s) => ({ ...s, step: 0 })) }).map((b, i) => [b, i]).filter(([b]) => b.x1 > iv[0] - u + 0.5 && b.x0 < iv[1] - u - 0.5).map(([, i]) => i);
+  const t = { ...it, m: { ...m, sections: m.sections.map((s, i) => (secs.includes(i) ? { ...s, step: Math.max(step, s.step || 0) } : s)) } };
+  return secs.length && !boxesHit(solidBoxes(R0, t), [box], 2) ? { secs, step } : null;
+}
+// Поставить изделие в нишу; fit — подогнать размеры (зазор по 10 мм с боков и сверху)
+export function intoNiche(R0, it, id, { fit = false } = {}) {
+  const o = R0.openings.find((x) => x.id === id && x.kind === 'niche'); if (!o || !it) return false;
+  if (fit && it.m) { it.m.W = R(o.w - 20); if (it.m.H > o.h - 10) it.m.H = R(o.h - 20); }
+  const d = dimsOf(it); if (d.W > o.w || d.H > o.h) return false;
+  Object.assign(it, { wall: o.wall, niche: o.id, u: R(o.u + (o.w - d.W) / 2), y: it.level === 'wall' ? R((o.y || 0) + (o.h - d.H) / 2) : o.y || 0 });
+  return true;
 }
 export const boxesHit = (A, B, tol) => A.some((a) => B.some((b) => overlap(a, b, tol)));
 const FILLER = 50; // планка между глухим угловым и боковым рядом: чтобы двери и ящики не цепляли ручки
 // Угловой модуль у стены: только в углу и только если обе стены у угла свободны
 function cornerSpot(R0, it, wall) {
-  const L = wallLen(R0, wall), W = dimsOf(it).W, others = R0.items.filter((o) => o !== it && o.id !== it.id).map((o) => solidBoxes(R0, o));
+  const L = wallLen(R0, wall), W = dimsOf(it).W, others = [...R0.items.filter((o) => o !== it && o.id !== it.id).map((o) => solidBoxes(R0, o)), ...fixedOf(R0).map((o) => [o.box])];
   for (const u of [0, L - W]) {
     if (u < 0) continue;
     const t = { ...it, wall, u }, c = cornerAt(R0, t); if (!c) continue;
     const box = solidBoxes(R0, { ...t, m: { ...it.m, corner: { ...it.m.corner, side: c.end ? 'r' : 'l' } } }), y0 = it.y || 0, y1 = y0 + dimsOf(it).H;
     if (others.some((o) => boxesHit(box, o, 1))) continue;
-    const hit = (o, w, a, b) => o.wall === w && !(o.kind === 'window' && !(o.y < y1 && o.y + o.h > y0)) && o.u < b - 1 && o.u + o.w > a + 1;
+    const hit = (o, w, a, b) => o.wall === w && o.kind !== 'niche' && !(o.kind === 'window' && !(o.y < y1 && o.y + o.h > y0)) && o.u < b - 1 && o.u + o.w > a + 1;
     if (R0.openings.some((o) => hit(o, wall, u, u + W) || hit(o, c.wall, c.u0, c.u1))) continue;
     return { wall, u };
   }
@@ -300,27 +343,22 @@ function cornerSpot(R0, it, wall) {
 // в полосу глубиной с элемент у этой стены и пересекаются с ним по высоте (углы тоже),
 // и проёмы (окно мешает, только если элемент до него достаёт).
 export function blockedOn(R0, it, wall) {
-  const { W: RW, D: RD } = R0.room, dm = dimsOf(it), y0 = it.y || 0, y1 = y0 + dm.H, dd = dm.D;
+  const dm = dimsOf(it), y0 = it.y || 0, y1 = y0 + dm.H, w0 = wallOf(R0, wall), back = nicheOf(R0, { ...it, wall })?.d || 0, v0 = -back, v1 = dm.D - back;
   const out = [], need0 = R0.roomType === 'kitchen' ? 900 : 700;
-  const perp = { b: 'lr', f: 'lr', l: 'bf', r: 'bf' }[wall];
+  const perp = [0, 1].map((e) => cornerLink(R0, wall, e)).filter((c) => c.deg < 100).map((c) => c.w);
+  const put = (b, item = true) => { if (b[1] >= y1 - 1 || b[1] + b[4] <= y0 + 1) return; const iv = spanIn(w0, quadOf(b), v0, v1); if (iv) out.push({ a: iv[0], b: iv[1], item }); };
   for (const x of R0.items) {
     if (x === it || x.id === it.id || isFlat(it) || isFlat(x)) continue;
-    let [bx, by, bz, bw, bh, bd] = itemBox(R0, x);
     // нижний модуль соседней стены: перед ним нужен проход — не ставим туда
     if (perp.includes(x.wall) && x.level !== 'wall' && !(it.level === 'wall' && x.level !== 'wall') && !isTwoWalls(x)) {
-      const xd = dimsOf(x).D, need = cornerAt(R0, x) ? 18 + FILLER : need0; // за глухим угловым — только планка
-      if (x.wall === 'b') bd = xd + need; else if (x.wall === 'f') { bz -= need; bd += need; } else if (x.wall === 'l') bw = xd + need; else { bx -= need; bw += need; }
-    }
-    if (by >= y1 - 1 || by + bh <= y0 + 1) continue;
-    let iv = null;
-    if (wall === 'b' && bz < dd) iv = [bx, bx + bw];
-    else if (wall === 'f' && bz + bd > RD - dd) iv = [RW - bx - bw, RW - bx];
-    else if (wall === 'l' && bx < dd) iv = [RD - bz - bd, RD - bz];
-    else if (wall === 'r' && bx + bw > RW - dd) iv = [bz, bz + bd];
-    if (iv) out.push({ a: iv[0], b: iv[1], item: true });
+      const d = dimsOf(x), p = placeOf(R0, x), need = cornerAt(R0, x) ? 18 + FILLER : need0; // за глухим угловым — только планка
+      put(xfBox([0, 0, 0, d.W, d.H, d.D + need], p.O, p.r));
+    } else put(itemBox(R0, x));
   }
+  for (const c of fixedOf(R0)) put(c.box, false);
+  if (!back) for (const [a, b] of wallsIn(R0, wall, dm.D)) out.push({ a, b, item: false }); // острый угол, выступ другой стены
   for (const o of R0.openings) {
-    if (o.wall !== wall) continue;
+    if (o.wall !== wall || o.kind === 'niche') continue;
     if (o.kind === 'window' && !(o.y < y1 && o.y + o.h > y0)) continue;
     out.push({ a: o.u, b: o.u + o.w, item: false });
   }
@@ -390,7 +428,7 @@ export function addItem(R0, c, wall = 'b') {
 }
 // верх, на который можно поставить вещь: [коробка верха…] — столы, комоды, нижние модули со столешницей
 function topSpot(R0, it) {
-  const b0 = itemBox(R0, it), w = b0[3], d = b0[5], boxes = R0.items.filter((x) => !isFlat(x)).map((x) => itemBox(R0, x)), tops = [];
+  const b0 = itemBox(R0, it), w = b0[3], d = b0[5], boxes = [...R0.items.filter((x) => !isFlat(x)).map((x) => itemBox(R0, x)), ...fixedOf(R0).map((x) => x.box)], tops = [];
   for (const x of R0.items) {
     if (x.place === 'top' || x.place === 'ceiling' || isFlat(x) || isSeat(x) || x.sink || x.hob) continue;
     const t = x.thing ? thingOf(x.thing) : null, b = itemBox(R0, x), top = b[1] + b[4];
@@ -407,8 +445,8 @@ function topSpot(R0, it) {
 }
 // свободно стоящий предмет: ближайшее к центру место, где он ни с чем не пересекается (шаг 50 мм, 50 мм от стен)
 function freeFloorSpot(R0, it) {
-  const { W: RW, D: RD } = R0.room, others = isFlat(it) ? [] : R0.items.filter((x) => !passes(x, it)).map((x) => itemBox(R0, x));
-  const hit = (b) => others.some((o) => b[0] < o[0] + o[3] - 1 && o[0] < b[0] + b[3] - 1 && b[1] < o[1] + o[4] - 1 && o[1] < b[1] + b[4] - 1 && b[2] < o[2] + o[5] - 1 && o[2] < b[2] + b[5] - 1);
+  const { W: RW, D: RD } = R0.room, others = isFlat(it) ? [] : [...R0.items.filter((x) => !passes(x, it)).map((x) => itemBox(R0, x)), ...fixedOf(R0).map((x) => x.box)], poly = isPoly(R0);
+  const hit = (b) => (poly && outside(R0, quadOf(b))) || others.some((o) => b[0] < o[0] + o[3] - 1 && o[0] < b[0] + b[3] - 1 && b[1] < o[1] + o[4] - 1 && o[1] < b[1] + b[4] - 1 && b[2] < o[2] + o[5] - 1 && o[2] < b[2] + b[5] - 1);
   const b0 = itemBox(R0, it), hw = b0[3] / 2, hd = b0[5] / 2, gap = 50, step = 50;
   const cands = [];
   for (let x = gap + hw; x <= RW - gap - hw; x += step) for (let z = gap + hd; z <= RD - gap - hd; z += step) cands.push([x, z]);
@@ -446,7 +484,7 @@ export function buildRoom(R0) {
       const b = build(m);
       const entry = { it, m, built: b, ...pl, box: itemBox(R0, it), layoutWarnings: lw };
       items.push(entry);
-      own.set(it.id, () => { for (const p of b.parts) parts.push({ ...p, id: `${it.id}:${p.key}`, key: `${it.id}:${p.key}`, key0: p.key, item: it.id, box: xfBox(p.box, pl.O, pl.r), module: itemName(it) }); });
+      own.set(it.id, () => { for (const p of b.parts) parts.push({ ...p, id: `${it.id}:${p.key}`, key: `${it.id}:${p.key}`, key0: p.key, item: it.id, box: xfBox(p.box, pl.O, pl.r), ...(pl.r ? { at: { O: pl.O, r: pl.r, box: p.box } } : {}), module: itemName(it) }); });
       for (const [k, v] of Object.entries(b.hardware)) hw(k, v);
     } else {
       items.push({ it, ...pl, box: itemBox(R0, it) });
@@ -458,7 +496,7 @@ export function buildRoom(R0) {
         const y0 = ph + 1.5, h = (R0.worktop.on ? kitOf(R0).baseH - R0.worktop.T : it.H) - 1.5 - y0, w = it.W - 3;
         const dec = decorInfo(R0.decor.front) || decorInfo('white');
         const key = `${it.id}:front`;
-        parts.push({ id: key, key, key0: 'front', item: it.id, module: itemName(it), name: 'Фасад встраиваемой техники', group: 'Фасады', mat: 'front', L: h, Wd: w, T: 18, edges: [rr.edgeVisible, rr.edgeVisible, rr.edgeVisible, rr.edgeVisible], box: xfBox([1.5, y0, it.D, w, h, 18], pl.O, pl.r), decor: dec.key, decorName: dec.name, color: dec.color, texture: dec.texture || null });
+        parts.push({ id: key, key, key0: 'front', item: it.id, module: itemName(it), name: 'Фасад встраиваемой техники', group: 'Фасады', mat: 'front', L: h, Wd: w, T: 18, edges: [rr.edgeVisible, rr.edgeVisible, rr.edgeVisible, rr.edgeVisible], ...seat([1.5, y0, it.D, w, h, 18], pl), decor: dec.key, decorName: dec.name, color: dec.color, texture: dec.texture || null });
         hw('Крепёж фасада посудомойки (комплект)', 1);
       }
     }
@@ -480,10 +518,10 @@ export function buildRoom(R0) {
 const isDiag = (it) => isTwoWalls(it) && cornerOf(it.m).k === 'diag';
 function runs(R0, items) {
   const out = [];
-  for (const w of ['b', 'f', 'l', 'r']) {
+  for (const w of wallOrder(R0)) {
     const row = [];
     for (const e of items) {
-      if (e.it.wall === 'free' || !(e.it.underTop || (e.it.a && APPLIANCES[e.it.a]?.front)) || isDiag(e.it)) continue;
+      if (e.it.wall === 'free' || nicheOf(R0, e.it) || !(e.it.underTop || (e.it.a && APPLIANCES[e.it.a]?.front)) || isDiag(e.it)) continue;
       const D = e.m ? armDepth({ ...e.m, D: e.m.D }) : e.it.D, c = isTwoWalls(e.it) && cornerAt(R0, e.it);
       if (e.it.wall === w) { let [u0, u1] = spanOf(e.it); const s = stripOf(R0, e.it); if (s) { if (s.side === 'l') u0 -= s.w; else u1 += s.w; } row.push({ e, u0, u1, D: isTwoWalls(e.it) ? D : dimsOf(e.it).D }); }
       if (c && c.wall === w) row.push({ e, u0: c.u0, u1: c.u1, D, ghost: true });
@@ -497,7 +535,15 @@ function runs(R0, items) {
 const runDepth = (run) => Math.max(...run.list.map((q) => q.D));
 const topDepth = (R0, run) => runDepth(run) + R0.worktop.over;
 // ряд соседней стены, который доходит до угла на конце end этой стены (сквозной кусок — у задней и передней)
-const meets = (R0, rs, wall, end) => { const [w, e] = CORNER[wall][end], L = wallLen(R0, w); return rs.find((r) => r.wall === w && (e ? r.u1 > L - 5 : r.u0 < 5)) || null; };
+const meets = (R0, rs, wall, end) => { const { w, e, right } = cornerLink(R0, wall, end), L = wallLen(R0, w); return right && rs.find((r) => r.wall === w && (e ? r.u1 > L - 5 : r.u0 < 5)) || null; };
+// у прямого угла один ряд идёт насквозь, другой к нему примыкает: насквозь — задняя и передняя, дальше по порядку стен
+const yields = (R0, wall, end) => { const o = wallOrder(R0); return o.indexOf(wall) > o.indexOf(cornerLink(R0, wall, end).w); };
+// угол не прямой: столешницы сходятся на «ус» по биссектрисе; ряды не достают до угла на столько, сколько отняли соседи
+function miter(R0, rs, run, end) {
+  const { w, e, deg, right } = cornerLink(R0, run.wall, end); if (right || deg > 179 || deg < 25) return null;
+  const k = 1 / Math.tan((deg * Math.PI) / 360), D = topDepth(R0, run), L = wallLen(R0, run.wall), far = (r, E, len) => (E ? len - r.u1 : r.u0), n = rs.find((r) => r.wall === w && far(r, e, wallLen(R0, w)) < Math.max(D, topDepth(R0, r)) * k + 200);
+  return n && far(run, end, L) < Math.max(D, topDepth(R0, n)) * k + 200 ? { k, deg, n } : null;
+}
 // Вырез под мойку или варочную: у модуля можно задать свой размер (it.cut), иначе типовой
 export const CUT = { sink: { w: 560, h: 490 }, hob: { w: 560, h: 490 } };
 export const cutOf = (it) => (it.sink || it.hob ? { ...CUT[it.sink ? 'sink' : 'hob'], ...(it.cut?.w > 0 ? { w: +it.cut.w } : {}), ...(it.cut?.h > 0 ? { h: +it.cut.h } : {}), typical: !(it.cut?.w > 0 && it.cut?.h > 0) } : null);
@@ -509,6 +555,7 @@ function roomSlab(R0, o, pl) {
   if (p.L < p.Wd && !p.outline) [p.L, p.Wd] = [p.Wd, p.L];
   const org = o.at || [0, 0, 0], B = xfBox([...org, w, h, d], pl.O, pl.r);
   if (p.face && pl.r) { const m = ([u, v]) => { const q = xf([org[0] + u, org[1], org[2] + v], pl.O, pl.r); return [q[0] - B[0], q[2] - B[2]]; }; p.face = { ...p.face, pts: p.face.pts.map(m), holes: p.face.holes.map((H) => H.map(m)), layers: [] }; }
+  if (!p.face && pl.r % 90) p.at = { O: pl.O, r: pl.r, box: [...org, w, h, d] };
   p.box = B; p.note = [o.note, p.note].filter(Boolean).join('; ');
   return p;
 }
@@ -519,12 +566,13 @@ function worktops(R0, items, parts, hw) {
   const add = (o, pl) => { const p = roomSlab(R0, { group: 'Столешница', module: 'Столешница', name: 'Столешница', mat: 'top', ...o }, pl); parts.push({ ...p, ...paint, cutouts: o.ops?.length || 0 }); return p; };
   rs.forEach((run, i) => {
     let { u0, u1 } = run;
-    const L = wallLen(R0, run.wall), side = run.wall === 'l' || run.wall === 'r', ends = [0, 1].map((e) => meets(R0, rs, run.wall, e));
+    const L = wallLen(R0, run.wall), ends = [0, 1].map((e) => meets(R0, rs, run.wall, e)), side = [0, 1].map((e) => !!ends[e] && yields(R0, run.wall, e)), mit = [0, 1].map((e) => (ends[e] ? null : miter(R0, rs, run, e)));
     // боковые стены: место у задней и передней стены уже занято её столешницей; щель до неё закрываем
-    if (side) for (const e of [0, 1]) if (ends[e]) {
+    for (const e of [0, 1]) if (side[e]) {
       const bd = topDepth(R0, ends[e]);
       if (e ? u1 > L - bd - 150 : u0 < bd + 150) { if (e) u1 = L - bd; else u0 = bd; }
     }
+    if (mit[0]) u0 = 0; if (mit[1]) u1 = L;
     if (u1 - u0 < 50) return;
     const Dp = topDepth(R0, run), len = u1 - u0, notes = [];
     // торцевой скошенный модуль на краю ряда: столешница идёт по его скосу
@@ -536,22 +584,41 @@ function worktops(R0, items, parts, hw) {
       if (a) pts.push(...right(a).map(([x, z]) => [a.W - x, z]).reverse()); else pts.push([0, Dp]);
       form = { p: pts.map(([x, z], k) => { const q = pts[(k + 1) % pts.length]; return { x, y: Math.min(z, Dp), ...(z > 0.5 && q[1] > 0.5 ? { e: ev } : {}) }; }) };
     }
-    const ops = run.list.filter((q) => !q.ghost && cutOf(q.e.it)).map((q) => {
+    if (mit[0] || mit[1]) {
+      const m0 = mit[0] ? Dp * mit[0].k : 0, m1 = mit[1] ? Dp * mit[1].k : 0;
+      form = { p: [{ x: 0, y: 0 }, { x: len, y: 0 }, { x: len - m1, y: Dp, e: ev }, { x: m0, y: Dp }] };
+      for (const q of mit) if (q) notes.push(`стык на ус, угол ${R(q.deg)}°, на стяжках снизу`);
+    }
+    // колонна или короб в ряду: вырез по месту с зазором 5 мм
+    const pl0 = placeOf(R0, { wall: run.wall, u: u0, y: 0, W: len, H: 0, D: Dp }), wl = wallOf(R0, run.wall), notch = [];
+    for (const c of fixedOf(R0)) {
+      if (c.box[1] > top + wt.T || c.box[1] + c.box[4] < top) continue;
+      const iv = spanIn(wl, quadOf(c.box), 0, Dp); if (!iv || iv[1] < u0 || iv[0] > u1) continue;
+      const vs = quadOf(c.box).map((p) => toWall(wl, ...p)[1]), x0 = Math.max(0, iv[0] - u0 - 5), x1 = Math.min(len, iv[1] - u0 + 5), z0 = Math.max(0, Math.min(...vs) - 5), z1 = Math.min(Dp, Math.max(...vs) + 5);
+      if (z1 - z0 < 6 || x1 - x0 < 12) continue;
+      notch.push({ id: `col-${c.id}`, t: 'rect', x: (x0 + x1) / 2, y: (z0 + z1) / 2, w: x1 - x0, h: z1 - z0, r: 0, note: 'вырез под колонну', edge: z0 < 6 && !form ? [x0, x1, z1] : null });
+    }
+    // вырез от стены — это контур, а не отверстие
+    const bite = notch.filter((q) => q.edge && q.edge[0] > 1 && q.edge[1] < len - 1).sort((p, q) => p.x - q.x);
+    if (bite.length && !form) form = { p: [{ x: 0, y: 0 }, ...bite.flatMap(({ edge: [a, b, z] }) => [{ x: a, y: 0 }, { x: a, y: z }, { x: b, y: z }, { x: b, y: 0 }]), { x: len, y: 0 }, { x: len, y: Dp, e: ev }, { x: 0, y: Dp }] };
+    for (const q of notch) notes.push(`вырез под колонну ${R(q.w)}×${R(q.h)}, центр ${R(q.x)} от левого края`);
+    const ops = notch.filter((q) => !bite.includes(q)).map(({ edge, ...q }) => q);
+    ops.push(...run.list.filter((q) => !q.ghost && cutOf(q.e.it)).map((q) => {
       const c = cutOf(q.e.it), x = (q.u0 + q.u1) / 2 - u0;
       notes.push(`${q.e.it.sink ? 'мойка' : 'варочная'} ${R(c.w)}×${R(c.h)}, центр ${R(x)} от левого края${c.typical ? ' (типовой вырез — сверьте с паспортом)' : ''}`);
       return { id: `cut-${q.e.it.id}`, t: 'rect', x, y: Dp / 2, w: c.w, h: c.h, r: 10, note: q.e.it.sink ? 'вырез под мойку' : 'вырез под варочную' };
-    });
-    const joins = side ? ends.filter((r, e) => r && (e ? u1 > L - topDepth(R0, r) - 1 : u0 < topDepth(R0, r) + 1)).length : 0;
-    if (joins) notes.push(joint);
-    add({ key: `room:top-${run.wall}-${i}`, size: [len, wt.T, Dp], at: [0, top, 0], edges: form ? undefined : [ev, 0, 0, 0], form, ops, note: notes.join('; ') }, placeOf(R0, { wall: run.wall, u: u0, y: 0, W: len, H: 0, D: Dp }));
+    }));
+    const joins = ends.filter((r, e) => side[e] && (e ? u1 > L - topDepth(R0, r) - 1 : u0 < topDepth(R0, r) + 1)).length + mit.filter((q, e) => q && !yields(R0, run.wall, e)).length;
+    if (side.some(Boolean) && joins) notes.push(joint);
+    add({ key: `room:top-${run.wall}-${i}`, size: [len, wt.T, Dp], at: [0, top, 0], edges: form ? undefined : [ev, 0, 0, 0], form, ops, note: notes.join('; ') }, pl0);
     if (joins) hw('Стяжка для столешницы', 3 * joins);
-    const open = [u0 > 5 && !(side && ends[0]), u1 < L - 5 && !(side && ends[1])].filter(Boolean).length;
+    const open = [u0 > 5 && !side[0], u1 < L - 5 && !side[1]].filter(Boolean).length;
     hw('Планка торцевая для столешницы', open);
     hw('Плинтус столешницы, мм', R(len));
     if (wt.splash) {
-      const sT = wt.splashT || 10, h = (wt.splashH || kitOf(R0).upperY - kitOf(R0).baseH), x0 = side && ends[0] && u0 < topDepth(R0, ends[0]) + 1 ? sT : u0, x1 = side && ends[1] && u1 > L - topDepth(R0, ends[1]) - 1 ? L - sT : u1;
+      const sT = wt.splashT || 10, h = (wt.splashH || kitOf(R0).upperY - kitOf(R0).baseH), x0 = side[0] && u0 < topDepth(R0, ends[0]) + 1 ? sT : u0, x1 = side[1] && u1 > L - topDepth(R0, ends[1]) - 1 ? L - sT : u1;
       const pl = placeOf(R0, { wall: run.wall, u: x0, y: 0, W: x1 - x0, H: 0, D: sT }), key = `room:splash-${run.wall}-${i}`;
-      parts.push({ id: key, key, key0: key, item: null, module: 'Столешница', name: 'Фартук', group: 'Столешница', mat: 'top', L: Math.max(x1 - x0, h), Wd: Math.min(x1 - x0, h), T: sT, edges: [0, 0, 0, 0], box: xfBox([0, kitOf(R0).baseH, 0, x1 - x0, h, sT], pl.O, pl.r), ...paint });
+      parts.push({ id: key, key, key0: key, item: null, module: 'Столешница', name: 'Фартук', group: 'Столешница', mat: 'top', L: Math.max(x1 - x0, h), Wd: Math.min(x1 - x0, h), T: sT, edges: [0, 0, 0, 0], ...seat([0, kitOf(R0).baseH, 0, x1 - x0, h, sT], pl), ...paint });
     }
   });
   for (const e of items) {
@@ -577,7 +644,7 @@ function plinths(R0, items, parts, hw) {
   const pl0 = R0.plinth, dec = decorInfo(R0.decor.body) || decorInfo('white'), rs = runs(R0, items), T = 16;
   const paint = { decor: dec.key, decorName: dec.name, color: dec.color, texture: dec.texture };
   const add = (key, L, box, pl, o = {}) => {
-    parts.push({ id: key, key, key0: key, item: null, module: 'Цоколь', name: 'Цоколь кухни', group: 'Корпус', mat: 'body', L, Wd: pl0.h - 3, T, edges: [R0.rules.edgeVisible, 0, 0, 0], box: xfBox(box, pl.O, pl.r), ...paint, ...o });
+    parts.push({ id: key, key, key0: key, item: null, module: 'Цоколь', name: 'Цоколь кухни', group: 'Корпус', mat: 'body', L, Wd: pl0.h - 3, T, edges: [R0.rules.edgeVisible, 0, 0, 0], ...seat(box, pl), ...paint, ...o });
     hw('Клипса крепления цоколя', Math.max(2, Math.ceil(L / 500)) * 2);
   };
   const line = (run) => Math.min(...run.list.filter((q) => !(q.e.m?.type === 'corner' && cornerOf(q.e.m).k === 'end')).map((q) => q.D), Infinity) - pl0.set;
@@ -585,11 +652,14 @@ function plinths(R0, items, parts, hw) {
   // косая линия цоколя у диагонального модуля: где она встречает линию ряда (от угла, вдоль стены)
   const skewAt = (m) => { const F = frontLine(m), c = F.n[0] * F.P1[0] + F.n[1] * F.P1[1] - pl0.set, d = cornerOf(m).d - pl0.set; return { x: (c - F.n[1] * d) / F.n[0], z: (c - F.n[0] * d) / F.n[1], d }; };
   rs.forEach((run, i) => {
-    let { u0, u1 } = run; const L = wallLen(R0, run.wall), side = run.wall === 'l' || run.wall === 'r', d = line(run);
+    let { u0, u1 } = run; const L = wallLen(R0, run.wall), d = line(run), skewed = [];
     if (!Number.isFinite(d)) return;
     for (const q of run.list) if (q.e.m?.type === 'corner' && cornerOf(q.e.m).k === 'end') { if (q === run.list[0]) u0 = q.u1; else if (q === run.list[run.list.length - 1]) u1 = q.u0; }
     for (const e of [0, 1]) {
-      const [nw, ne] = CORNER[run.wall][e], NL = wallLen(R0, nw), n = meets(R0, rs, run.wall, e) || (!side && rs.find((r) => r.wall === nw && (ne ? r.u1 > NL - runDepth(run) - 168 : r.u0 < runDepth(run) + 168))) || null, nd = n && line(n);
+      const side = yields(R0, run.wall, e), { w: nw, e: ne, right } = cornerLink(R0, run.wall, e), NL = wallLen(R0, nw), mt = miter(R0, rs, run, e);
+      if (mt) { const at = d * mt.k; if (e) u1 = L - at; else u0 = at; skewed.push(R(mt.deg / 2)); continue; }
+      if (!right) continue;
+      const n = meets(R0, rs, run.wall, e) || (!side && rs.find((r) => r.wall === nw && (ne ? r.u1 > NL - runDepth(run) - 168 : r.u0 < runDepth(run) + 168))) || null, nd = n && line(n);
       if (n && Number.isFinite(nd) && (e ? u1 > L - nd : u0 < nd)) { const at = side ? nd : nd - T; if (e) u1 = L - at; else u0 = at; }
       else if (n && side && (e ? u1 > L - nd - 200 : u0 < nd + 200)) { if (e) u1 = L - nd; else u0 = nd; }
     }
@@ -599,7 +669,7 @@ function plinths(R0, items, parts, hw) {
       if (hit[0] ? Math.abs(u1 - hit[2][0]) <= 5 : Math.abs(u0 - hit[2][1]) <= 5) { if (hit[0]) u1 = L - hit[1]; else u0 = hit[1]; }
     }
     if (u1 - u0 < 30) return;
-    add(`room:plinth-${run.wall}-${i}`, R(u1 - u0), [0, 0, d - T, u1 - u0, pl0.h - 3, T], placeOf(R0, { wall: run.wall, u: u0, y: 0, W: u1 - u0, H: 0, D: d }));
+    add(`room:plinth-${run.wall}-${i}`, R(u1 - u0), [0, 0, d - T, u1 - u0, pl0.h - 3, T], placeOf(R0, { wall: run.wall, u: u0, y: 0, W: u1 - u0, H: 0, D: d }), skewed.length ? { note: `торец под угол ${skewed.join('° и ')}°` } : {});
   });
   // косые планки: диагональный угловой и торцевой скошенный
   for (const e of items) {
@@ -626,9 +696,9 @@ export function stripOf(R0, it) {
   const f = it.fil; if (!f || it.wall === 'free' || !(f.w >= 10)) return null;
   const [u0, u1] = spanOf(it), L = wallLen(R0, it.wall), D = dimsOf(it).D, y0 = it.y || 0;
   let w = Math.min(f.w, f.side === 'l' ? u0 : L - u1);
-  for (const o of R0.items) {
+  for (const o of [...R0.items, ...fixedOf(R0)]) {
     if (o === it || w < 10) continue;
-    const boxes = solidBoxes(R0, o), hit = (v) => { const p = placeOf(R0, { ...it, m: null, W: v, H: 0, D, u: f.side === 'l' ? u0 - v : u1 }), b = xfBox([0, y0 + 50, D - 30, v, 60, 30], [p.O[0], 0, p.O[2]], p.r); return boxes.some((q) => overlap(q, b, 0.6)); };
+    const boxes = o.box ? [o.box] : solidBoxes(R0, o), hit = (v) => { const p = placeOf(R0, { ...it, m: null, W: v, H: 0, D, u: f.side === 'l' ? u0 - v : u1 }), b = xfBox([0, y0 + 50, D - 30, v, 60, 30], [p.O[0], 0, p.O[2]], p.r); return boxes.some((q) => overlap(q, b, 0.6)); };
     if (!hit(w)) continue;
     let lo = 0, hi = w; while (hi - lo > 0.5) { const c = (lo + hi) / 2; if (hit(c)) hi = c; else lo = c; } w = Math.floor(lo);
   }
@@ -639,13 +709,13 @@ function fillers(R0, items, parts) {
   for (const e of items) {
     const it = e.it, s = stripOf(R0, it); if (!s) continue;
     const P0 = it.m ? (it.m.rules.base === 'none' ? 0 : it.m.rules.base === 'legs' ? it.m.rules.legH : it.m.rules.plinth || 0) : R0.plinth.h, D = dimsOf(it).D, H = dimsOf(it).H - P0 - 3, w = s.w - 3, u = (s.side === 'l' ? spanOf(it)[0] - s.w : spanOf(it)[1]) + 1.5, pl = placeOf(R0, { wall: it.wall, u, y: it.y || 0, W: w, H: 0, D }), key = `room:strip-${it.id}`;
-    parts.push({ id: key, key, key0: key, item: null, module: itemName(it), name: 'Планка доборная', group: 'Фасады', mat: 'front', L: R(H), Wd: R(w * 10) / 10, T: 18, edges: [ev, ev, ev, ev], box: xfBox([0, P0 + 1.5, D, w, H, 18], pl.O, pl.r), decor: dec.key, decorName: dec.name, color: dec.color, texture: dec.texture || null, note: 'сбоку модуля, чтобы открывались двери и ящики' });
+    parts.push({ id: key, key, key0: key, item: null, module: itemName(it), name: 'Планка доборная', group: 'Фасады', mat: 'front', L: R(H), Wd: R(w * 10) / 10, T: 18, edges: [ev, ev, ev, ev], ...seat([0, P0 + 1.5, D, w, H, 18], pl), decor: dec.key, decorName: dec.name, color: dec.color, texture: dec.texture || null, note: 'сбоку модуля, чтобы открывались двери и ящики' });
   }
   for (const g of cornerGaps(R0, items)) {
     if (g.gap < 10 || g.gap > 150) continue;
     const it = g.next.it, L = wallLen(R0, g.wall), P0 = it.m ? (it.m.rules.base === 'none' ? 0 : it.m.rules.legH) : R0.plinth.h, D = dimsOf(it).D;
     const H = (it.level === 'wall' ? dimsOf(it).H : R0.worktop.on ? kitOf(R0).baseH - R0.worktop.T : dimsOf(it).H) - P0 - 3, w = g.gap - 3, u = g.at ? L - g.face - g.gap + 1.5 : g.face + 1.5, pl = placeOf(R0, { wall: g.wall, u, y: it.y || 0, W: w, H: 0, D }), key = `room:filler-${g.corner.it.id}`;
-    parts.push({ id: key, key, key0: key, item: null, module: itemName(g.corner.it), name: 'Планка доборная', group: 'Фасады', mat: 'front', L: R(H), Wd: R(w * 10) / 10, T: 18, edges: [ev, ev, ev, ev], box: xfBox([0, P0 + 1.5, D, w, H, 18], pl.O, pl.r), decor: dec.key, decorName: dec.name, color: dec.color, texture: dec.texture || null, note: 'закрывает угол между рядами, прикручена изнутри' });
+    parts.push({ id: key, key, key0: key, item: null, module: itemName(g.corner.it), name: 'Планка доборная', group: 'Фасады', mat: 'front', L: R(H), Wd: R(w * 10) / 10, T: 18, edges: [ev, ev, ev, ev], ...seat([0, P0 + 1.5, D, w, H, 18], pl), decor: dec.key, decorName: dec.name, color: dec.color, texture: dec.texture || null, note: 'закрывает угол между рядами, прикручена изнутри' });
   }
 }
 
@@ -663,7 +733,7 @@ function hobEdge(R0, es, hb, add) {
   const L = wallLen(R0, w);
   // ряд продолжается за угол, если на соседней стене у этого угла стоит нижний модуль
   const turns = (end) => {
-    const [nw, ne] = CORNER[w][end], NL = wallLen(R0, nw);
+    const { w: nw, e: ne, deg } = cornerLink(R0, w, end), NL = wallLen(R0, nw); if (deg > 170) return false;
     return es.some((e) => e.it.wall === nw && isBase(e.it) && (ne ? spanOf(e.it)[1] >= NL - 700 : spanOf(e.it)[0] <= 700));
   };
   const left = lo <= 5 && turns(0) ? Infinity : a0 - lo, right = hi >= L - 5 && turns(1) ? Infinity : hi - a1;
@@ -691,7 +761,12 @@ const openersOf = (e) => {
 // препятствия для элемента: соседи (с их фасадами) и стены
 function obstacles(R0, es, id) {
   const { W, H, D } = R0.room, T = 500, out = [];
-  for (const [w, box] of [['b', [-T, 0, -T, W + 2 * T, H, T]], ['f', [-T, 0, D, W + 2 * T, H, T]], ['l', [-T, 0, -T, T, H, D + 2 * T]], ['r', [W, 0, -T, T, H, D + 2 * T]]]) out.push({ wall: w, box });
+  if (!isPoly(R0) && !R0.openings.some((o) => o.kind === 'niche')) for (const [w, box] of [['b', [-T, 0, -T, W + 2 * T, H, T]], ['f', [-T, 0, D, W + 2 * T, H, T]], ['l', [-T, 0, -T, T, H, D + 2 * T]], ['r', [W, 0, -T, T, H, D + 2 * T]]]) out.push({ wall: w, box });
+  else for (const k of wallIds(R0)) {
+    const w = wallOf(R0, k), N = R0.openings.filter((o) => o.kind === 'niche' && o.wall === k).sort((p, q) => p.u - q.u), put = (u0, u1, v, y, h) => { if (u1 - u0 > 1 && h > 1) out.push({ wall: k, box: xfBox([u0, y, v - T, u1 - u0, h, T], [w.a[0], 0, w.a[1]], w.r) }); };
+    let u = 0; for (const o of N) { put(u, o.u, 0, 0, H); put(o.u, o.u + o.w, -o.d, 0, H); put(o.u, o.u + o.w, 0, 0, o.y || 0); put(o.u, o.u + o.w, 0, (o.y || 0) + o.h, H - (o.y || 0) - o.h); u = o.u + o.w; } put(u, w.len, 0, 0, H);
+  }
+  for (const c of fixedOf(R0)) out.push({ col: c.c, box: c.box });
   for (const o of es) {
     if (o.it.id === id || light(o.it)) continue;
     for (const box of solidBoxes(R0, o.it)) out.push({ it: o.it, box });
@@ -716,7 +791,7 @@ function pushRow(R0, id, s) {
   for (const x of move) x.u = (x.u || 0) + s;
   if (move.some((x) => x.u < -0.5 || spanOf(x)[1] > L + 0.5)) return false;
   return !move.some((x) => R0.items.some((o) => !move.includes(o) && boxesHit(solidBoxes(R0, x), solidBoxes(R0, o), 2))
-    || R0.openings.some((o) => o.wall === x.wall && o.kind !== 'window' && o.u < spanOf(x)[1] - 1 && o.u + o.w > spanOf(x)[0] + 1));
+    || fixedOf(R0).some((c) => boxesHit(solidBoxes(R0, x), [c.box], 2)) || R0.openings.some((o) => o.wall === x.wall && o.kind !== 'window' && o.kind !== 'niche' && o.u < spanOf(x)[1] - 1 && o.u + o.w > spanOf(x)[0] + 1));
 }
 const lite = (R0) => ({ ...R0, items: R0.items.map((x) => ({ ...x })) });
 function checkSwing(R0, es, add) {
@@ -725,7 +800,7 @@ function checkSwing(R0, es, add) {
     const it = e.it, ms = openersOf(e); if (!ms.length || it.asset) continue;
     const bad = blockedBy(R0, it, ms, obstacles(R0, es, it.id)); if (!bad.length) continue;
     const by = new Map();
-    for (const x of bad) { const k = x.by.it ? x.by.it.id : `wall-${x.by.wall}`; by.set(k, [...(by.get(k) || []), x]); }
+    for (const x of bad) { const k = x.by.it ? x.by.it.id : x.by.col ? `col-${x.by.col.id}` : `wall-${x.by.wall}`; by.set(k, [...(by.get(k) || []), x]); }
     for (const [k, list] of by) {
       const w = list.reduce((a, x) => (x.free / x.need < a.free / a.need ? x : a)), door = w.q.kind === 'swing', o = w.by.it, fixes = [];
       const what = w.q.key === 'front' ? (door ? 'дверь' : 'дверца') : door || w.q.name === 'Дверь' ? 'дверь' : 'ящик';
@@ -748,7 +823,7 @@ function checkSwing(R0, es, add) {
       }
       done.add(`${it.id}|${k}`);
       add({ id: `swing-${it.id}-${k}`, level: w.free < w.need / 2 ? 'error' : 'warn', items: [it.id, ...(o ? [o.id] : [])], fixes,
-        text: `«${itemName(it)}»: ${what} ${door ? `открывается только на ${R(w.free)}°` : `выходит только на ${R(w.free)} мм из ${R(w.need)}`} — мешает ${o ? `«${itemName(o)}»` : WALLS[w.by.wall].toLowerCase()}.`,
+        text: `«${itemName(it)}»: ${what} ${door ? `открывается только на ${R(w.free)}°` : `выходит только на ${R(w.free)} мм из ${R(w.need)}`} — мешает ${o ? `«${itemName(o)}»` : w.by.col ? colName(w.by.col).toLowerCase() : wallName(R0, w.by.wall).toLowerCase()}.`,
         why: door ? 'Дверь должна открываться хотя бы на 85–90°, иначе ящики и полки за ней не достать.' : 'Ящик или дверца должны выходить полностью.' });
     }
   }
@@ -762,8 +837,12 @@ export function checkRoom(R0, b) {
   const es = b.items;
   for (const e of es) {
     const it = e.it, [x, y, z, w, h, d] = e.box, nm = `«${itemName(it)}»`;
-    if (x < -1 || z < -1 || x + w > RW + 1 || z + d > RD + 1) {
-      const fixes = it.wall !== 'free' ? [{ label: 'Подвинуть внутрь', apply: (R1) => { const j = R1.items.find((q) => q.id === it.id); j.u = Math.max(0, Math.min(wallLen(R1, j.wall) - dimsOf(j).W, j.u)); } }] : [{ label: 'Поставить в центр', apply: (R1) => { const j = R1.items.find((q) => q.id === it.id); j.cx = R1.room.W / 2; j.cz = R1.room.D / 2; } }];
+    const nich = nicheOf(R0, it);
+    if (nich) {
+      const [a, c] = spanOf(it), y0 = it.y || 0, bad = a < nich.u - 1 || c > nich.u + nich.w + 1 || y0 < (nich.y || 0) - 1 || y0 + h > (nich.y || 0) + nich.h + 1;
+      if (bad) add({ id: `niche-${it.id}`, level: 'error', text: `${nm} не помещается в нишу ${R(nich.w)} × ${R(nich.h)} мм.`, why: 'Размер ниши меряют в трёх местах и берут меньший; изделие делают на 10–20 мм уже.', items: [it.id], fixes: it.m ? [{ label: 'Подогнать под нишу', apply: (R1) => intoNiche(R1, R1.items.find((q) => q.id === it.id), nich.id, { fit: true }) }] : [{ label: 'Вынуть из ниши', apply: (R1) => { delete R1.items.find((q) => q.id === it.id).niche; } }] });
+    } else if (isPoly(R0) ? solidBoxes(R0, it).some((q) => outside(R0, quadOf(q))) : x < -1 || z < -1 || x + w > RW + 1 || z + d > RD + 1) {
+      const fixes = it.wall !== 'free' ? [{ label: 'Подвинуть внутрь', apply: (R1) => { const j = R1.items.find((q) => q.id === it.id); j.u = Math.max(0, Math.min(wallLen(R1, j.wall) - dimsOf(j).W, j.u)); if (isPoly(R1)) { const sp = spotOn(R1, j, j.wall) || freeSpot(R1, j); Object.assign(j, { wall: sp.wall, u: sp.u }); } } }] : [{ label: 'Поставить в центр', apply: (R1) => { const j = R1.items.find((q) => q.id === it.id); j.cx = R1.room.W / 2; j.cz = R1.room.D / 2; } }];
       add({ id: `out-${it.id}`, level: 'error', text: `${nm} выходит за стены комнаты.`, why: 'Стену не подвинуть — подвиньте модуль или уменьшите его.', items: [it.id], fixes });
     }
     if (y + h > RH + 1) add({ id: `ceil-${it.id}`, level: 'error', text: `${nm} упирается в потолок: верх на ${R(y + h)} мм, потолок ${R(RH)} мм.`, items: [it.id], fixes: [{ label: `Опустить до ${R(Math.max(0, RH - h))} мм`, apply: (R1) => { const j = R1.items.find((q) => q.id === it.id); j.y = Math.max(0, RH - h); } }] });
@@ -779,12 +858,21 @@ export function checkRoom(R0, b) {
     if (ic.wall !== 'free') fixes.push({ label: `Найти место для «${itemName(ic)}»`, apply: (R1) => { const q = R1.items.find((x) => x.id === ic.id); Object.assign(q, nextSpot(R1, q, q.wall)); } });
     add({ id: `ov-${ia.id}-${ic.id}`, level: 'error', text: `«${itemName(ia)}» и «${itemName(ic)}» заходят друг в друга.`, why: ia.wall !== ic.wall && ia.wall !== 'free' && ic.wall !== 'free' ? 'В углу модули соседних стен пересекаются — нужен угловой модуль или отступ.' : 'Два предмета не могут стоять в одном месте.', items: [ia.id, ic.id], fixes });
   }
+  // колонны и короба
+  for (const e of es) for (const c of fixedOf(R0)) {
+    const it = e.it; if (isFlat(it) || it.place === 'ceiling' || !boxesHit(solidBoxes(R0, it), [c.box], 2)) continue;
+    const fixes = [], sp = stepFor(R0, it, c.box);
+    if (sp) fixes.push({ label: `Отступ ${sp.step} мм за коробом`, apply: (R1) => { const q = R1.items.find((x) => x.id === it.id); for (const i of sp.secs) q.m.sections[i].step = sp.step; } });
+    if (it.wall !== 'free') fixes.push({ label: `Найти место для «${itemName(it)}»`, apply: (R1) => { const q = R1.items.find((x) => x.id === it.id); Object.assign(q, nextSpot(R1, q, q.wall)); } });
+    add({ id: `col-${c.id}-${it.id}`, level: 'error', text: `«${itemName(it)}» заходит на ${colName(c.c).toLowerCase()}.`, why: sp ? 'Можно сделать секцию мельче: она отступит от стены и обойдёт короб.' : 'Подвиньте модуль или уменьшите его.', items: [it.id], fixes });
+  }
+  checkMarks(R0, b, add);
   // окна и двери
   for (const o of R0.openings) {
     const L = wallLen(R0, o.wall);
-    if (o.u < 0 || o.u + o.w > L + 1) add({ id: `op-out-${o.id}`, level: 'error', text: `${OPENINGS[o.kind]} выходит за край стены (${WALLS[o.wall].toLowerCase()} ${R(L)} мм).` });
+    if (o.u < 0 || o.u + o.w > L + 1) add({ id: `op-out-${o.id}`, level: 'error', text: `${OPENINGS[o.kind]} выходит за край стены (${wallName(R0, o.wall).toLowerCase()} ${R(L)} мм).` });
     for (const e of es) {
-      if (e.it.wall !== o.wall || isFlat(e.it)) continue;
+      if (e.it.wall !== o.wall || isFlat(e.it) || o.kind === 'niche') continue;
       const [u0, u1] = spanOf(e.it);
       if (u1 <= o.u + 1 || u0 >= o.u + o.w - 1) continue;
       const y0 = e.it.y || 0, y1 = y0 + dimsOf(e.it).H, oy0 = o.kind === 'window' ? o.y : 0, oy1 = oy0 + o.h;
@@ -848,10 +936,10 @@ export function checkRoom(R0, b) {
 export function kitchenRows(R0, b, add) {
   const es = b.items, get = (R1, id) => R1.items.find((x) => x.id === id);
   // щель между соседями на одной стене: 5–400 мм — забыли закрыть (обычно после смены ширины)
-  for (const w of ['b', 'l', 'r', 'f']) for (const lv of ['floor', 'wall']) {
+  for (const w of wallIds(R0)) for (const lv of ['floor', 'wall']) {
     const row = [];
     for (const e of es) {
-      const it = e.it; if (it.wall === 'free' || it.level !== lv || !(e.m || APPLIANCES[it.a]?.front) || (lv === 'floor' && !isBase(it) && dimsOf(it).H < 1500)) continue;
+      const it = e.it; if (it.wall === 'free' || nicheOf(R0, it) || it.level !== lv || !(e.m || APPLIANCES[it.a]?.front) || (lv === 'floor' && !isBase(it) && dimsOf(it).H < 1500)) continue;
       const c = isTwoWalls(it) && cornerAt(R0, it);
       if (it.wall === w) row.push({ e, s: spanOf(it), fix: isCorner(it) });
       if (c && c.wall === w) row.push({ e, s: [c.u0, c.u1], fix: true });
@@ -859,7 +947,8 @@ export function kitchenRows(R0, b, add) {
     row.sort((p, q) => p.s[0] - q.s[0]);
     for (let i = 1; i < row.length; i++) {
       const A = row[i - 1], B = row[i], gap = B.s[0] - A.s[1]; if (gap <= 5 || gap > 400 || (lv === 'wall' && Math.abs((A.e.it.y || 0) - (B.e.it.y || 0)) > 300)) continue;
-      if (R0.openings.some((o) => o.wall === w && o.kind !== 'window' && o.u < B.s[0] && o.u + o.w > A.s[1])) continue;
+      if (blockedOn(R0, { ...A.e.it, id: null, m: null, W: gap - 2, H: 10, D: 100, wall: w, niche: null }, w).some((g) => !g.item && g.a < B.s[0] - 1 && g.b > A.s[1] + 1)) continue; // щель занимает короб или выступ стены
+      if (R0.openings.some((o) => o.wall === w && o.kind !== 'window' && o.kind !== 'niche' && o.u < B.s[0] && o.u + o.w > A.s[1])) continue;
       const fixes = [], g = R(gap);
       // подвинуть: всё, что стоит вплотную за щелью (или перед ней), до углового модуля
       const chain = (k, d) => { const ids = []; for (let j = k; j >= 0 && j < row.length; j += d) { if (j !== k && Math.abs(d > 0 ? row[j].s[0] - row[j - 1].s[1] : row[j + 1].s[0] - row[j].s[1]) > 5) break; if (row[j].fix) return null; ids.push(row[j].e.it.id); } return ids; };
@@ -899,14 +988,14 @@ function frontZone(e, need) {
   return xfBox([0, 0, D + 1, W, 2000, need], e.O, e.r);
 }
 function gapBetween(e, o) {
-  const a = e.box, b = o.box;
+  const a = e.box, b = o.box; if (a.q || b.q) return quadGap(quadOf(a), quadOf(b));
   const dx = Math.max(b[0] - (a[0] + a[3]), a[0] - (b[0] + b[3]), 0), dz = Math.max(b[2] - (a[2] + a[5]), a[2] - (b[2] + b[5]), 0);
   return Math.max(dx, dz);
 }
 // свободное место на любой стене (без проёмов и других модулей того же уровня)
 export function freeSpot(R0, it) {
   // сначала стены, где ряд можно продолжить, потом любые
-  const all = ['b', 'l', 'r', 'f'].map((w) => ({ w, s: spotOn(R0, { ...it, wall: w }, w) })).filter((x) => x.s);
+  const all = wallIds(R0).map((w) => ({ w, s: spotOn(R0, { ...it, wall: w }, w) })).filter((x) => x.s);
   const touch = all.find((x) => blockedOn(R0, it, x.w).some((g) => g.item && (Math.abs(g.b - x.s.u) < 1 || Math.abs(g.a - x.s.u - dimsOf(it).W) < 1)));
   const r = (touch || all[0])?.s;
   return r ? { ...r, ok: true } : { wall: it.wall, u: it.u || 0, ok: false };
@@ -941,6 +1030,7 @@ const WALL_ROT = { b: 0, l: 90, f: 180, r: 270 };
 export function moveItem(R0, it, at = {}, opt = {}) {
   const snap = opt.snap !== false, collide = opt.collide ?? R0.rules?.collide !== false;
   const { W: RW, D: RD, H: RH } = R0.room, dm = dimsOf(it), cur = itemBox(R0, it);
+  const fixed = fixedOf(R0).map((o) => o.box), skew = isPoly(R0) || (it.rot || 0) % 90 || fixed.some((q) => q.q) || R0.items.some((o) => o.wall === 'free' && (o.rot || 0) % 90);
   const x = at.x ?? cur[0] + cur[3] / 2, z = at.z ?? cur[2] + cur[5] / 2;
   const st = (v) => (snap ? Math.round(v / 10) * 10 : Math.round(v));
   // высота
@@ -956,6 +1046,10 @@ export function moveItem(R0, it, at = {}, opt = {}) {
     y = near ?? st(y);
   } else y = Math.round(y);
   y = Math.max(0, collide ? Math.min(RH - dm.H, y) : y);
+  // в нише: пока тянут вдоль неё, вещь остаётся внутри; вытянули в комнату — вышла
+  const N = nicheOf(R0, it);
+  if (N) { const [u, v] = toWall(wallOf(R0, it.wall), x, z); if (v < dm.D / 2 - N.d + 250 && u > N.u - 50 && u < N.u + N.w + 50) return { wall: it.wall, niche: N.id, u: Math.max(N.u, Math.min(N.u + N.w - dm.W, st(u - dm.W / 2))), y: Math.max(N.y || 0, Math.min((N.y || 0) + N.h - dm.H, y)) }; }
+  if (skew) return moveSkew(R0, it, x, z, y, { snap, collide, fixed, cur, dm });
   // к стене или свободно
   const gap = { b: z - dm.D / 2, f: RD - z - dm.D / 2, l: x - dm.D / 2, r: RW - x - dm.D / 2 };
   if (it.wall in gap) gap[it.wall] -= 150;
@@ -964,16 +1058,16 @@ export function moveItem(R0, it, at = {}, opt = {}) {
   const g0 = gap[wall] + (wall === it.wall ? 150 : 0); // настоящий зазор до стены
   if (snap ? g0 < 200 : Math.abs(g0) < 2) {
     const along = { b: x, f: RW - x, l: RD - z, r: z }[wall] - dm.W / 2;
-    res = { wall, u: snap ? snapU(R0, it, along, false, wall) : collide ? Math.max(0, Math.min(wallLen(R0, wall) - dm.W, Math.round(along))) : Math.round(along), y };
+    res = { wall, niche: undefined, u: snap ? snapU(R0, it, along, false, wall) : collide ? Math.max(0, Math.min(wallLen(R0, wall) - dm.W, Math.round(along))) : Math.round(along), y };
   } else {
     const rot = it.wall === 'free' ? ((it.rot || 0) % 360 + 360) % 360 : WALL_ROT[it.wall];
     const sw = rot % 180 ? dm.D : dm.W, sd = rot % 180 ? dm.W : dm.D;
     const fit = (v, s, L) => { let c = st(v); if (snap) { if (Math.abs(c - s / 2) < 40) c = s / 2; if (Math.abs(c - (L - s / 2)) < 40) c = L - s / 2; } return collide ? Math.max(s / 2, Math.min(L - s / 2, c)) : c; };
-    res = { wall: 'free', cx: fit(x, sw, RW), cz: fit(z, sd, RD), rot, y };
+    res = { wall: 'free', niche: undefined, cx: fit(x, sw, RW), cz: fit(z, sd, RD), rot, y };
   }
   if (!collide || isFlat(it)) return res;
   // столкновения: выталкиваем по самой короткой оси (у стенных — только вдоль стены и по высоте)
-  const others = R0.items.filter((o) => o !== it && o.id !== it.id && !passes(it, o)).map((o) => itemBox(R0, o));
+  const others = R0.items.filter((o) => o !== it && o.id !== it.id && !passes(it, o)).map((o) => itemBox(R0, o)).concat(fixed);
   for (let k = 0; k < 12; k++) {
     const b = itemBox(R0, { ...it, ...res });
     const hit = others.find((o) => [0, 1, 2].every((a) => Math.min(b[a] + b[a + 3], o[a] + o[a + 3]) - Math.max(b[a], o[a]) > 1));
@@ -995,3 +1089,37 @@ export function moveItem(R0, it, at = {}, opt = {}) {
   }
   return null;
 }
+// То же для комнаты с углами не 90° и для вещей, повёрнутых на любой угол: границы и столкновения — по настоящим контурам
+function moveSkew(R0, it, x, z, y, { snap, collide, fixed, cur, dm }) {
+  const st = (v) => (snap ? Math.round(v / 10) * 10 : Math.round(v)), RH = R0.room.H, [px, pz] = collide || snap ? clampIn(R0, x, z) : [x, z];
+  let best = null;
+  for (const k of wallIds(R0)) {
+    const w = wallOf(R0, k), [u, v] = toWall(w, px, pz); if (u < -50 || u > w.len + 50 || v < -1 || w.len < Math.min(dm.W, 300)) continue;
+    const gap = v - dm.D / 2, s = gap - (k === it.wall ? 150 : 0); if (!best || s < best.s) best = { w, u, gap, s };
+  }
+  let res;
+  if (best && (snap ? best.gap < 200 : Math.abs(best.gap) < 2)) res = { wall: best.w.id, niche: undefined, u: snap ? snapU(R0, it, best.u - dm.W / 2, false, best.w.id) : Math.round(collide ? Math.max(0, Math.min(best.w.len - dm.W, best.u - dm.W / 2)) : best.u - dm.W / 2), y };
+  else res = { wall: 'free', niche: undefined, cx: st(px), cz: st(pz), rot: it.wall === 'free' ? ((it.rot || 0) % 360 + 360) % 360 : Math.round(wallOf(R0, it.wall).r * 10) / 10, y };
+  if (!collide || isFlat(it)) return res;
+  const others = R0.items.filter((o) => o !== it && o.id !== it.id && !passes(it, o)).map((o) => itemBox(R0, o)).concat(fixed);
+  for (let i = 0; i < 24; i++) {
+    const b = itemBox(R0, { ...it, ...res }), Q = quadOf(b), hit = others.find((o) => overlap(b, o, 1)), opts = [];
+    const dirs = res.wall === 'free' ? axes(Q) : [wallOf(R0, res.wall).t];
+    if (hit) {
+      const H = quadOf(hit);
+      for (const d of res.wall === 'free' ? [...dirs, ...axes(H)] : dirs) for (const s of slideOut(Q, H, d)) if (Number.isFinite(s)) opts.push({ d, s: s + Math.sign(s) * 0.5 });
+      for (const s of [hit[1] + hit[4] - b[1], hit[1] - b[1] - b[4]]) if (b[1] + s >= -0.5 && b[1] + s + b[4] <= RH + 0.5) opts.push({ y: s, s });
+    } else if (res.wall === 'free' ? outside(R0, Q) : wallsIn(R0, res.wall, dm.D).some(([a, c]) => a < res.u + dm.W - 1 && c > res.u + 1)) {
+      if (res.wall === 'free') for (const k of wallIds(R0)) { const w = wallOf(R0, k), vs = Q.map((p) => toWall(w, ...p)), v = Math.min(...vs.map((p) => p[1])); if (v < -0.5 && spanIn(w, Q, -1e5, 0.01)) opts.push({ d: w.n, s: -v + 0.2 }); }
+      else for (const [a, c] of wallsIn(R0, res.wall, dm.D)) opts.push({ d: dirs[0], s: c - res.u + 0.5 }, { d: dirs[0], s: a - dm.W - res.u - 0.5 });
+    } else return { ...res, ...(res.wall === 'free' ? {} : { u: Math.max(0, res.u) }) };
+    const next = opts.map((o) => { const r = { ...res }; if (o.y !== undefined) r.y += o.y; else if (r.wall === 'free') { r.cx += o.d[0] * o.s; r.cz += o.d[1] * o.s; } else r.u += o.s; return { r, c: Math.abs(o.s) }; })
+      .filter(({ r }) => (r.wall === 'free' ? true : r.u >= -0.6 && r.u + dm.W <= wallLen(R0, r.wall) + 0.6)).sort((p, q) => p.c - q.c);
+    // сначала сдвиг, после которого уже ничего не задето
+    const clear = next.find(({ r }) => { const q = itemBox(R0, { ...it, ...r }); return !others.some((o) => overlap(q, o, 1)) && !(r.wall === 'free' ? outside(R0, quadOf(q)) : wallsIn(R0, r.wall, dm.D).some(([a, c]) => a < r.u + dm.W - 1 && c > r.u + 1)); }) || next[0];
+    if (!clear || clear.c > 4000) return null;
+    res = clear.r;
+  }
+  return null;
+}
+const axes = (Q) => [0, 1].map((i) => { const a = Q[i], b = Q[i + 1], l = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1; return [(b[0] - a[0]) / l, (b[1] - a[1]) / l]; });

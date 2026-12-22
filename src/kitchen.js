@@ -2,7 +2,7 @@
 import { drillMap } from './drill.js';
 import { thickAx } from './joints.js';
 import { SIDES, toPart } from './machine.js';
-import { xfBox } from './room.js';
+import { xf, xfBox } from './room.js';
 
 export const TIE = { name: 'Стяжка межсекционная', d: 5 }; // винт с гайкой сквозь две боковины; диаметр — типовой
 const R1 = (v) => Math.round(v * 10) / 10;
@@ -11,11 +11,17 @@ function flanks(e) {
   const b = e.built.parts.filter((p) => p.group === 'Корпус' && p.mat === 'body' && !p.tilt && !p.prism && !p.outline && p.box[4] > 200 && thickAx(p) !== 1);
   return b.map((p) => ({ e, p, ax: thickAx(p), box: xfBox(p.box, e.O, e.r) }));
 }
+// модули у стены под углом: стык считаем в повёрнутых осях, где боковины снова стоят прямо
+function turned(e) {
+  const base = e.r % 90; if (!base) return e;
+  const O = xf(e.O, [0, 0, 0], -base), r = Math.round(e.r - base);
+  return { ...e, O, r, box: xfBox([0, 0, 0, e.m.W, e.m.H, e.m.D], O, r), base };
+}
 // Стенки двух модулей, стоящие вплотную пласть к пласти → [{ a, b, ax — ось в комнате, lo, hi — общее поле }]
 export function flankPairs(items) {
-  const F = items.filter((e) => e.built && ['cabinet', 'corner'].includes(e.m.type) && e.it.wall !== 'free').map(flanks), out = [];
+  const F = items.filter((e) => e.built && ['cabinet', 'corner'].includes(e.m.type) && e.it.wall !== 'free').map((e) => flanks(turned(e))), out = [];
   for (let i = 0; i < F.length; i++) for (let j = i + 1; j < F.length; j++) {
-    if (!near(F[i][0]?.e.box, F[j][0]?.e.box)) continue;
+    if ((F[i][0]?.e.base || 0) !== (F[j][0]?.e.base || 0) || !near(F[i][0]?.e.box, F[j][0]?.e.box)) continue;
     let best = null;
     for (const a of F[i]) for (const b of F[j]) for (const ax of [0, 2]) {
       const t = (q) => q.box[3 + ax] < 60 && q.box[3 + ax] === Math.min(q.box[3], q.box[4], q.box[5]);

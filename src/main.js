@@ -38,7 +38,7 @@ import { boxOf, coverOf, direct, emptyIn, exists as lvExists, isNode, keepOf, ni
 import { brokenLocks, brokenParts, isPartLocked, lockedParts, setPartLock, chain, compAt, levelOf, lockName, lockedValues, nodeName, partPatch, sectionAt, spreadPatch, stamp, summary, values } from './cfg.js';
 import { createDesigner, moveShelf } from './designer.js';
 import { parseRoomCommand, ROOM_EX } from './roomcmd.js';
-import { applyRoomCmd, findItem } from './roomops.js';
+import { applyRoomCmd, findItem, rotItem } from './roomops.js';
 import { parseCommand, findDecor, CMD_EX } from './commands.js';
 import { CMD_SCHEMA, wantsAi, applyOps } from './aicmd.js';
 import { aiSettings, setAiSettings, aiKey, ask, aiError, CMD_SYSTEM, cmdRequest } from './ai.js';
@@ -563,7 +563,7 @@ function delRoomItem(id) {
 function showObj3d(it) {
   const d = dimsOf(it), pad = 900;
   const c = { ...JSON.parse(JSON.stringify(it)), wall: 'free', cx: (d.W + 2 * pad) / 2, cz: (d.D + 2 * pad) / 2, rot: 0, y: 0 };
-  const R2 = { ...RM, room: { W: d.W + 2 * pad, D: d.D + 2 * pad, H: Math.max(d.H + 600, 1500) }, items: [c], openings: [] };
+  const R2 = { ...RM, room: { W: d.W + 2 * pad, D: d.D + 2 * pad, H: Math.max(d.H + 600, 1500) }, items: [c], openings: [], cols: [], marks: [] };
   view.updateRoom(R2, buildRoom(R2), { walls: false, floor: roomFloor(RM) });
 }
 function objKind(it) {
@@ -1085,7 +1085,7 @@ document.addEventListener('click', (e) => {
   if (a === 'leave-module') leaveModule();
   if (a === 'module-to-furn') moduleToFurn();
   if (a === 'obj-del') delRoomItem(el.dataset.id || objFocus || roomSel);
-  if (a === 'oc-rot' && objIt()) commitRoom((R) => { const it = R.items.find((x) => x.id === objFocus); if (it.wall !== 'free') { const bx = RB.items.find((x) => x.it.id === it.id)?.box; it.cx = bx ? bx[0] + bx[3] / 2 : R.room.W / 2; it.cz = bx ? bx[2] + bx[5] / 2 : R.room.D / 2; it.rot = { b: 0, l: 90, r: 270, f: 180 }[it.wall] || 0; it.wall = 'free'; } it.rot = ((it.rot || 0) + 90) % 360; });
+  if (a === 'oc-rot' && objIt()) commitRoom((R) => { const it = R.items.find((x) => x.id === objFocus); if (it.wall !== 'free') { rotItem(R, it, 90); return; } it.rot = ((it.rot || 0) + 90) % 360; });
   if (a === 'oc-dup' && objIt()) commitRoom((R) => { const s0 = R.items.find((x) => x.id === objFocus), c = JSON.parse(JSON.stringify(s0)); c.id = newId('i'); if (c.wall === 'free') c.cx += dimsOf(c).W + 50; else c.u = (c.u || 0) + dimsOf(c).W + 20; R.items.push(c); roomSel = c.id; objFocus = c.id; });
   if (a === 'oc-plan') { roomSel = objFocus; setTab('room'); }
 
@@ -2565,6 +2565,7 @@ document.addEventListener('keydown', (e) => {
     e.preventDefault(); if (ids.length) view.toggleDoors(ids); else view.setOpen(!view.isOpen()); return;
   }
   // Delete / Backspace — убрать выбранную вещь из помещения (на плане или когда открыта сама вещь)
+  if (space === 'room' && tab === 'room' && modal.hidden && roomUI.key(e)) { e.preventDefault(); return; }
   if ((e.key === 'Delete' || e.key === 'Backspace') && space === 'room' && modal.hidden && $('#start').hidden && (tab === 'room' || objIt()) && roomSel
     && !['INPUT', 'SELECT', 'TEXTAREA'].includes(document.activeElement?.tagName) && !document.activeElement?.isContentEditable) { e.preventDefault(); delRoomItem(roomSel); return; }
   if (!(e.ctrlKey || e.metaKey) || ['INPUT', 'SELECT'].includes(document.activeElement?.tagName)) return;

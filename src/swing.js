@@ -2,6 +2,7 @@
 //   купе: slideBlocked — ящик за местом, где двери перекрываются;
 //   помещение: roomSwing — дверь или ящик модуля упирается в соседа или стену.
 import { HANDLES, handleOf } from './model.js';
+import { quadsHit } from './walls.js';
 
 const R = Math.round;
 // ---------- раздвижные двери ----------
@@ -59,16 +60,17 @@ export const OPEN_OK = 85, WALL_OK = 80; // у стены последние г�
 // to(x, z) → точка комнаты; obs: [{ box:[x,y,z,w,h,d], … }] → { free, need, by } (free — градусы или мм) или null
 export function blockOf(q, to, obs) {
   const near = obs.filter((o) => o.box[1] < q.y1 - 1 && o.box[1] + o.box[4] > q.y0 + 1).map((o) => ({ o, r: [o.box[0], o.box[2], o.box[0] + o.box[3], o.box[2] + o.box[5]] }));
+  const hit = (Q, k) => (k.o.box.q ? quadsHit(Q, k.o.box.q, 1) : quadHits(Q, k.r)); // сосед под углом — по его контуру
   if (q.kind === 'swing') {
-    for (let t = STEP; t < OPEN_OK; t += STEP) for (const L of leafAt(q, t)) { const G = L.map(([x, z]) => to(x, z)), h = near.find((k) => (t < WALL_OK || !k.o.wall) && quadHits(G, k.r)); if (h) return { free: t - STEP, need: 90, by: h.o }; }
+    for (let t = STEP; t < OPEN_OK; t += STEP) for (const L of leafAt(q, t)) { const G = L.map(([x, z]) => to(x, z)), h = near.find((k) => (t < WALL_OK || !k.o.wall) && hit(G, k)); if (h) return { free: t - STEP, need: 90, by: h.o }; }
     return null;
   }
   let best = null;
   const G = [[q.x0 + 1, q.z], [q.x1 - 1, q.z], [q.x1 - 1, q.z + q.need + q.out], [q.x0 + 1, q.z + q.need + q.out]].map(([x, z]) => to(x, z));
   for (const k of near) {
-    if (!quadHits(G, k.r)) continue;
+    if (!hit(G, k)) continue;
     let lo = 0, hi = q.need; // место перед ящиком — двоичным поиском
-    while (hi - lo > 1) { const c = (lo + hi) / 2, Q = [[q.x0 + 1, q.z], [q.x1 - 1, q.z], [q.x1 - 1, q.z + c + q.out], [q.x0 + 1, q.z + c + q.out]].map(([x, z]) => to(x, z)); if (quadHits(Q, k.r)) hi = c; else lo = c; }
+    while (hi - lo > 1) { const c = (lo + hi) / 2, Q = [[q.x0 + 1, q.z], [q.x1 - 1, q.z], [q.x1 - 1, q.z + c + q.out], [q.x0 + 1, q.z + c + q.out]].map(([x, z]) => to(x, z)); if (hit(Q, k)) hi = c; else lo = c; }
     if (lo < q.need - 5 && (!best || lo < best.free)) best = { free: R(lo), need: q.need, by: k.o };
   }
   return best;

@@ -9,7 +9,7 @@ Status of every feature from the task list, judged by what the code does. The ID
 | Stage | Features | Done | Partial | Missing |
 |---|---|---|---|---|
 | 1 | 85 | 85 | 0 | 0 |
-| 2 | 76 | 57 | 14 | 5 |
+| 2 | 76 | 60 | 12 | 4 |
 | 3 | 42 | 7 | 18 | 17 |
 
 ## CFG: levels and settings
@@ -203,9 +203,9 @@ Status of every feature from the task list, judged by what the code does. The ID
 
 | ID | Stage | Status | Files | What is lacking / notes |
 |---|---|---|---|---|
-| ROM-1 | 2 | partial | room.js | Rectangular rooms only. |
-| ROM-2 | 2 | partial | room.js | Windows, doors, openings. No niches or columns. |
-| ROM-3 | 2 | missing | - |  |
+| ROM-1 | 2 | done | walls.js, wallsui.js, view3d.js | Any outline: ready shapes, drawing by clicks with typed lengths, dragging corners and walls, wall length and corner angle by number, ceiling height. Furniture, worktops and collisions work at any angle. |
+| ROM-2 | 2 | done | wallmarks.js, wallsui.js, room.js | Windows, doors, openings, niches (a cabinet goes inside and is fitted), columns, ducts, risers, beams. Worktops go round a column, a section steps back behind a duct. |
+| ROM-3 | 2 | done | wallmarks.js, wallsui.js | Sockets, switches, cable, water, drain, gas and vents on the plan, wall view and in 3D, with checks and a cut-out in the back panel. |
 | ROM-4 | 2 | done | room.js moveItem | Walls, floor, tops, neighbours, collisions. |
 | ROM-5 | 3 | missing | - |  |
 | ROM-6 | 2 | done | room.js APPLIANCES |  |
