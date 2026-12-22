@@ -1,6 +1,6 @@
 # Features
 
-Status of every feature from the task list, judged by what the code does.
+Status of every feature from the task list, judged by what the code does. The IDs follow `constructor-specification.md`.
 
 `missing` = not there, `partial` = works in part, `done` = works as described. File names are in `src/` unless a folder is given.
 
@@ -8,9 +8,46 @@ Status of every feature from the task list, judged by what the code does.
 
 | Stage | Features | Done | Partial | Missing |
 |---|---|---|---|---|
-| 1 | 76 | 76 | 0 | 0 |
-| 2 | 65 | 17 | 28 | 20 |
-| 3 | 39 | 7 | 16 | 16 |
+| 1 | 85 | 82 | 3 | 0 |
+| 2 | 76 | 21 | 36 | 19 |
+| 3 | 42 | 7 | 17 | 18 |
+
+## CFG: levels and settings
+
+| ID | Stage | Status | Files | What is lacking / notes |
+|---|---|---|---|---|
+| CFG-1 | 1 | partial | cfg.js, levels.js, levelui.js, layout.js | Product → section → opening → drawer or door → part → hole, sections inside openings without limit; path, tree, double click, Esc. The two top levels, "set" and "project", are not there yet; they come with the kitchen batch. |
+| CFG-2 | 1 | partial | cfg.js, levelui.js | Defaults pass down, exceptions are marked, one click resets. Works inside one product, not yet from a set or project. |
+| CFG-3 | 1 | done | cfg.js stamp, levelui.js | Dot beside each value: standard, inherited, calculated, you, AI, read from a sketch, guessed. |
+| CFG-4 | 1 | partial | levelui.js, cfg.js scopes | This one / all alike / the whole product, with the number of parts. "This set" and "whole project" are missing. |
+| CFG-5 | 1 | done | cfg.js, aicmd.js | Locks hold against recalculation, AI, standards and presets. |
+| CFG-6 | 1 | done | layout.js, levelui.js |  |
+| CFG-7 | 2 | done | layout.js, formula.js, levelui.js | Limits, linked, allowed sizes, formula. |
+| CFG-8 | 1 | done | compat.js, checks.js | Reason and a replacement for every option that does not fit. |
+| CFG-9 | 1 | done | main.js commit, cfg.js summary | Summary of changes; rolls back whole if something fails. |
+| CFG-10 | 1 | done | main.js, index.html | Quick, Detailed; Engineering opens the part editor. |
+| CFG-11 | 2 | partial | partui.js, machine.js, joints.js | Part editor with holes, cut-outs, grooves and edges. No drawing of a custom outline by points and no full joint editor. |
+| CFG-12 | 2 | done | standards.js, stdui.js | Several standards, versions, "newer version" notice, file export and import, comparison on the open product. |
+| CFG-13 | 2 | done | standards.js, stdui.js | Budget, standard, premium and your own; shows what will change before applying. |
+| CFG-14 | 2 | done | setcopy.js, stdui.js | Product, section, opening, door, drawer; choose what and where. |
+| CFG-15 | 2 | done | compare.js, stdui.js | Picture, size, parts, board, sheets, edge, holes, weight, price side by side. |
+| CFG-16 | 3 | missing | - |  |
+| CFG-17 | 2 | partial | templates.js, tplui.js | Blocks can be saved and inserted. No linked copies, no settings chosen by the author. |
+
+## KIT: kitchens and sets
+
+| ID | Stage | Status | Files | What is lacking / notes |
+|---|---|---|---|---|
+| KIT-1 | 2 | partial | room.js | Shared worktop, plinth and heights in a room. Front lines are not aligned by a rule. |
+| KIT-2 | 2 | missing | room.js | The corner unit is a plain 900 mm cabinet. |
+| KIT-3 | 2 | partial | model.js, room.js | Units for sink, hob, oven, dishwasher, fridge and hood. No ventilation gaps. |
+| KIT-4 | 2 | partial | room.js | Butt joint in the corner, overhang, skirting. The cut-outs are only a note, not a real hole; no splashback. |
+| KIT-5 | 2 | partial | model.js | Tall units exist. No stacking and no connector bolts. |
+| KIT-6 | 2 | missing | - |  |
+| KIT-7 | 2 | partial | rules.js applyFronts | Handle-free profile and lower fronts. The side panels are not cut for the rail. |
+| KIT-8 | 3 | partial | model.js | Vanity units without siphon and pipe cut-outs. |
+| KIT-9 | 3 | done | rules.js buildIsland |  |
+| KIT-10 | 3 | missing | ai.js | Only AI from a photo, with your own key. |
 
 ## CAM: camera and view
 
@@ -160,7 +197,7 @@ Status of every feature from the task list, judged by what the code does.
 | MAT-10 | 2 | partial | rules.js | By rule, no one-click action. |
 | MAT-11 | 1 | done | materials.js cutSize, rules.js, nesting.js | Cutting uses the cut size; both sizes are shown in the list, CSV, labels and the part panel. |
 | MAT-12 | 3 | missing | - |  |
-| MAT-13 | 2 | missing | - |  |
+| MAT-13 | 2 | partial | compare.js | Variants with different colours are compared, but the small pictures do not show the colours yet. |
 
 ## ROM: room and placement
 
@@ -186,11 +223,8 @@ Status of every feature from the task list, judged by what the code does.
 | TPL-1 | 1 | done | model.js PRODUCTS | 112 ready products. |
 | TPL-2 | 1 | done | rules.js, layout.js | Everything rebuilds. |
 | TPL-3 | 2 | partial | main.js openWizard | One form. |
-| TPL-4 | 2 | missing | - |  |
-| TPL-5 | 2 | done | layout.js | Fixed / stretch per section. |
-| TPL-6 | 2 | missing | - | Rules live in each project only. |
 | TPL-7 | 1 | done | templates.js, tplui.js | A whole piece, one section or a block of parts; holes, paint and hardware come along. Kept in the library, so they sync; usable in rooms too. |
-| TPL-8 | 2 | partial | designer.js | Section and compartment presets. |
+| TPL-8 | 2 | partial | designer.js, setcopy.js | Section and opening presets, or paste the contents of another opening. Replacing with a saved block does not keep the settings yet. |
 | TPL-9 | 3 | partial | ai.js, aicmd.js | Works with your own AI key. |
 | TPL-10 | 3 | missing | - |  |
 
@@ -250,4 +284,3 @@ Status of every feature from the task list, judged by what the code does.
 | PRJ-12 | 2 | partial | main.js | Undo, delete, Esc. No list. |
 | PRJ-13 | 3 | missing | - |  |
 | PRJ-14 | 2 | partial | i18n.js | Russian and English; mm only. |
-| PRJ-15 | 3 | done | build | Works without internet. |

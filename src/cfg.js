@@ -99,14 +99,14 @@ export const values = flat;
 // Отметить всё, что изменилось между «было» (values(m) до правки) и «стало». Возвращает изменённые пути.
 export function stamp(m, before, who = 'user') {
   const now = flat(m), ch = [];
-  for (const [k, v] of now) if (before.get(k) !== v) { ch.push(k); (m.who ||= {})[k] = who; }
+  for (const [k, v] of now) if (before.get(k) !== v) { ch.push(k); if (who === 'std') { if (m.who) delete m.who[k]; } else (m.who ||= {})[k] = who; }
   for (const k of before.keys()) if (!now.has(k)) { ch.push(k); if (m.who) delete m.who[k]; }
   // исключение, которого больше нет, не оставляем в списке
   for (const k of Object.keys(m.who || {})) if (!now.has(k) && !/^(w|h)\./.test(k)) delete m.who[k];
   return ch;
 }
 
-export const stdRules = (m) => ({ ...DEFAULT_RULES, ...(PRODUCTS[m.kind]?.type === 'cabinet' ? PRODUCTS[m.kind].rules : null), ...(m.std?.rules || {}) });
+export const stdRules = (m) => ({ ...DEFAULT_RULES, ...(m.std?.rules || {}), ...(PRODUCTS[m.kind]?.type === 'cabinet' ? PRODUCTS[m.kind].rules : null) }); // особенности вида изделия (навесной, купе) важнее стандарта
 export function defaultOf(m, path) {
   const [a, b] = seg(path), P = PRODUCTS[m.kind];
   if (a === 'rules') return stdRules(m)[b];

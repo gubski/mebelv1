@@ -173,6 +173,7 @@ export const FRONT_FITS = { overlay: 'Накладные', inset: 'Вкладн�
 export const SLIDES = { ball: 'Шариковые', roller: 'Роликовые', under: 'Скрытые' };
 export const HINGE_KINDS = { full: 'Накладная', half: 'Полунакладная', inset: 'Вкладная' };
 export const RUN_LENS = [250, 300, 350, 400, 450, 500, 550, 600];
+export const BACK_MODES = { nail: 'Накладная, на гвоздях', groove: 'В паз (скрытая)', rebate: 'В четверть (заподлицо)' };
 export const TOPS = { panel: 'Крыша ЛДСП', countertop: 'Столешница' };
 
 let uid = 0;

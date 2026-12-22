@@ -1,5 +1,5 @@
 import { lang, setLang, tr } from './i18n.js';
-import { ISLAND_ENDS, ISLAND_DEFAULT, FRONT_STYLES, HANDLES, HW_SYSTEMS, exampleWardrobe, newProduct, migrate, compartment, newId, presetSection, TEXTURES, splitFinish, joinFinish, effTex, LIB_TEX_NAMES, DOOR_SYSTEMS, DOOR_MECH, HANDLE_DIRS, DECORS, BRAND_DECORS, linkDecorPhotos, FILLS, FRONTS, BASES, TOPS, PRODUCTS, SECTION_PRESETS, DEFAULT_RULES, DEFAULT_TABLE, DEFAULT_FREE, productOptions, normalizeFree, fromBasis } from './model.js';
+import { ISLAND_ENDS, ISLAND_DEFAULT, FRONT_STYLES, HANDLES, HW_SYSTEMS, BACK_MODES, exampleWardrobe, newProduct, migrate, compartment, newId, presetSection, TEXTURES, splitFinish, joinFinish, effTex, LIB_TEX_NAMES, DOOR_SYSTEMS, DOOR_MECH, HANDLE_DIRS, DECORS, BRAND_DECORS, linkDecorPhotos, FILLS, FRONTS, BASES, TOPS, PRODUCTS, SECTION_PRESETS, DEFAULT_RULES, DEFAULT_TABLE, DEFAULT_FREE, productOptions, normalizeFree, fromBasis } from './model.js';
 import { solve, setSectionWidth, setCompHeight } from './layout.js';
 import { JOINT_NAMES, JOINTS as JOINT_KINDS } from './joints.js';
 import { build, cutList, sameParts, decorInfo, slideCount, thickAx, TILT_AX } from './rules.js';
@@ -38,6 +38,7 @@ import { createEditUI, ED_TOOLS } from './editui.js';
 import { openingAt, parseLen, drillOps, flipJoint, setThickness, stretchFree } from './partops.js';
 import { createPartUI } from './partui.js';
 import { createHwUI } from './hwui.js';
+import { createStdUI } from './stdui.js';
 import { FITS, newFit } from './fittings.js';
 import { setCenter, sizeHV } from './machine.js';
 import { createScratch } from './scratch.js';
@@ -334,7 +335,7 @@ const cost = createCost($('#cost'), {
       return { parts: RB.parts, hardware: RB.hardware, rules: RM.rules, title: RM.name, hasRoom: !!editing, holes: n,
         size: `помещение ${RM.room.W} × ${RM.room.D} мм`, img: () => quoteImg(rview) };
     }
-    return { parts: built.parts, hardware: built.hardware, rules: m.rules, title: m.name, hasRoom: space === 'room' && !!RB, holes: holes(m, built),
+    return { parts: built.parts, hardware: built.hardware, rules: m.rules, std: m.std, title: m.name, hasRoom: space === 'room' && !!RB, holes: holes(m, built),
       size: `${Math.round(m.W)} × ${Math.round(m.H)} × ${Math.round(m.D)} мм (ширина × высота × глубина)`, img: () => quoteImg(view) };
   },
   download: (n, d, t) => download(n, d, t),
@@ -419,6 +420,15 @@ function syncLibTextures(list) {
   });
 }
 // Свои шаблоны: изделие — новым проектом, секция и блок — в открытое изделие
+const STDU = createStdUI({
+  get: () => ({ m, built }), commit: (fn, o) => commit(fn, o), openModal: (t, h) => openModal(t, h), closeModal: () => closeModal(), get modal() { return modal; },
+  note: (t) => showNote(t), download: (n, d, t) => download(n, d, t), refresh: () => { if (built) renderSpecs(); },
+  replace: (fn) => { commit(() => { m = migrate(fn(m)); }); view.reframe(m); },
+  // новые ошибки, которые появятся после правки (считаем на копии)
+  errors: (fn) => { const c = JSON.parse(JSON.stringify(m)); fn(c); const w = solve(c), old = new Set(issues.map((i) => i.id)); return check(c, build(c), w).filter((i) => i.level === 'error' && !old.has(i.id)).map((i) => i.text); },
+  changed: (c) => { solve(c); const s = summary(built, build(c)); return s.changed.length + s.added.length + s.removed.length; },
+});
+document.addEventListener('click', (e) => { const b = e.target.closest?.('[data-std]'); if (b) STDU.click(b); });
 const TPL = createTemplates({
   openModal: (t, h) => openModal(t, h), closeModal: () => closeModal(), get modal() { return modal; }, note: (t) => showNote(t),
   onChanged: () => { if (space === 'room' && tab === 'room') roomUI.render(); },
@@ -580,7 +590,6 @@ function setSel(keys) { if (keys.length !== 1 || keys[0] !== sel[0]) LV.clearSco
 
 // ---------- Левая панель ----------
 const JOINTS = Object.fromEntries(Object.entries(JOINT_NAMES).filter(([k]) => k !== 'none'));
-const BACK_MODES = { nail: 'Накладная, на гвоздях', groove: 'В паз (скрытая)', rebate: 'В четверть (заподлицо)' };
 const opt = (obj, cur) => Object.entries(obj).map(([k, v]) => `<option value="${k}" ${k === cur ? 'selected' : ''}>${esc(typeof v === 'string' ? v : v.name)}</option>`).join('');
 const lock = (fixed, act, attrs) => `<button class="lock ${fixed ? 'on' : ''}" data-act="${act}" ${attrs} title="${fixed ? 'Зафиксировано' : 'Тянется'}" aria-pressed="${fixed}">${fixed ? 'фикс' : 'тянется'}</button>`;
 const numIn = (label, k, v, act = 'rule') => `<label>${label}<input type="number" step="any" data-act="${act}" data-k="${k}" value="${v}"></label>`;
@@ -1099,7 +1108,7 @@ function productHtml() {
     </div>${nicheHtml()}`;
   return `${cap('Изделие')}<h2 class="ins-h">${esc(m.name)}</h2>
     <label class="kindsel">Вид изделия<select data-act="kind" aria-label="Изделие">${productOptions(m.kind)}</select></label>
-    ${dims}${islandHtml()}
+    ${dims}${islandHtml()}${isCab ? STDU.prodRow() : ''}
     ${cap('Материалы')}
     ${matCard('body', isCab || isFree ? 'Корпус' : 'Опоры и царга')}${matCard('front', isCab || isFree ? 'Фасады' : 'Столешница')}
     ${islandColors((k, name) => matCard(k, name))}
@@ -1145,10 +1154,11 @@ function nodeHtml(id) {
 function renderSpecs() {
   if (roomSide()) { $('#specs').innerHTML = roomUI.specsHtml(); return; }
   const body = tab === 'parts' && !hwSel ? PU.specsHtml() : hwSel ? hwSelHtml() : sel.length ? selHtml() : node ? nodeHtml(node) : productHtml();
+  const cpk = tab === 'asm' && !hwSel && sel.length < 2 ? curKey() : null, cpr = cpk == null ? '' : STDU.copyRow(cpk);
   const err = issues.some((x) => x.level === 'error');
   const foot = !issues.length ? issuesHtml() : `<details class="iss-dd ${err ? 'error' : 'warn'}" data-open="iss" ${openSet.has('iss') ? 'open' : ''}><summary>Проверка: ${issueCount()}</summary>${issuesHtml()}</details>`;
   const eng = tab === 'parts', depth = ['asm', 'parts'].includes(tab) && !objIt() ? `<div class="seg lv-depth" role="group" aria-label="Глубина правки"><button data-mode="simple" aria-pressed="${!eng && simple()}" title="Шаблоны, размеры, секции, цвета">Быстро</button><button data-mode="full" aria-pressed="${!eng && !simple()}" title="Все настройки: стыки, зазоры, фурнитура, исключения">Подробно</button><button data-act="depth-eng" aria-pressed="${eng}" title="Одна деталь: контур, отверстия, пазы, кромка">Инженерно</button></div>` : '';
-  $('#specs').innerHTML = `${depth}<div class="ins">${body}</div><div class="ins-foot">${foot}</div>`;
+  $('#specs').innerHTML = `${depth}<div class="ins">${body}${cpr}</div><div class="ins-foot">${foot}</div>`;
   LV.decorate($('#specs .ins'));
 }
 
@@ -1506,6 +1516,7 @@ function setPres(on) {
   }
   pres = !!on;
   document.body.classList.toggle('pres', pres);
+  syncLevel(); // клиенту — без рамки уровня и приглушения
   updateShell();
   requestAnimationFrame(() => window.dispatchEvent(new Event('resize')));
 }
@@ -2473,7 +2484,7 @@ let syncT = null;
 window.desktop?.sync?.onChanged?.((what) => {
   clearTimeout(syncT);
   syncT = setTimeout(() => {
-    if (what.lib) { lib.reload?.(); TPL.load().catch(() => {}); }
+    if (what.lib) { lib.reload?.(); TPL.load().catch(() => {}); STDU.load().catch(() => {}); }
     if (tab === 'files') files.reload();
     if (tab === 'home') homeFiles.reload();
     if (what.proj) checkRemote();
@@ -2484,7 +2495,7 @@ window.addEventListener('focus', () => { checkRemote(); });
 const filesOpt = {
   current: () => ({ pids: [furn?.pid, RM?.pid].filter(Boolean) }),
   // папка переехала: список проектов и библиотека — из новой папки, открытые проекты сохраняются туда
-  onMoved: async () => { diskSaved.clear(); try { await projList(); } catch (e) { /* нет */ } await lib.reload?.(); await TPL.load(); lastSaved.clear(); scheduleSave(); presence(); },
+  onMoved: async () => { diskSaved.clear(); try { await projList(); } catch (e) { /* нет */ } await lib.reload?.(); await TPL.load(); await STDU.load(); lastSaved.clear(); scheduleSave(); presence(); },
   onOpen: (d, p) => openProject(d, { openBy: p?.openBy || null }),
   onNew: () => { setTab('home'); $('#home .home-new .cards')?.scrollIntoView({ block: 'center' }); },
   onNewRoom: () => newRoomSpace(),
@@ -2504,6 +2515,7 @@ const files = createFiles($('#files'), {
   ...filesOpt, only: ['sync', 'lib', 'exp', 'mem', 'ai', 'legal'], title: '',
   head: () => ({ title: 'Интерфейс', sub: `${lang === 'en' ? 'English' : 'Русский'} · ${document.body.classList.contains('dark') ? 'тёмная тема' : 'светлая тема'} · ${simple() ? 'простой режим' : 'полный режим'}`, html: `<div class="set-ui">
     <div class="set-row"><b>Язык</b><span class="seg"><button data-act="lang" aria-pressed="${lang !== 'en'}"${lang !== 'en' ? ' disabled' : ''}>Русский</button><button data-act="lang" aria-pressed="${lang === 'en'}"${lang === 'en' ? ' disabled' : ''}>English</button></span></div>
+    <div class="set-row"><b>Стандарты мастерской</b><button data-std="open">Открыть…</button></div>
     <div class="set-row"><b>Тема</b><span class="seg"><button data-set-theme="light" aria-pressed="${!document.body.classList.contains('dark')}">Светлая</button><button data-set-theme="dark" aria-pressed="${document.body.classList.contains('dark')}">Тёмная</button></span></div>
     <div class="set-row"><b>Режим</b><span class="seg"><button data-mode="simple" aria-pressed="${simple()}">Простой</button><button data-mode="full" aria-pressed="${!simple()}">Полный</button></span>
       <span class="fl-dim">Простой — только главное. Полный — покраска отдельных деталей, правила, фиксация размеров.</span></div>
@@ -2549,6 +2561,7 @@ bootReady = (async () => {
 render();
 setTab('asm');
 TPL.load().catch(() => {});
+STDU.load().catch(() => {});
 // история отмены прошлого раза; если программа закрылась аварийно — сказать, что работа цела
 (async () => {
   const was = await crashCheck();

@@ -3,6 +3,7 @@
 import { nestGroups } from './nesting.js';
 import { toOrder } from './materials.js';
 import { MAT_NAMES, matName } from './export.js';
+import { pricesFor } from './standards.js';
 import { WORK, estimate, money, loadPrices, savePrices, normPrices, supplierText, quoteHtml } from './prices.js';
 
 const r1 = (x) => Math.round(x * 10) / 10;
@@ -107,16 +108,18 @@ export function createCost(host, { get, download, copy }) {
     const d = get(st.scope);
     if (!d.hasRoom) st.scope = 'item';
     const bill = billOfMaterials(d.parts, d.hardware, d.rules, { edgeReserve: st.reserve / 100 });
-    return (cur = { d, bill, est: estimate(bill, { holes: d.holes || 0 }, prices) });
+    return (cur = { d, bill, est: estimate(bill, { holes: d.holes || 0 }, pricesFor(prices, d)) });
   };
   const M = (x) => money(x, prices.cur);
   const inp = (attr, v, extra = '') => `<input type="number" min="0" step="any" inputmode="decimal" ${attr} value="${v ?? ''}" placeholder="—" ${extra}>`;
+  // наценка и расценки из стандарта изделия правятся в самом стандарте
+  const stdMk = () => cur?.d.std?.cost?.markup, stdW = (id) => cur?.d.std?.cost?.work?.[id];
   function totalsHtml(e) {
     return `<div class="ct-sum">
       <div><span>Материалы</span><b data-t="mat">${M(e.mat)}</b></div>
       <div><span>Работа</span><b data-t="work">${M(e.workSum)}</b></div>
       <div><span>Себестоимость</span><b data-t="cost">${M(e.cost)}</b></div>
-      <div><span>Наценка</span><b><label class="ct-mk">${inp('data-pm="markup"', prices.markup, 'max="1000"')} %</label></b></div>
+      <div><span>Наценка</span><b><label class="ct-mk">${stdMk() != null ? inp('disabled title="Из стандарта мастерской"', stdMk()) : inp('data-pm="markup"', prices.markup, 'max="1000"')} %</label></b></div>
       <div class="ct-client"><span>Цена для клиента</span><b data-t="client">${M(e.client)}</b></div>
     </div>
     <p class="hint ct-miss" data-t="miss"${e.missing ? '' : ' hidden'}>Без цены: <b data-t="missn">${e.missing}</b> поз. — впишите цену за единицу в таблице ниже, она запомнится для всех проектов.</p>`;
@@ -141,7 +144,7 @@ export function createCost(host, { get, download, copy }) {
         ${n ? `<h3>Работа <span class="ct-gs" data-t="work2">${est.workSum ? M(est.workSum) : ''}</span></h3>
         <table class="cost-t ct"><colgroup><col><col class="cq"><col class="cu"><col class="cp"><col class="cs"></colgroup><thead><tr><th>Операция</th><th class="n">Кол-во</th><th>Ед.</th><th class="n">Расценка</th><th class="n">Сумма</th></tr></thead><tbody>
           ${WORK.map((w) => { const q = w.per === 'pct' || w.per === 'fixed' ? '' : ru(est.base[w.per] ?? 0); const s = est.work.find((x) => x.id === w.id);
-            return `<tr><td>${w.name}</td><td class="n">${q}</td><td>${w.unit}</td><td class="n">${inp(`data-pw="${w.id}"`, prices.work[w.id])}</td><td class="n" data-wsum="${w.id}">${s ? M(s.sum) : '—'}</td></tr>`; }).join('')}
+            return `<tr><td>${w.name}</td><td class="n">${q}</td><td>${w.unit}</td><td class="n">${stdW(w.id) != null ? inp('disabled title="Из стандарта мастерской"', stdW(w.id)) : inp(`data-pw="${w.id}"`, prices.work[w.id])}</td><td class="n" data-wsum="${w.id}">${s ? M(s.sum) : '—'}</td></tr>`; }).join('')}
         </tbody></table>` : ''}
         <details class="ct-firm"${f.name ? '' : ' open'}><summary>Прайс и данные для предложения</summary>
           <div class="ct-grid">

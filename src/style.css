@@ -1934,3 +1934,52 @@ button.cn:hover{color:var(--acc)}
 .lv-add button{min-height:34px;padding:0 12px}
 .lvpop.lvdim{width:120px;padding:6px}
 .lvdim input{width:100%;height:34px;font:400 14px var(--mono);text-align:center}
+
+/* ---------- Стандарты, наборы, варианты, копирование настроек ---------- */
+.std-card{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin:10px 0}
+.std-card button{display:grid;gap:1px;justify-items:start;text-align:left;height:auto;min-height:44px;padding:6px 10px;white-space:normal;min-width:0}
+.std-card button:first-child{grid-column:1/-1}
+.std-card small{color:var(--mut);font-size:12px;font-weight:400}
+.std-card b{font-weight:500;font-size:13.5px;overflow-wrap:anywhere}
+.std-new{display:grid;gap:8px;padding:10px 12px;margin-bottom:10px;border-radius:10px;background:var(--acc2);color:var(--acc-t);font-size:13px}
+.cp-row{margin-top:14px;padding-top:12px;border-top:1px solid var(--line);flex-wrap:wrap}
+.cp-row button{flex:1 1 100%;white-space:normal;height:auto;min-height:34px}
+.stdw{display:grid;gap:14px;min-width:0}
+.std-body.std{display:grid;grid-template-columns:210px minmax(0,1fr);gap:18px}
+.std-side{display:grid;gap:4px;align-content:start}
+.std-side button{display:grid;justify-items:start;text-align:left;height:auto;min-height:40px;padding:6px 10px;border:0;background:none;white-space:normal}
+.std-side button:hover{background:var(--soft)}
+.std-side button[aria-pressed=true]{background:var(--acc2);color:var(--acc-t)}
+.std-side small{color:var(--mut);font-weight:400;font-size:12px}
+.std-side .add{border:1px dashed var(--line);min-height:34px;margin-top:2px}
+.std-main{display:flex;flex-direction:column;gap:12px;max-height:66vh;overflow:auto;padding-right:6px;min-width:0}
+.std-main>*{flex:none}
+.std-h{display:flex;gap:14px;align-items:end}
+.std-h label{flex:1}
+.stdw fieldset{border:0;border-top:1px solid var(--line);margin:0;padding:10px 0 0;min-width:0}
+.stdw legend{padding:0 8px 0 0;font-weight:600;font-size:13.5px}
+.std-f{display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:10px;align-items:end}
+.std-f small{color:var(--mut)}
+.std-act{display:flex;flex-wrap:wrap;gap:8px}
+.std-main>.std-act{position:sticky;bottom:0;padding:10px 0 2px;background:var(--panel,var(--bg))}
+.stdw .tw{max-height:none;overflow:auto hidden}
+.std-v{display:grid;gap:6px;justify-items:start;padding:8px 0;border-top:1px solid var(--line)}
+.cmp td,.cmp th{overflow-wrap:anywhere}
+.cmp{width:100%;border-collapse:collapse;font-size:13.5px}
+.cmp th,.cmp td{padding:7px 10px;text-align:left;border-bottom:1px solid var(--line);vertical-align:middle}
+.cmp.facts td:not(:first-child){font-family:var(--mono,'IBM Plex Mono',monospace);font-size:13px}
+.cmp.facts td:first-child{color:var(--mut);white-space:nowrap}
+.cmp.facts th{min-width:150px}
+.cmp .df td:not(:first-child){font-weight:600;color:var(--acc-t)}
+.cmp .pic td{border-bottom:0}
+.cmp .act td{border-bottom:0;font-family:inherit!important}.cmp .act button{margin:0 6px 6px 0}
+.pre-list{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:12px}
+.pre{display:grid;gap:8px;align-content:start;padding:14px;border:1px solid var(--line);border-radius:12px}
+.pre p{margin:0}
+.bad-t{color:var(--warn);font-size:13px}
+.ok-t{color:var(--acc-t);font-size:13px}
+.pre-new{display:grid;gap:10px;border-top:1px solid var(--line);padding-top:12px}
+.chk{display:flex;flex-wrap:wrap;gap:6px 18px}
+.paste .chk{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr))}
+.paste-n{font-weight:500}
+@media (max-width:720px){.std-body.std{grid-template-columns:1fr}.std-main{max-height:none}}

@@ -13,11 +13,11 @@ To work, the Program keeps data on your device. All of it is **needed for the Pr
 | What | Where | Why |
 |---|---|---|
 | Projects | «…mebel.json» files in the projects folder; in a browser — IndexedDB "mebel3d-proj" | your furniture and rooms |
-| Library | the library folder; in a browser — IndexedDB "mebel3d-lib" | colours, textures and your own templates |
+| Library | the library folder; in a browser — IndexedDB "mebel3d-lib" | colours, textures, your own templates, workshop standards and presets |
 | Undo history | IndexedDB "mebel3d-hist" | the last 60 steps of the open furniture and room, so undo survives a restart or a crash |
 | Texture cache | IndexedDB "mebel3d-tex" | not drawing textures again, faster start |
 | Bazis data | IndexedDB, program memory | returning a .b3d file without losses |
-| Settings | localStorage (keys "mebel3d.*") | language, theme, mode, panels, last room, consent record |
+| Settings | localStorage (keys "mebel3d.*") | language, theme, mode, panels, last room, last copied settings, consent record |
 | Window and folders | the desktop version's data folder | window size, chosen folders, export log |
 | AI assistant key | the data folder (encrypted by the system); in a browser — localStorage | only if you turned the AI assistant on |
 

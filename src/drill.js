@@ -14,6 +14,8 @@ import { faceAxes } from './shape.js';
 const R1 = (v) => Math.round(v * 10) / 10;
 const thinAxis = (b) => { const [, , , w, h, d] = b; return w <= h && w <= d ? 'x' : h <= d ? 'y' : 'z'; };
 
+// где полкодержатели по глубине: сзади — от края полки, спереди — от передней кромки боковины (pinFront) или тоже от края полки
+export const pinRow = (r, sz, sd, vp) => [sz + (r.pinBack || 50), r.pinFront > 0 ? Math.min(sz + sd - 6, vp.box[2] + vp.box[5] - r.pinFront) : sz + sd - 50];
 export function drillMap(m, built) {
   const parts = built.parts, holes = new Map(parts.map((p) => [p.key, []]));
   const add = (p, h) => holes.get(p.key).push(h);
@@ -77,7 +79,7 @@ export function drillMap(m, built) {
     for (const [edge, left] of [[sx, true], [sx + sw, false]]) {
       const vp = vert.find((v) => Math.abs((left ? v.box[0] + v.box[3] : v.box[0]) - edge) < 4 && v.box[1] <= sy && v.box[1] + v.box[4] >= sy);
       if (!vp) continue;
-      for (const z of [sz + 50, sz + sd - 50]) add(vp, { x: sy - 6 - vp.box[1], y: z - vp.box[2], d: 5, depth: 10, face: 'A', side: left ? 'правая сторона' : 'левая сторона', note: 'полкодержатель' });
+      for (const z of pinRow(m.rules, sz, sd, vp)) add(vp, { x: sy - 6 - vp.box[1], y: z - vp.box[2], d: m.rules.pinD || 5, depth: 10, face: 'A', side: left ? 'правая сторона' : 'левая сторона', note: 'полкодержатель' });
     }
   }
 

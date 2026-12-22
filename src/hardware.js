@@ -2,6 +2,7 @@ import { TIP_HW, hingeAt, thickAx } from './rules.js';
 import { FITS, fitFrame, fitName, fitPrims } from './fittings.js';
 import { pointHardware } from './joints.js';
 import { at } from './cfg.js';
+import { pinRow } from './drill.js';
 import { hingeName } from './rules.js';
 import { hwName, hwSysOf, runGap, HINGE_KINDS } from './model.js';
 // Фурнитура: где каждая штука стоит в изделии (для 3D) и что это такое (справка).
@@ -157,7 +158,7 @@ function autoPlace(m, built) {
   // 4. Съёмные полки — полкодержатели под концами полки.
   for (const sp of parts.filter((p) => p.adjustable)) {
     const [sx, sy, sz, sw, , sd] = sp.box;
-    for (const [edge, s] of [[sx, 1], [sx + sw, -1]]) for (const z of [sz + 50, sz + sd - 50]) {
+    for (const [edge, s] of [[sx, 1], [sx + sw, -1]]) for (const z of pinRow(m.rules, sz, sd, vert.find((v) => Math.abs((s > 0 ? v.box[0] + v.box[3] : v.box[0]) - edge) < 4) || sp)) {
       const gl = sp.mat === 'glass';
       put({ name: gl ? 'Полкодержатель для стекла' : 'Полкодержатель', label: 'Полкодержатель', key: null, where: lc(sp.name), mat: 'steel', prims: [...(gl ? [{ ...cyl([edge + s * 6, sy - 0.8, z], [edge + s * 6, sy, z], 5), m: 'plastic' }] : []), cyl([edge - s * 10, sy - 3.5, z], [edge + s * 9, sy - 3.5, z], 2.5)] });
     }

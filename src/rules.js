@@ -763,7 +763,7 @@ function interior(m, c, { s, si, ci, cm, k, x0, x1, y0, y1 }) {
     for (let j = 1; j <= nAdj; j++) {
       // своё место полки (перетащили в «Дизайнере») — от низа отсека, иначе поровну по сетке 32 мм
       const own = cm.adjY?.[j - 1];
-      const yy = own != null ? Math.max(yUsed, Math.min(y1 - ta, y0 + own)) : yUsed + Math.round((step * j - ta / 2) / 32) * 32;
+      const yy = own != null ? Math.max(yUsed, Math.min(y1 - ta, y0 + own)) : yUsed + Math.round((step * j - ta / 2) / (r.pinStep || 32)) * (r.pinStep || 32);
       part({ key: `${kc}-adj${j - 1}`, name: 'Полка съёмная', group: 'Корпус', mat: 'body', L: s.w - 2 * ga, Wd: D - ra.shelfSetback - 10 - BZ, T: ta, edges: [ev, 0, 0, 0], box: [x0 + ga, yy, BZ, s.w - 2 * ga, ta, D - ra.shelfSetback - 10 - BZ], sec: si, adjustable: true });
       hw('Полкодержатель', 4, `${kc}-adj${j - 1}`);
     }
