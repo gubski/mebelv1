@@ -2,7 +2,9 @@
 // справа — выбранный модуль или материалы всего помещения. Подвкладки: Обстановка · Стены и окна · Проверка (st.sub).
 // Помещение хранится отдельно от «текущего изделия»: модуль открывается в обычном редакторе кнопкой «Открыть модуль».
 
-import { ROOM_TYPES, APPLIANCES, WALLS, OPENINGS, newRoom, nextSpot, addItem, dimsOf, itemName, wallLen, spanOf, placeOf, xfBox, KITCHEN, itemBox, moveItem, roomFloor, eggerFloors, applyRoomStyle, ROOM_STYLE0 } from './room.js';
+import { cornerOf, cornerTop, mirrorPts } from './corner.js';
+import { SCOPES, applySet, countOf, fieldOf, kitOf, markOwn, ownOf, planSet, scopesOf, setFields, setValue } from './roomset.js';
+import { ROOM_TYPES, APPLIANCES, WALLS, OPENINGS, newRoom, nextSpot, addItem, dimsOf, itemName, wallLen, spanOf, placeOf, xf, xfBox, itemBox, moveItem, roomFloor, eggerFloors, applyRoomStyle, ROOM_STYLE0, cutOf } from './room.js';
 import { newId, PRODUCTS, CATEGORIES, splitFinish, FRONT_STYLES, HANDLES } from './model.js';
 import { styleHtml, hwSysHtml } from './styleui.js';
 import { decorInfo } from './rules.js';
@@ -116,7 +118,7 @@ export function createRoomUI({ host, get, commit, tpl, onEdit, onSelect, notify,
     return `<svg viewBox="0 0 100 72" aria-hidden="true"><rect x="${x}" y="${y}" width="${w}" height="${d}" class="mp-f"/>${(MINI[key] || []).map(([a, c, e, f, g]) => `<rect x="${x + a * w}" y="${y + c * d}" width="${e * w}" height="${f * d}" class="mp-${g}"/>`).join('')}<rect x="${x}" y="${y}" width="${w}" height="${d}" class="mp-w"/><path d="M${x + w * 0.3} ${y}h${w * 0.32}" class="mp-o"/><path d="M${x + w * 0.62} ${y + d}h${w * 0.2}" class="mp-d"/></svg>`;
   };
   const chooserHtml = () => `<div class="rchoose"><h2>Новое помещение</h2>
-    ${onAi ? `<div class="rai"><button data-rai="plan"><b>По плану квартиры</b><span>План от застройщика, скан или PDF: комната с размерами, окнами и дверями</span><i>ИИ</i></button><button data-rai="1"><b>По фото комнаты</b><span>Помощник определит вид помещения, окна и мебель</span><i>ИИ</i></button></div>` : ''}
+    ${onAi ? `<div class="rai"><button data-rai="plan"><b>По плану квартиры</b><span>План от застройщика, скан или PDF: комната с размерами, окнами и дверями</span><i>ИИ</i></button><button data-rai="1"><b>По фото комнаты</b><span>Отметьте углы на снимке и впишите один размер — остальные посчитаются</span></button></div>` : ''}
     ${cap('С чистого листа')}
     <div class="rtypes">${Object.entries(ROOM_TYPES).map(([k, t]) => `<button data-rnew="${k}">${miniPlan(t, k)}<b>${esc(t.name)}</b><span>${fmtM(t.W)} × ${fmtM(t.D)} м</span></button>`).join('')}</div></div>`;
   const fmtM = (v) => (R(v / 10) / 100).toLocaleString(lang === 'en' ? 'en-US' : 'ru-RU', { minimumFractionDigits: 1, maximumFractionDigits: 2 });
@@ -149,8 +151,8 @@ export function createRoomUI({ host, get, commit, tpl, onEdit, onSelect, notify,
       const s = [`${nm} ${wd}`, nm, wd].find((q) => wide(q) < al - 6);
       const show = s && ac > (glyph && !big ? 90 : 17) && (!up || big);
       const cx = x + w / 2 - n[0] * (glyph ? (vert ? w : d) * 0.385 : sh), cz = z + d / 2 - n[1] * (glyph ? (vert ? w : d) * 0.385 : sh);
-      const fr = frontLine(e);
-      els.push(`<g data-rit="${it.id}" class="pl-g"><title>${esc(tr(itemName(it)))} · ${R(dimsOf(it).W)} × ${R(dimsOf(it).D)}</title><rect x="${x}" y="${z}" width="${w}" height="${d}" class="pl-it ${up ? 'up' : ''} ${it.m ? '' : 'ap'} ${on ? 'on' : ''}"/>${up ? '' : glyph}${fr && it.m && !up ? `<line ${fr} class="pl-front"/>` : ''}${show ? txt(cx, cz, s, k, `pl-t ${up ? 'up' : ''}`, vert ? -90 : 0) : ''}</g>`);
+      const fr = frontLine(e), poly = it.m?.type === 'corner' && cornerPlan(RM, it);
+      els.push(`<g data-rit="${it.id}" class="pl-g"><title>${esc(tr(itemName(it)))} · ${R(dimsOf(it).W)} × ${R(dimsOf(it).D)}</title>${poly ? `<polygon points="${poly}"` : `<rect x="${x}" y="${z}" width="${w}" height="${d}"`} class="pl-it ${up ? 'up' : ''} ${it.m ? '' : 'ap'} ${on ? 'on' : ''}"/>${up ? '' : glyph}${fr && it.m && !up && !poly ? `<line ${fr} class="pl-front"/>` : ''}${show ? txt(cx, cz, s, k, `pl-t ${up ? 'up' : ''}`, vert ? -90 : 0) : ''}</g>`);
     }
     if (big) for (const w of ['b', 'l', 'r', 'f']) els.push(chain(RM, b, w, T, k));
     // габариты комнаты: снизу и справа
@@ -158,6 +160,8 @@ export function createRoomUI({ host, get, commit, tpl, onEdit, onSelect, notify,
     els.push(dimLine(0, RD + o, RW, RD + o, R(RW), k), dimLine(RW + o, 0, RW + o, RD, R(RD), k));
     return svgOf(-(cw * k - RW) / 2, -(ch * k - RD) / 2, cw * k, ch * k, els, 'data-plan="1"');
   }
+  // угловой модуль на плане — его настоящим контуром
+  const cornerPlan = (RM, it) => { const m = it.m, a = placeOf(RM, it), P = cornerTop(m, 0); return (cornerOf(m).side === 'r' ? mirrorPts(P, m.W) : P).map(([x, z]) => { const q = xf([x, 0, z], a.O, a.r); return `${R(q[0])},${R(q[2])}`; }).join(' '); };
   const OUT = { b: [0, -1], f: [0, 1], l: [-1, 0], r: [1, 0] };
   const svgOf = (x, y, w, h, els, attr) => `<svg class="draw-svg" viewBox="${R(x)} ${R(y)} ${R(w)} ${R(h)}" ${attr}>${els.join('')}</svg>`;
   function dimLine(x0, y0, x1, y1, s, k, side = 1) {
@@ -236,7 +240,7 @@ export function createRoomUI({ host, get, commit, tpl, onEdit, onSelect, notify,
     els.push(low, row(true, -10 * k, -1), dimLine(0, H + (low ? 36 : 14) * k, L, H + (low ? 36 : 14) * k, R(L), k), dimLine(-16 * k, 0, -16 * k, H, R(H), k, -1));
     if (big) {
       const note = (y, s) => `<text x="${R(L + 10 * k)}" y="${R(Y(y))}" font-size="${(FS * k).toFixed(1)}" dominant-baseline="central" class="pl-wl">${esc(s)}</text>`;
-      if (RM.worktop.on && b.parts.some((p) => p.mat === 'top')) els.push(note(KITCHEN.baseH, `${tr('столешница')} ${KITCHEN.baseH}`));
+      if (RM.worktop.on && b.parts.some((p) => p.mat === 'top')) els.push(note(kitOf(RM).baseH, `${tr('столешница')} ${kitOf(RM).baseH}`));
       const ups = b.items.filter((e) => e.it.wall === w && e.it.level === 'wall');
       if (ups.length) { const yb = Math.min(...ups.map((e) => e.it.y)); els.push(note(yb, `${tr('низ навесных')} ${R(yb)}`)); }
     }
@@ -326,7 +330,9 @@ export function createRoomUI({ host, get, commit, tpl, onEdit, onSelect, notify,
       <div class="row3"><button data-ra="op-add" data-k="window">+ Окно</button><button data-ra="op-add" data-k="door">+ Дверь</button><button data-ra="op-add" data-k="arch">+ Проём</button></div>
       ${T.worktop || RM.worktop.on ? `${cap('Кухня целиком')}
         <label class="tog"><input type="checkbox" data-rset="worktop" ${RM.worktop.on ? 'checked' : ''}> Общая столешница</label>
-        ${RM.worktop.on ? `<div class="ins-grid2"><label>Толщина<select data-rset="topT">${[26, 28, 38, 40].map((v) => `<option ${v === RM.worktop.T ? 'selected' : ''}>${v}</option>`).join('')}</select></label><label>Свес спереди<input type="number" data-rset="topOver" value="${RM.worktop.over}"></label></div>` : ''}
+        ${RM.worktop.on ? `<div class="ins-grid2"><label>Толщина<select data-rset="topT">${[26, 28, 38, 40].map((v) => `<option ${v === RM.worktop.T ? 'selected' : ''}>${v}</option>`).join('')}</select></label><label>Свес спереди<input type="number" data-rset="topOver" value="${RM.worktop.over}"></label></div>
+        <label class="tog"><input type="checkbox" data-rset="splash" ${RM.worktop.splash ? 'checked' : ''}> Фартук из материала столешницы</label>
+        ${RM.worktop.splash ? `<div class="ins-grid2"><label>Высота фартука<input type="number" data-rset="splashH" value="${R(RM.worktop.splashH || kitOf(RM).upperY - kitOf(RM).baseH)}"></label><label>Толщина фартука<input type="number" data-rset="splashT" value="${R(RM.worktop.splashT || 10)}"></label></div>` : ''}` : ''}
         <label class="tog"><input type="checkbox" data-rset="plinth" ${RM.plinth.on ? 'checked' : ''}> Общий цоколь, ${RM.plinth.h} мм</label>` : ''}`;
   }
   // «Проверка»: все замечания с кнопками исправления
@@ -344,6 +350,15 @@ export function createRoomUI({ host, get, commit, tpl, onEdit, onSelect, notify,
   const matCard = (RM, k, name) => dd(`r-fin-${k}`, `<span class="ins-sw" style="background:${decorInfo(RM.decor[k])?.color || '#ccc'}"></span><span class="ins-mn"><b>${name}</b><small>${esc(matName(RM.decor[k]))}</small></span>`,
     `${decorPal(RM.decor[k], (d) => `data-rdec="${k}" data-c="${d}"`)}${packMatsHtml(splitFinish(RM.decor[k]).t, (e) => `data-rdec="${k}" data-c="#ffffff|${texKey(e)}"`, k === 'top' ? ['Камень', 'Дерево', 'Металл', 'Плитка'] : ['Дерево', 'Камень', 'Металл', 'Кожа', 'Ткани'])}`);
   const styleName = (s) => `${FRONT_STYLES[s.front]?.name || ''}${s.handle && s.handle !== 'any' ? `, ${(HANDLES[s.handle]?.name || '').toLowerCase()}` : ''}`;
+  // Общие размеры и правила: набор или всё помещение; исключения модулей остаются
+  const setCard = (RM) => {
+    const list = scopesOf(RM), sc = list.includes(st.scope) ? st.scope : list[0], own = ownOf(RM, sc), ids = new Set(own.map((x) => x.it.id));
+    return dd('r-set', `<span class="ins-mn"><b>Общие размеры и правила</b><small>${esc(SCOPES[sc].name)}: ${countOf(RM, sc)}</small></span>`, `
+      <div class="seg rscope" role="group" aria-label="Где менять">${list.map((k) => `<button data-rscope="${k}" aria-pressed="${k === sc}"><span>${SCOPES[k].name}</span><small>${countOf(RM, k)}</small></button>`).join('')}</div>
+      <div class="rset-rows">${setFields(sc).map((f) => { const v = setValue(RM, sc, f.id); if (v === undefined) return ''; return `<label class="lv-row"><span>${f.name}</span>${f.opts ? `<select data-rsetv="${f.id}" data-sc="${sc}">${Object.entries(f.opts).map(([k, t]) => `<option value="${esc(k)}" ${k === v ? 'selected' : ''}>${esc(t)}</option>`).join('')}</select>` : `<input type="number" data-rsetv="${f.id}" data-sc="${sc}" value="${Math.round(v * 10) / 10}" min="${f.min}" max="${f.max}" ${f.max <= 3 ? 'step="0.1"' : ''}>`}</label>`; }).join('')}</div>
+      <p class="hint" data-rplan aria-live="polite">${st.setNote ? esc(st.setNote) : 'Меняется сразу во всех модулях. Значения, которые заданы в самом модуле, остаются.'}</p>
+      ${own.length ? `<p class="hint">Свои значения: ${ids.size}</p><div class="rlist">${own.slice(0, 12).map(({ it, f }) => `<div class="rrow" data-rsel="${it.id}"><span class="rn">${esc(itemName(it))}</span><i>${esc(f.name)}</i></div>`).join('')}</div><button data-rforce="${sc}">Сделать как у всех</button>` : ''}`);
+  };
   const styleCard = (RM) => { const s = RM.style || ROOM_STYLE0; return dd('r-style', `<span class="ins-mn"><b>Фасады и ручки</b><small>${esc(styleName(s))}</small></span>`,
     `${styleHtml(s, (k, v) => `data-rstyle="${k}" data-v="${v}"`, { compact: true })}${cap('Фурнитура')}${hwSysHtml(s.hwSys, (k, v) => `data-rstyle="${k}" data-v="${v}"`)}<p class="hint">Витрины и шкафы со стеклом из каталога оставляют свой вид фасада, ручки меняются у всех.</p>`); };
   const floorCard = (RM) => { const f = roomFloor(RM); return dd('r-floor', `<span class="ins-sw" style="background:${f.color}"></span><span class="ins-mn"><b>Пол</b><small>${esc(f.name)}</small></span>`,
@@ -370,6 +385,7 @@ export function createRoomUI({ host, get, commit, tpl, onEdit, onSelect, notify,
       <div class="ins-grid3">${f('H', 'Высота', d.H)}${f('D', 'Глубина', d.D)}${f('y', 'От пола', it.y || 0)}</div>
       ${cap('Стена')}<div class="seg rwalls">${['b', 'l', 'r', 'f'].map((w) => `<button data-ra="to-wall" data-w="${w}" aria-pressed="${it.wall === w}">${WALL_SHORT[w]}</button>`).join('')}</div>
       <div class="rtogs"><label><input type="checkbox" data-ritf="free" ${free ? 'checked' : ''}> Не у стены</label>${it.m && it.level !== 'wall' && RM.roomType === 'kitchen' ? `<label><input type="checkbox" data-ritf="sink" ${it.sink ? 'checked' : ''}> Мойка</label><label><input type="checkbox" data-ritf="hob" ${it.hob ? 'checked' : ''}> Варочная</label>` : ''}</div>
+      ${cutOf(it) && it.underTop ? `${cap(it.sink ? 'Вырез под мойку' : 'Вырез под варочную')}<div class="ins-grid2"><label>Ширина выреза<input type="number" data-rcut="w" value="${R(cutOf(it).w)}"></label><label>Глубина выреза<input type="number" data-rcut="h" value="${R(cutOf(it).h)}"></label></div>${cutOf(it).typical ? '<p class="hint">Размер типовой. Впишите размер из паспорта вашей модели.</p>' : ''}` : ''}
       ${it.m ? `${cap('Фасады всех модулей')}${matCard(RM, 'front', 'Фасады')}${styleCard(RM)}` : ''}`;
   }
   function roomHtml(RM, b) {
@@ -379,7 +395,7 @@ export function createRoomUI({ host, get, commit, tpl, onEdit, onSelect, notify,
     const list = byWall.map(([w, l]) => `${cap(WALL_SHORT[w])}<div class="rlist">${l.map((x) => `<div class="rrow" data-rsel="${x.it.id}"><span class="rn">${x.it.level === 'wall' ? '↑ ' : ''}${esc(itemName(x.it))}</span><i>${R(dimsOf(x.it).W)}</i>${w !== 'free' ? `<button class="x" data-ra="mv-l" data-id="${x.it.id}" title="Поменять с соседом слева" aria-label="Левее">‹</button><button class="x" data-ra="mv-r" data-id="${x.it.id}" title="Поменять с соседом справа" aria-label="Правее">›</button>` : ''}</div>`).join('')}</div>`).join('');
     return `<h2 class="ins-h">${esc(ROOM_TYPES[RM.roomType].name)}</h2><p class="ins-sub">${b.items.length ? 'Щёлкните модуль, чтобы изменить его.' : 'Пока пусто — выберите модуль слева.'}</p>
       ${cap('Материалы всех модулей')}${matCard(RM, 'front', 'Фасады')}${matCard(RM, 'body', 'Корпус')}${RM.worktop.on ? matCard(RM, 'top', 'Столешница') : ''}${floorCard(RM)}
-      ${cap('Вид')}${styleCard(RM)}
+      ${cap('Вид')}${styleCard(RM)}${s.modules ? setCard(RM) : ''}
       ${b.items.length ? `<div class="ins-rows">${row('Модулей', s.modules)}${s.appliances ? row('Техника и мебель', s.appliances) : ''}${row('Деталей', s.parts)}${row('ЛДСП', `${area.toLocaleString('ru-RU')} м²`)}</div>${dd('r-list', `<span class="ins-mn"><b>Модули по стенам</b><small>${b.items.length}</small></span>`, list)}` : ''}`;
   }
 
@@ -406,8 +422,10 @@ export function createRoomUI({ host, get, commit, tpl, onEdit, onSelect, notify,
     if (t.dataset.raddK) { const P = PRODUCTS[t.dataset.raddK]; addFrom({ k: t.dataset.raddK, level: P.rules?.base === 'none' ? 'wall' : 'floor' }); return; }
     if (t.dataset.raddA) { addFrom({ a: t.dataset.raddA }); return; }
     if (t.dataset.rsel) { if (e.target.closest('button')) return; onSelect(t.dataset.rsel === sel ? null : t.dataset.rsel); return; }
-    if (t.dataset.rstyle) { const k = t.dataset.rstyle, v = t.dataset.v; commit((RM) => { RM.style = { ...(RM.style || ROOM_STYLE0), [k]: v }; RM.items.forEach((x) => { if (x.m) applyRoomStyle(x.m, { [k]: v }); }); }); return; }
-    if (t.dataset.rdec) { const k = t.dataset.rdec, c = t.dataset.c; commit((RM) => { RM.decor[k] = c; if (k !== 'top') RM.items.forEach((x) => { if (x.m) x.m.decor[k] = c; }); }); return; }
+    if (t.dataset.rstyle) { const k = t.dataset.rstyle, v = t.dataset.v; commit((RM) => { RM.style = { ...(RM.style || ROOM_STYLE0), [k]: v }; if (fieldOf(k)) said(RM, 'all', k, v); else RM.items.forEach((x) => { if (x.m) applyRoomStyle(x.m, { [k]: v }); }); }); return; }
+    if (t.dataset.rdec) { const k = t.dataset.rdec, c = t.dataset.c; commit((RM) => { RM.decor[k] = c; if (k !== 'top') said(RM, 'all', k === 'body' ? 'dBody' : 'dFront', c); }); return; }
+    if (t.dataset.rscope) { st.scope = t.dataset.rscope; st.setNote = ''; notify('specs'); return; }
+    if (t.dataset.rforce) { const sc = t.dataset.rforce; commit((RM) => { const own = ownOf(RM, sc); for (const f of new Set(own.map((x) => x.f))) applySet(RM, sc, f.id, RM.sets[sc][f.id], { force: true }); st.setNote = ''; }); return; }
     if (t.tagName === 'g' || t.closest('g[data-rit]')) { const g = t.closest('[data-rit]'); if (g?.tagName === 'g') { onSelect(g.dataset.rit); } return; }
     const a = t.dataset.ra;
     if (!a) return;
@@ -439,6 +457,9 @@ export function createRoomUI({ host, get, commit, tpl, onEdit, onSelect, notify,
     const [first, second] = dir < 0 ? [it, o] : [o, it];
     first.u = a; second.u = a + dimsOf(first).W;
   }
+  // применить общее значение и сказать, сколько модулей изменилось
+  function said(RM, sc, id, v) { const p = applySet(RM, sc, id, v); st.setNote = `Изменено модулей: ${p.hit.length}.${p.kept.length ? ` Оставлено как есть: ${p.kept.length} — значение задано в самом модуле.` : ''}`; return p; }
+  function onInput2(e) { const el = e.target, id = el.dataset.rsetv, out = document.querySelector('[data-rplan]'); if (!id || !out) return; const f = fieldOf(id), v = f.opts ? el.value : parseFloat(el.value); if (f.opts || (v >= f.min && v <= f.max)) { const p = planSet(get().R, el.dataset.sc, id, v); out.textContent = `Изменится модулей: ${p.hit.length}${p.kept.length ? `, останутся со своим значением: ${p.kept.length}` : ''}`; } else out.textContent = `От ${f.min} до ${f.max} мм`; }
   function onChange(e) {
     const el = e.target, { sel } = get();
     const v = parseFloat(el.value);
@@ -453,14 +474,18 @@ export function createRoomUI({ host, get, commit, tpl, onEdit, onSelect, notify,
       if (k === 'floor') RM.floor = el.value;
       if (k === 'topT') { RM.worktop.T = +el.value; applyWorktop(RM); }
       if (k === 'topOver' && Number.isFinite(v)) RM.worktop.over = v;
+      if (k === 'splash') RM.worktop.splash = el.checked;
+      if ((k === 'splashH' || k === 'splashT') && v > 0) RM.worktop[k] = v;
     });
     if (el.dataset.rop) commit((RM) => { const o = RM.openings[+el.dataset.i], k = el.dataset.rop; o[k] = k === 'kind' || k === 'wall' ? el.value : Math.max(0, v || 0); });
     if (el.dataset.rit && Number.isFinite(v)) commit((RM) => {
       const it = item(RM, sel), k = el.dataset.rit;
-      if (['W', 'H', 'D'].includes(k)) { if (v <= 0) return; if (it.m) it.m[k] = v; else it[k] = v; }
+      if (['W', 'H', 'D'].includes(k)) { if (v <= 0) return; if (it.m) { it.m[k] = v; if (k !== 'W') markOwn(it, k); } else it[k] = v; }
       else if (k === 'cx') it.cx = v + (get().b.items.find((x) => x.it.id === sel)?.box[3] ?? dimsOf(it).W) / 2;
-      else it[k] = v;
+      else { it[k] = v; if (k === 'y') markOwn(it, 'y'); }
     });
+    if (el.dataset.rsetv) { const id = el.dataset.rsetv, f = fieldOf(id), x = f.opts ? el.value : v; if (!f.opts && !(x >= f.min && x <= f.max)) { el.value = setValue(get().R, el.dataset.sc, id); st.setNote = `${f.name}: от ${f.min} до ${f.max} мм`; notify('specs'); return; } commit((RM) => { said(RM, el.dataset.sc, id, x); if (['front', 'handle', 'hwSys'].includes(id) && el.dataset.sc === 'all') RM.style = { ...(RM.style || ROOM_STYLE0), [id]: x }; }); return; }
+    if (el.dataset.rcut && v > 0) commit((RM) => { const it = item(RM, sel), c = cutOf(it); it.cut = { w: c.w, h: c.h, [el.dataset.rcut]: v }; });
     if (el.dataset.ritf === 'free') commit((RM) => { const it = item(RM, sel); if (el.checked) toFree(RM, it, { b: 0, l: 90, r: 270, f: 180 }[it.wall]); else Object.assign(it, nextSpot(RM, it, st.to)); });
     else if (el.dataset.ritf) commit((RM) => { item(RM, sel)[el.dataset.ritf] = el.checked; });
   }
@@ -469,8 +494,8 @@ export function createRoomUI({ host, get, commit, tpl, onEdit, onSelect, notify,
     for (const it of RM.items) {
       if (!it.m || it.level === 'wall' || !PRODUCTS[it.m.kind]?.rules?.top) continue;
       if (PRODUCTS[it.m.kind].rules.top !== 'countertop') continue;
-      if (RM.worktop.on) { it.m.rules.top = 'panel'; it.m.H = KITCHEN.baseH - RM.worktop.T; it.underTop = true; }
-      else { it.m.rules.top = 'countertop'; it.m.H = KITCHEN.baseH; it.underTop = false; }
+      if (RM.worktop.on) { it.m.rules.top = 'panel'; it.m.H = kitOf(RM).baseH - RM.worktop.T; it.underTop = true; }
+      else { it.m.rules.top = 'countertop'; it.m.H = kitOf(RM).baseH; it.underTop = false; }
     }
   }
 
@@ -529,6 +554,7 @@ export function createRoomUI({ host, get, commit, tpl, onEdit, onSelect, notify,
   function onSelectSoft(id, g) { svgHost.querySelectorAll('.pl-it.on,.wl-g.on').forEach((x) => x.classList.remove('on')); (g.querySelector('.pl-it') || g).classList.add('on'); }
   // поиск по каталогу: перерисовываем только плитки, поле не теряет фокус
   function onInput(e) {
+    if (e.target.dataset.rsetv) { onInput2(e); return; }
     if (e.target.dataset.rq === undefined) return;
     st.q = e.target.value;
     const box = document.querySelector('#panel .rl-list'), RM = get().R;

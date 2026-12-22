@@ -3,7 +3,7 @@
 // У каждой детали есть постоянный ключ (key): по нему хранится покраска, он не меняется при правках размеров.
 
 import { takenHoles } from './drill.js';
-import { DECORS, TEXTURES, HANDLES, FRONT_STYLES, GOLA, ACCESSORIES, hwName, hwSysOf, runGap, BOT_RECESS, INNER_SLOT, DOOR_MECH, PRODUCTS, splitFinish, effTex, texName, HINGE_KINDS, RUN_LENS, handleOf } from './model.js';
+import { DECORS, TEXTURES, HANDLES, FRONT_STYLES, GOLA, GOLA_CUT, ACCESSORIES, hwName, hwSysOf, runGap, BOT_RECESS, INNER_SLOT, DOOR_MECH, PRODUCTS, splitFinish, effTex, texName, HINGE_KINDS, RUN_LENS, handleOf } from './model.js';
 import { baseH, topH } from './layout.js';
 import { at, partT, rulesAt, shelfT } from './cfg.js';
 import { HINGES, hingeOf } from './compat.js';
@@ -15,6 +15,7 @@ import { edgePos, machineFace, opNote, opRings, toPart, sizeHV, SIDES, DRILL_MAX
 import { FITS, fitName, fitOps, fitQty, resolveFit } from './fittings.js';
 import { jointsOf, jointHardware, thickAx, contact, pair } from './joints.js';
 import { applyEdits, relBox, setBox } from './edits.js';
+import { buildCorner } from './corner.js';
 import { matFields, cutSize, toOrder, hasGrain, grainAcross } from './materials.js';
 
 export { thickAx, contact };
@@ -32,6 +33,28 @@ function handleHw(m, hw, key) {
 // площадь стекла и уплотнитель, алюминиевая рамка — покупной фасад. Gola — верх фасада ниже на GOLA, профиль по рядам.
 const isFront = (p) => p.name === 'Дверь' || p.name === 'Фасад ящика';
 const heightKey = (p) => (Math.abs(p.L - p.box[4]) < 0.5 ? 'L' : 'Wd');
+// Профиль Gola врезается в боковины: сверху вырез L, между фасадами — C; крыша и полки на его уровне короче спереди.
+function golaCuts(m, c, fronts, top) {
+  const { d } = GOLA_CUT, corner = m.type === 'corner', right = corner && m.corner?.side === 'r';
+  for (const p of c.parts.slice()) {
+    if (p.group !== 'Корпус' || p.mat !== 'body' || p.tilt) continue;
+    const ax = thickAx(p), [bx, by, bz, bw, bh, bd] = p.box;
+    if (ax === 1) {
+      if (corner || p.form) continue; // угловая крыша короче сразу в corner.js
+      const row = fronts.find((f) => { const y = f.box[1] + f.box[4] + GOLA; return f.box[0] < bx + bw && f.box[0] + f.box[3] > bx && (Math.abs(y - top) < 1 ? by + bh > y - GOLA_CUT.L && by < y : by < y - 15 + GOLA_CUT.C / 2 && by + bh > y - 15 - GOLA_CUT.C / 2); });
+      const over = row && bz + bd - (row.box[2] - d - 1); if (row && over > 0 && !p.auto) { p.Wd -= over; p.box = [bx, by, bz, bw, bh, bd - over]; }
+      continue;
+    }
+    if (bh < 200) continue;
+    const near = fronts.filter((f) => f.box[1] < by + bh && (ax === 0 ? !f.tilt && f.box[0] < bx + bw + 6 && f.box[0] + f.box[3] > bx - 6 && Math.abs(f.box[2] - bz - bd) < 40 : corner && f.tilt)), done = new Set();
+    for (const f of near) {
+      const y = Math.round(f.box[1] + f.box[4] + GOLA), L = Math.abs(y - top) < 1.5; if (done.has(y)) continue; done.add(y);
+      const h = L ? GOLA_CUT.L : GOLA_CUT.C, yc = L ? by + bh - h / 2 : y - 15, len = ax === 0 ? bd : bw, at0 = ax === 2 && right;
+      (p.auto ||= []).push({ id: `gola${y}`, t: 'rect', x: at0 ? (d - 1) / 2 : len - (d - 1) / 2, y: L ? yc - by + 0.5 : yc - by, w: d + 1, h: L ? h + 1 : h, r: 0, src: 'gola' });
+      p.note = [p.note, `вырез под Gola ${h}×${d} (типовой)`].filter(Boolean).join('; ');
+    }
+  }
+}
 function applyFronts(m, c) {
   const st = FRONT_STYLES[m.style?.front] || FRONT_STYLES.flat, h = HANDLES[m.style?.handle] || HANDLES.any;
   const fronts = c.parts.filter(isFront);
@@ -52,6 +75,7 @@ function applyFronts(m, c) {
     c.hw('Профиль Gola L (под столешницу), мм', Math.round(rows.get(top)));
     if (mid) c.hw('Профиль Gola C (между ящиками), мм', Math.round(mid));
     c.hw('Заглушка профиля Gola', 2 * rows.size);
+    golaCuts(m, c, fronts, top);
   }
   if (!st.mdf && !st.alu) return;
   let glassA = 0, seal = 0;
@@ -171,8 +195,9 @@ function edgeDrills(p, ax, ops, notes) {
   const n = p.edgeHoles.length; if (n) notes.push(`отв. в торцах: ${n}`);
   p.edgeSig = JSON.stringify(ops.map(({ id, note, ...o }) => o)); p.shapeSig = (p.shapeSig || '') + p.edgeSig;
 }
-function applyShape(m, p, c) {
-  const ax = thickAx(p), sh = m.shape?.[p.key] || {}, fits = (m.fit || []).filter((f) => f.key === p.key && FITS[f.k]).map((f) => resolveFit(f, ax, p.box));
+export function applyShape(m, p, c) {
+  const ax = thickAx(p), sh = m.shape?.[p.key] || p.form || {}, // p.form — контур по правилам (угловые модули), свой важнее
+     fits = (m.fit || []).filter((f) => f.key === p.key && FITS[f.k]).map((f) => resolveFit(f, ax, p.box));
   for (const f of fits) c.hw(fitName(f), fitQty(f));
   if (p.prism) return;
   const side = (m.ops?.[p.key] || []).filter((o) => o.t === 'edge'), ops = [...(p.auto || []), ...(m.ops?.[p.key] || []).filter((o) => o.t !== 'edge'), ...fits.flatMap((f) => fitOps(f, ax, p.box, p.box[3 + ax]))];
@@ -293,8 +318,8 @@ function finish(m, c) {
   // волокна на фасадах: вертикально / горизонтально на всех, если так выбрано (своя настройка детали важнее)
   const fg = { v: 1, h: 0 }[r.frontGrain];
   if (fg != null) for (const p of c.parts) if (p.mat === 'front' && p.grain == null && thickAx(p) === 2) p.grain = fg;
-  if (m.style && m.type === 'cabinet') applyFronts(m, c);
-  if (groovesOf(c) || m.shape || m.fit?.length || Object.keys(m.ops || {}).length) for (const p of c.parts.slice()) applyShape(m, p, c);
+  if (m.style && (m.type === 'cabinet' || m.type === 'corner')) applyFronts(m, c);
+  if (groovesOf(c) || c.parts.some((p) => p.form) || m.shape || m.fit?.length || Object.keys(m.ops || {}).length) for (const p of c.parts.slice()) applyShape(m, p, c);
   const out = [];
   for (const p of c.parts) {
     const sL = p.sheetL || r.sheetL, sW = p.sheetW || r.sheetW, maxL = sL - 2 * trim, maxW = sW - 2 * trim;
@@ -319,7 +344,7 @@ function finish(m, c) {
 }
 
 export function build(m) {
-  return m.type === 'table' ? buildTable(m) : m.type === 'free' ? buildFree(m) : buildCabinet(m);
+  return m.type === 'corner' ? buildCorner(m, collector(m), { hingesFor, frontKg, handleHw, finish }) : m.type === 'table' ? buildTable(m) : m.type === 'free' ? buildFree(m) : buildCabinet(m);
 }
 
 export const SEEN_TOP = 1700; // верх ниже этого виден сверху
@@ -419,7 +444,8 @@ function buildCabinet(m) {
           const split = (sub && cm.front !== 'door') || (nx.sub?.length && nx.front !== 'door'); // на полку опираются свои фасады — она до края
           const set = split && m.own?.[key]?.shelfSetback == null ? 0 : rs.shelfSetback;
           part({ key, name: 'Полка', group: 'Корпус', mat: 'body', L: s.w, Wd: D - set - BZ, T: ts, edges: [ev, 0, 0, 0], box: [x0, y1, BZ, s.w, ts, D - set - BZ], sec: si });
-          const sh = c.parts[c.parts.length - 1];
+          const sh = c.parts[c.parts.length - 1], dev = (q) => q.front === 'open' && q.fill === 'none' && !q.sub?.length;
+          if (PRODUCTS[m.kind]?.vent && r.ventGap > BZ && (dev(cm) || dev(nx))) { const cut = r.ventGap - BZ; sh.box[2] += cut; setShelfDepth(sh, sh.box[5] - cut); sh.note = `сзади зазор ${Math.round(r.ventGap)} мм для воздуха (до выбора модели техники)`; }
           if (inset && (hid || (cm.front === 'door' && nx.front === 'door' && !nx.split))) setShelfDepth(sh, D - Math.max(set, r.tFront + 3) - BZ);
           if (kind === 'adj' || kind === 'glass') {
             const g = rs.shelfGap ?? 1;

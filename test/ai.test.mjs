@@ -1,7 +1,7 @@
 // ИИ: схемы ответов и сборка модели / помещения из ответа (без сети).
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { DESCRIBE_SCHEMA, ROOM_SCHEMA, CHECK_SCHEMA, COMPARE_SCHEMA, KINDS, ROOM_REFS, aiToModel, aiToRoom, describeRequest, roomRequest, remarksToIssues, DESCRIBE_SYSTEM, ROOM_SYSTEM } from '../src/ai.js';
+import { DESCRIBE_SCHEMA, PHOTO_SCHEMA, CHECK_SCHEMA, COMPARE_SCHEMA, KINDS, ROOM_REFS, aiToModel, describeRequest, photoRequest, remarksToIssues, DESCRIBE_SYSTEM, PHOTO_SYSTEM } from '../src/ai.js';
 import { PRODUCTS } from '../src/model.js';
 import { solve } from '../src/layout.js';
 import { build } from '../src/rules.js';
@@ -18,11 +18,11 @@ function strict(s, path = '') {
 }
 
 test('схемы ответов строгие', () => {
-  for (const s of [DESCRIBE_SCHEMA, ROOM_SCHEMA, CHECK_SCHEMA, COMPARE_SCHEMA]) strict(s);
+  for (const s of [DESCRIBE_SCHEMA, PHOTO_SCHEMA, CHECK_SCHEMA, COMPARE_SCHEMA]) strict(s);
   assert.ok(KINDS.includes('wardrobe') && KINDS.includes('dining') && !KINDS.includes('free'));
   assert.ok(ROOM_REFS.includes('k:kitchenBase') && ROOM_REFS.includes('a:fridge'));
   assert.match(DESCRIBE_SYSTEM, /wardrobe \(/);
-  assert.match(ROOM_SYSTEM, /a:hood/);
+  assert.match(PHOTO_SYSTEM, /a:hood/);
 });
 
 test('фото изделия → модель (секции из ответа или из каталога)', () => {
@@ -41,34 +41,6 @@ test('фото изделия → модель (секции из ответа �
   assert.match(describeRequest({ W: 1200, comment: 'кухня' }), /ширина 1200[\s\S]*кухня/);
 });
 
-test('фото комнаты → помещение из каталога', () => {
-  const R = aiToRoom({ seen: 'кухня', roomType: 'kitchen', W: 3200, D: 2800, H: 2700, notes: '',
-    openings: [{ kind: 'window', wall: 'b', u: 1200, w: 1200, y: 900, h: 1400 }, { kind: 'door', wall: 'f', u: 200, w: 800, y: 500, h: 2100 }],
-    items: [
-      { ref: 'k:kitchenPencil', wall: 'l', W: 600, name: 'Пенал' },
-      { ref: 'k:sinkBase', wall: 'b', W: 800, name: 'Под мойку' },
-      { ref: 'a:dishwasher60', wall: 'b', W: 600, name: 'Посудомойка' },
-      { ref: 'k:hobBase', wall: 'b', W: 600, name: 'Под варочную' },
-      { ref: 'a:hood', wall: 'b', W: 600, name: 'Вытяжка' },
-      { ref: 'k:wall', wall: 'b', W: 800, name: 'Навесной' },
-      { ref: 'k:dining', wall: 'free', W: 1200, name: 'Стол' },
-      { ref: 'k:unknown', wall: 'b', W: 600, name: 'Что-то' },
-    ] });
-  assert.equal(R.roomType, 'kitchen'); assert.equal(R.room.W, 3200);
-  assert.equal(R.openings.length, 2); assert.equal(R.openings[1].y, 0);
-  assert.equal(R.items.length, 7); assert.deepEqual(R.aiNote.skipped, ['Что-то']);
-  const base = R.items.filter((x) => x.wall === 'b' && x.level !== 'wall');
-  assert.ok(base.length >= 3);
-  for (let i = 1; i < base.length; i++) assert.ok(base[i].u >= base[i - 1].u, 'по порядку слева направо');
-  const hood = R.items.find((x) => x.a === 'hood'), hob = R.items.find((x) => x.hob);
-  assert.equal(hood.wall, hob.wall);
-  assert.equal(R.items.find((x) => x.name === 'Стол').wall, 'free');
-  const b = buildRoom(R); assert.ok(b.parts.length > 20);
-  assert.match(roomRequest({ W: 3000, type: 'bath' }), /Ванная[\s\S]*ширина 3000/);
-  // пустой и испорченный ответ
-  const e = aiToRoom({ roomType: '??', items: [{ ref: 1 }], openings: [{ kind: 'x' }] });
-  assert.equal(e.roomType, 'kitchen'); assert.equal(e.items.length, 0);
-});
 
 test('замечания ИИ → пункты проверки', () => {
   const m = aiToModel({ kind: 'wardrobe', asCatalog: true, W: 1200, H: 2200, D: 580 }); solve(m); const b = build(m);

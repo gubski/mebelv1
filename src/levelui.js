@@ -71,7 +71,7 @@ export function createLevelUI({ get, commit, select, labelOf, note, preview, lan
     const q = `data-p="${esc(p)}" data-n="${esc(node)}" data-q="${param}"`;
     const val = (x) => (typeof x === 'boolean' ? (x ? 'да' : 'нет') : param ? show(param, x) : typeof x === 'number' ? `${n1(x)} мм` : null);
     return `<b>${esc(name)}</b>${val(v) ? `<p class="lp-v">${esc(val(v))}</p>` : ''}
-      <p class="lp-s"><span class="vs vs-${s.k}" aria-hidden="true"></span>${SOURCES[s.k][0].toUpperCase()}${SOURCES[s.k].slice(1)}${param && !s.own && s.from ? `: ${esc(s.from === 'prod' ? 'изделие' : nodeName(s.from))}` : ''}</p>
+      <p class="lp-s"><span class="vs vs-${s.k}" aria-hidden="true"></span>${SOURCES[s.k][0].toUpperCase()}${SOURCES[s.k].slice(1)}${param && !s.own && s.from ? `: ${esc(s.from === 'prod' ? 'изделие' : s.from === 'set' ? 'набор' : s.from === 'project' ? 'всё помещение' : nodeName(s.from))}` : ''}</p>
       ${ex.length ? `<div class="lp-x"><span>Исключения: ${ex.length}</span>${ex.slice(0, 8).map((k) => `<button data-lv="go" data-k="${esc(k)}">${esc(isNode(k) ? nodeName(k) : `${nodeName(chain(k)[0])} › ${labelOf(k)}`)}: ${esc(show(rp, m.own[k][rp]))}</button>`).join('')}</div>` : ''}
       ${s.own && !locked && val(up) ? `<button data-lv="reset" ${q}>Вернуть: ${esc(val(up))}</button>` : ''}
       ${s.k !== 'inherit' ? `<button data-lv="lock" ${q}>${locked ? 'Снять замок' : 'Запереть значение'}</button>` : ''}

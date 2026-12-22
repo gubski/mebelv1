@@ -99,6 +99,7 @@ export function blumParts(m, built) {
   };
   if (m?.type === 'free') return { rows: [], miss };
   for (const p of parts) {
+    if (p.ang && p.ang !== 'std') { if (isBlum(at(m, p.key))) miss.push({ key: p.key, what: 'hinge', why: 'Угловая дверь: петлю под этот угол выберите по каталогу' }); continue; }
     if (p.name === 'Дверь' && isBlum(at(m, p.key)) && p.fold !== 2 && !p.fold) {
       const push = pushy(m, p.key), t = push ? 1 : 0;
       if (p.lift) {

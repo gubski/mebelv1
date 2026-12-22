@@ -5,8 +5,9 @@
 import Anthropic from '@anthropic-ai/sdk';
 import { newProduct, PRODUCTS, compartment, section } from './model.js';
 import { ROOM_TYPES, APPLIANCES, OPENINGS, newRoom, addItem, wallLen, dimsOf } from './room.js';
-import { KINDS, ROOM_REFS, rowRef } from './aiprompt.js';
-export { modelSummary, CMD_SYSTEM, cmdRequest, CHECK_SYSTEM, checkRequest, KINDS, DESCRIBE_SYSTEM, describeRequest, COMPARE_SYSTEM, compareRequest, ROOM_REFS, ROOM_SYSTEM, roomRequest, PLAN_SYSTEM, planRequest } from './aiprompt.js';
+import { KINDS, ROOM_REFS } from './aiprompt.js';
+import { EDGES } from './phroom.js';
+export { modelSummary, CMD_SYSTEM, cmdRequest, CHECK_SYSTEM, checkRequest, KINDS, DESCRIBE_SYSTEM, describeRequest, COMPARE_SYSTEM, compareRequest, ROOM_REFS, PHOTO_SYSTEM, photoRequest, PLAN_SYSTEM, planRequest } from './aiprompt.js';
 
 const SKEY = 'mebel3d.ai', KKEY = 'mebel3d.aikey';
 const DT = () => (typeof window !== 'undefined' ? window.desktop : null);
@@ -179,61 +180,31 @@ export const COMPARE_SCHEMA = {
   },
 };
 
-// ---------- 3. Фото комнаты → помещение ----------
-// Строки каталогов всех видов помещений: ссылка 'k:<изделие>' или 'a:<техника>'.
-const WALL4 = ['b', 'l', 'r', 'f'];
-export const ROOM_SCHEMA = {
-  type: 'object', additionalProperties: false, required: ['seen', 'roomType', 'W', 'D', 'H', 'openings', 'items', 'notes'],
+// ---------- Комната по фото: ИИ ставит отметки на снимке, размеры считает геометрия (phroom.js) ----------
+const pts = (...k) => ({ type: 'object', additionalProperties: false, required: k, properties: Object.fromEntries(k.map((x) => [x, int])) });
+const quad = (extra) => { const q = pts('x1', 'y1', 'x2', 'y2', 'x3', 'y3', 'x4', 'y4'); return { ...q, required: [...Object.keys(extra), ...q.required], properties: { ...extra, ...q.properties } }; };
+export const PHOTO_SCHEMA = {
+  type: 'object', additionalProperties: false, required: ['seen', 'roomType', 'lines', 'openings', 'items', 'notes'],
   properties: {
-    seen: str, roomType: { type: 'string', enum: Object.keys(ROOM_TYPES) }, W: int, D: int, H: int,
-    openings: { type: 'array', items: { type: 'object', additionalProperties: false, required: ['kind', 'wall', 'u', 'w', 'y', 'h'],
-      properties: { kind: { type: 'string', enum: Object.keys(OPENINGS) }, wall: { type: 'string', enum: WALL4 }, u: int, w: int, y: int, h: int } } },
-    items: { type: 'array', items: { type: 'object', additionalProperties: false, required: ['ref', 'wall', 'W', 'name'],
-      properties: { ref: { type: 'string', enum: ROOM_REFS }, wall: { type: 'string', enum: [...WALL4, 'free'] }, W: int, name: str } } },
+    seen: str, roomType: { type: 'string', enum: Object.keys(ROOM_TYPES) },
+    lines: { type: 'array', items: { ...pts('x1', 'y1', 'x2', 'y2'), required: ['edge', 'x1', 'y1', 'x2', 'y2'], properties: { edge: { type: 'string', enum: Object.keys(EDGES) }, ...pts('x1', 'y1', 'x2', 'y2').properties } } },
+    openings: { type: 'array', items: quad({ kind: { type: 'string', enum: Object.keys(OPENINGS) }, wall: { type: 'string', enum: ['b', 'l', 'r'] } }) },
+    items: { type: 'array', items: quad({ ref: { type: 'string', enum: ROOM_REFS }, name: str, wall: { type: 'string', enum: ['b', 'l', 'r', 'free'] }, bottomSeen: { type: 'boolean' },
+      rows: { type: 'array', items: { type: 'object', additionalProperties: false, required: ['kind', 'h', 'n'], properties: { kind: { type: 'string', enum: ['door', 'drawer', 'glass', 'open'] }, h: int, n: int } } } }) },
     notes: str,
   },
 };
-
-// строка каталога для ссылки: сначала из каталога этого вида помещения (ближайшая по ширине), потом из любых
-function rowFor(type, ref, W) {
-  const rows = (t) => Object.values(ROOM_TYPES[t].catalog).flat().filter((c) => rowRef(c) === ref);
-  let cs = rows(type);
-  if (!cs.length) for (const t of Object.keys(ROOM_TYPES)) { cs = rows(t); if (cs.length) break; }
-  if (!cs.length) return null;
-  const w = (c) => c.W || (c.a ? APPLIANCES[c.a].W : PRODUCTS[c.k]?.W) || 600;
-  return cs.slice().sort((a, b) => Math.abs(w(a) - W) - Math.abs(w(b) - W))[0];
+// Ответ ИИ (точки отправленной картинки) → разметка в точках снимка в окне. Мусор и вырожденные фигуры отбрасываются.
+export function cleanPhoto(d, k = 1, w = 1e4, h = 1e4) {
+  const n = (v) => (Number.isFinite(+v) ? +v * k : NaN), inX = (v) => v > -w * 0.6 && v < w * 1.6, inY = (v) => v > -h * 0.6 && v < h * 1.6;
+  const Q = (x) => { const q = x.q ? x.q.map(n) : [x.x1, x.y1, x.x2, x.y2, x.x3, x.y3, x.x4, x.y4].map(n); if (q.length !== 8 || !q.every((v, i) => (i % 2 ? inY(v) : inX(v)))) return null; const A = Math.abs([0, 2, 4, 6].reduce((s, i) => s + q[i] * q[(i + 3) % 8] - q[(i + 2) % 8] * q[i + 1], 0)) / 2; return A > w * h * 2e-4 ? q : null; };
+  const lines = (d?.lines || []).slice(0, 40).map((m) => ({ e: m.edge || m.e, x1: n(m.x1), y1: n(m.y1), x2: n(m.x2), y2: n(m.y2) })).filter((m) => EDGES[m.e] && inX(m.x1) && inX(m.x2) && inY(m.y1) && inY(m.y2) && Math.hypot(m.x2 - m.x1, m.y2 - m.y1) > w * 0.02);
+  const openings = (d?.openings || []).slice(0, 12).map((o) => ({ kind: o.kind, wall: o.wall, q: Q(o) })).filter((o) => OPENINGS[o.kind] && ['b', 'l', 'r'].includes(o.wall) && o.q);
+  const items = (d?.items || []).slice(0, 60).map((x) => ({ ref: x.ref, name: String(x.name || '').slice(0, 60), wall: ['b', 'l', 'r', 'free'].includes(x.wall) ? x.wall : 'b', q: Q(x), ...(x.bottomSeen === false || x.top ? { top: true } : {}),
+    rows: (x.rows || []).slice(0, 10).map((r) => ({ kind: ['door', 'drawer', 'glass', 'open'].includes(r.kind) ? r.kind : 'door', h: Math.max(1, +r.h || 1), n: Math.max(1, Math.min(3, r.n | 0 || 1)) })) })).filter((x) => ROOM_REFS.includes(x.ref) && x.q);
+  return { roomType: ROOM_TYPES[d?.roomType] ? d.roomType : 'kitchen', lines, openings, items, seen: String(d?.seen || ''), notes: String(d?.notes || '') };
 }
 
-// Ответ ИИ → помещение программы. Модули ставятся по порядку вдоль стен обычным способом (addItem).
-export function aiToRoom(d) {
-  const type = ROOM_TYPES[d?.roomType] ? d.roomType : 'kitchen', T = ROOM_TYPES[type];
-  const R0 = newRoom(type, { W: clamp(d.W, 1000, 12000, T.W), D: clamp(d.D, 800, 12000, T.D), H: clamp(d.H, 2000, 4500, T.H) });
-  R0.name = `${T.name} по фото`;
-  for (const o of (d.openings || []).slice(0, 12)) {
-    if (!OPENINGS[o?.kind] || !WALL4.includes(o.wall)) continue;
-    const L = wallLen(R0, o.wall), w = clamp(o.w, 300, L, 900), u = clamp(o.u, 0, Math.max(0, L - w), 0);
-    const h = clamp(o.h, 300, R0.room.H, o.kind === 'window' ? 1400 : 2100), y = o.kind === 'window' ? clamp(o.y, 0, R0.room.H - h, 850) : 0;
-    R0.openings.push({ id: `o${R0.openings.length + 1}`, kind: o.kind, wall: o.wall, u, w, y, h });
-  }
-  const skipped = [];
-  // сначала нижние модули, потом навесные: так навесные встают над нижними
-  const rows = (d.items || []).slice(0, 60).map((x) => ({ x, c: rowFor(type, x?.ref, +x?.W || 600) }));
-  const isWall = (c) => c && (c.level === 'wall' || (c.a && APPLIANCES[c.a].level === 'wall'));
-  for (const { x, c } of [...rows.filter((r) => !isWall(r.c)), ...rows.filter((r) => isWall(r.c))]) {
-    if (!c) { skipped.push(String(x?.name || x?.ref || '?')); continue; }
-    const wall = WALL4.includes(x.wall) ? x.wall : 'b';
-    const free = x.wall === 'free' || c.level === 'free' || (c.a && APPLIANCES[c.a].level === 'free');
-    const row = { ...c, level: free && !c.a ? 'free' : c.level };
-    if (!c.a && !c.corner) row.W = clamp(x.W, 150, 3000, c.W || PRODUCTS[c.k].W);
-    if (x.name) row.name = String(x.name).slice(0, 60);
-    try { addItem(R0, row, wall); } catch { skipped.push(String(x.name || x.ref)); }
-  }
-  // свободно стоящие — в середину комнаты, не друг на друга
-  R0.items.filter((it) => it.wall === 'free').forEach((it, i, a) => { const { W } = dimsOf(it); it.cx = Math.round(R0.room.W / 2 + (i - (a.length - 1) / 2) * (W + 300)); it.cz = Math.round(R0.room.D / 2); });
-  R0.cur = null;
-  R0.aiNote = { seen: String(d.seen || ''), notes: String(d.notes || ''), skipped };
-  return R0;
-}
 
 // ---------- 4. План квартиры → помещение ----------
 const SIDES = ['top', 'bottom', 'left', 'right'];

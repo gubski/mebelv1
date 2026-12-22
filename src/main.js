@@ -1,3 +1,4 @@
+import { cornerOf, setCornerKind, twoWalls, CORNER_KINDS } from './corner.js';
 import { lang, setLang, tr } from './i18n.js';
 import { ISLAND_ENDS, ISLAND_DEFAULT, FRONT_STYLES, HANDLES, HW_SYSTEMS, BACK_MODES, exampleWardrobe, newProduct, migrate, compartment, newId, presetSection, TEXTURES, splitFinish, joinFinish, effTex, LIB_TEX_NAMES, DOOR_SYSTEMS, DOOR_MECH, HANDLE_DIRS, DECORS, BRAND_DECORS, linkDecorPhotos, FILLS, FRONTS, BASES, TOPS, PRODUCTS, SECTION_PRESETS, DEFAULT_RULES, DEFAULT_TABLE, DEFAULT_FREE, productOptions, normalizeFree, fromBasis } from './model.js';
 import { solve, setSectionWidth, setCompHeight } from './layout.js';
@@ -52,6 +53,7 @@ import { buildRoom, checkRoom, migrateRoom, roomAsProject, itemName, newRoom, ad
 import { createRoomUI, roomRows } from './roomui.js';
 import { createFiles } from './filesui.js';
 import { createAiGen } from './aiui.js';
+import { createPhotoRoom } from './phroomui.js';
 import { createPhoto } from './photoui.js';
 import { createVideo } from './videoui.js';
 import { newPid, projectData, roomData, fromProject, projWrite, projList, projRead, sortProjects, whenText, projIsFolder, isRoomProject, projDevice, projHere, projLeave } from './projects.js';
@@ -382,8 +384,8 @@ const roomUI = createRoomUI({
   onSelect: (id) => { roomSel = id; pickModule(id); renderRoomSide(); roomUI.render(); if (id) $('#specs').scrollTop = 0; },
   onEdit: (id) => enterModule(id),
   tpl: { list: () => TPL.list().filter((x) => x.t.kind === 'piece'), pic: (x) => TPL.pic(x), byId: (id) => TPL.byId(id) },
-  onAi: (mode) => aiGen.open(mode === 'plan' ? 'plan' : 'room', { type: RM?.roomType || '' }),
-  notify: (what) => { if (what === 'panel') renderPanel(); else if (what === 'check') roomSub('check'); else if (what) showNote(what); },
+  onAi: (mode) => (mode === 'plan' ? aiGen.open('plan') : phRoom.open({ type: RM?.roomType || '' })),
+  notify: (what) => { if (what === 'panel') renderPanel(); else if (what === 'specs') renderRoomSide(); else if (what === 'check') roomSub('check'); else if (what) showNote(what); },
 });
 // Тёмная тема: класс на body, фон 3D в обоих видах, выбор запоминается.
 const THEMEKEY = 'mebel3d.theme';
@@ -705,6 +707,18 @@ function islandHtml() {
       ${n('Барные стулья (для вида)', 'stools', I.stools, 'min="0" max="6"')}</div>
     <p class="hint">Круглый торец: дно, крыша и полки — фрезеровка на ЧПУ (контур в DXF), двери и цоколь — гнутые (радиус и развёртка в списке деталей). Стулья пока только для вида — эксперимент.</p>`)}</section>`;
 }
+// Угловой модуль: вид, сторона, глубина плеча, полки, петли
+function cornerHtml() {
+  if (m.type !== 'corner') return '';
+  const C = cornerOf(m), n = (label, k, v, a = '') => `<label>${label}<input type="number" step="any" data-act="cor" data-k="${k}" value="${mm(v)}" ${a}></label>`, s = (label, k, o, v) => `<label>${label}<select data-act="cor-s" data-k="${k}">${opt(o, v)}</select></label>`, two = twoWalls(m);
+  return `${cap('Угловой модуль')}<div class="dims two">${s('Вид', 'k', CORNER_KINDS, C.k)}${s(C.k === 'end' ? 'Глубокая сторона' : 'Угол комнаты', 'side', { l: 'Слева', r: 'Справа' }, C.side)}
+      ${two ? n('Глубина у стен', 'd', C.d, 'min="150"') : C.k === 'end' ? n('Глубина торца', 'd', C.d, 'min="100"') : n('До двери от угла', 'blind', C.blind, 'min="150"')}${n('Полок', 'shelves', C.shelves, 'min="0" max="8"')}
+      ${s('Петли', 'hinge', two ? { r: 'У задней стены', l: 'У боковой стены' } : { r: C.k === 'end' ? 'На торцевом боку' : 'На дальнем боку', l: C.k === 'end' ? 'На глубоком боку' : 'У стыка' }, C.hinge)}</div>
+    <p class="hint">${{ L: 'Две створки складываются и открываются вместе — виден весь угол.', diag: 'Одна дверь под углом. Столешница над ней срезана по той же линии.', blind: 'Часть модуля уходит за соседний ряд и закрыта фальшпанелью.', end: 'Боковая сторона короче, фасад идёт наискосок — удобно у прохода.' }[C.k]}</p>`;
+}
+const cornerConstr = () => { const r = m.rules; return `<div class="dims two"><label>Основание<select data-act="rule-s" data-k="base">${opt(BASES, r.base)}</select></label>${r.base === 'none' ? '<span></span>' : numIn('Высота опор', 'legH', r.legH)}
+    <label>Верх<select data-act="rule-s" data-k="top">${opt(TOPS, r.top)}</select></label>${r.top === 'countertop' ? numIn('Толщина столешницы', 'topT', r.topT) : '<span></span>'}</div>
+    <label>Крепёж корпуса<select data-act="rule-s" data-k="joint">${opt(JOINTS, r.joint || 'confirmat')}</select></label><div class="row2"><button data-act="open-rules">Правила…</button></div>`; };
 // цвета деталей острова: столешница, облицовка, цоколь
 const islandColors = (h) => (m.island ? [['top', 'Столешница'], ['clad', 'Облицовка'], ['trim', 'Цоколь']].map(([k, name]) => h(k, name)).join('') : '');
 document.addEventListener('toggle', (e) => {
@@ -719,7 +733,7 @@ function openStart() { setTab('home'); }
 // режимы большой «зоны для файла» на Главной: что перетащить и что получится
 const HMODE = {
   piece: { h: ['Перетащите эскиз, чертёж или фото —', 'получите 3D с фурнитурой'], p: 'Размеры, секции, двери и ящики распознаются сами. Петли и направляющие подбираются по правилам мастерской.', a: [['file', 'Выбрать файл'], ['ai-piece', 'По фото через ИИ']] },
-  room: { h: ['Перетащите фото комнаты —', 'получите план с модулями'], p: 'Стены, окна и мебель по фото — онлайн, по вашему ключу Claude. Или начните с пустого помещения.', a: [['file', 'Выбрать фото'], ['room', 'Пустое помещение']] },
+  room: { h: ['Перетащите фото комнаты —', 'получите комнату в 3D'], p: 'Отметьте на снимке углы комнаты и впишите один настоящий размер — остальные программа посчитает. Мебель и окна может отметить ИИ.', a: [['ai-room', 'Выбрать фото'], ['room', 'Пустое помещение']] },
   plan: { h: ['Перетащите план квартиры —', 'получите комнаты с размерами'], p: 'План от застройщика, скан или PDF. Каждую комнату потом можно обставить.', a: [['file', 'Выбрать план']] },
 };
 // плитки «Или начните с готового»: группы разделов каталога
@@ -730,7 +744,7 @@ function homeFile(f) {
   if (!f) return;
   const pdf = f.type === 'application/pdf' || /\.pdf$/i.test(f.name), img = /^image\//.test(f.type);
   if (home.mode === 'piece') { setSpace('furn'); sketch.open({ onBack: () => openStart() }); sketch.loadFile(f); return; }
-  aiGen.open(home.mode, img && !pdf ? { image: f, name: f.name } : {});
+  (home.mode === 'room' ? phRoom.open(img ? { image: f, name: f.name } : {}) : aiGen.open(home.mode, img && !pdf ? { image: f, name: f.name } : {}));
 }
 function homeHero() {
   const M = HMODE[home.mode];
@@ -831,7 +845,7 @@ function drawHome() {
     if (a === 'sketch') { setSpace('furn'); sketch.open({ onBack: () => openStart() }); }
     if (a === 'free') setSpace('furn', 'free');
     if (a === 'room') newRoomSpace();
-    if (a === 'ai-piece' || a === 'ai-room' || a === 'ai-plan') aiGen.open(a.slice(3));
+    if (a === 'ai-room') phRoom.open(); if (a === 'ai-piece' || a === 'ai-plan') aiGen.open(a.slice(3));
     if (a === 'example') { setSpace('furn', null); commit(() => { m = exampleWardrobe(); }); setTab('asm'); view.reframe(m); }
     if (a === 'open') $('#file').click();
   };
@@ -1129,7 +1143,7 @@ function dimListHtml() {
   return !l.length ? '' : more('mydims', `Размеры на модели: ${l.length}`, `<div class="jn-list">${l.map((d) => { const q = m.dims.find((x) => x.id === d.id); return `<div class="jn dimrow"><span><b>${n1(d.v)} мм</b> <small>${esc(labelOf(q.a[0]))} — ${esc(labelOf(q.b[0]))}</small></span><button class="x" data-act="dim-del" data-id="${esc(d.id)}" aria-label="Удалить размер">×</button></div>`; }).join('')}</div>`);
 }
 function productHtml() {
-  const s = built.summary, isCab = m.type === 'cabinet', isFree = m.type === 'free';
+  const s = built.summary, isCab = m.type === 'cabinet', isFree = m.type === 'free', isCor = m.type === 'corner';
   const dims = isFree ? freeDimsHtml() : `<div class="ins-grid3">
       <label>Ширина<input type="number" data-act="dim" data-k="W" value="${Math.round(m.W)}"></label>
       <label>Высота<input type="number" data-act="dim" data-k="H" value="${Math.round(m.H)}"></label>
@@ -1137,13 +1151,13 @@ function productHtml() {
     </div>${nicheHtml()}`;
   return `${cap('Изделие')}<h2 class="ins-h">${esc(m.name)}</h2>
     <label class="kindsel">Вид изделия<select data-act="kind" aria-label="Изделие">${productOptions(m.kind)}</select></label>
-    ${dims}${islandHtml()}${isCab ? STDU.prodRow() : ''}
+    ${dims}${cornerHtml()}${islandHtml()}${isCab ? STDU.prodRow() : ''}
     ${cap('Материалы')}
-    ${matCard('body', isCab || isFree ? 'Корпус' : 'Опоры и царга')}${matCard('front', isCab || isFree ? 'Фасады' : 'Столешница')}
+    ${matCard('body', isCab || isFree || isCor ? 'Корпус' : 'Опоры и царга')}${matCard('front', isCab || isFree || isCor ? 'Фасады' : 'Столешница')}
     ${islandColors((k, name) => matCard(k, name))}
     <div class="row2"><button data-mk-act="replace" title="Все детали с одним материалом получат другой">Заменить материал…</button></div>
-    ${isCab ? shareHtml() + styleMore() + hwSysMore() : ''}
-    ${isCab ? more('constr', 'Конструкция: основание, верх, задняя стенка, крепёж', constrHtml() + doorSysHtml()) : !isFree ? more('constr', 'Конструкция стола', tableHtml()) : ''}
+    ${isCab ? shareHtml() + styleMore() + hwSysMore() : isCor ? styleMore() : ''}
+    ${isCab ? more('constr', 'Конструкция: основание, верх, задняя стенка, крепёж', constrHtml() + doorSysHtml()) : isCor ? more('constr', 'Конструкция: основание, верх, крепёж', cornerConstr()) : !isFree ? more('constr', 'Конструкция стола', tableHtml()) : ''}
     ${cap('Сводка')}
     <dl class="kv">
       ${isCab ? `<dt>Секций</dt><dd>${s.sections}</dd><dt>Дверей</dt><dd>${s.doors}</dd><dt>Ящиков</dt><dd>${s.drawers}</dd>` : ''}
@@ -1175,7 +1189,7 @@ function nodeHtml(id) {
   }
   if (id === 'body') return `${head('Группа', plural(nodeKeys(id).length, 'деталь', 'детали', 'деталей'))}${cap('Материал')}${matCard('body', 'Корпус')}${m.type === 'cabinet' ? cap('Конструкция') + constrHtml() : ''}`;
   if (id === 'fronts') return `${head('Группа', plural(nodeKeys(id).length, 'деталь', 'детали', 'деталей'))}${cap('Материал')}${matCard('front', 'Фасады')}
-    ${m.type === 'cabinet' ? `${cap('Двери')}${doorSysHtml()}${cap('Фасады и ручки')}${styleHtml(m.style, styleAttr, { compact: true })}` : ''}`;
+    ${m.type === 'corner' ? cornerHtml() + cap('Фасады и ручки') + styleHtml(m.style, styleAttr, { compact: true }) : ''}${m.type === 'cabinet' ? `${cap('Двери')}${doorSysHtml()}${cap('Фасады и ручки')}${styleHtml(m.style, styleAttr, { compact: true })}` : ''}`;
   if (id === 'hw') return `${head('Группа', `${g.hw.length} наименований`)}${m.type === 'cabinet' ? cap('Система') + hwSysHtml(m.rules.hwSys, (k, v) => `data-act="hwsys" data-v="${v}"`, blumOpts()) : ''}${cap('Каталоги и заказ')}${BK.addedHtml()}
     <p class="hint">Щелчок по строке в «Составе» — справка и где стоит в 3D.</p>`;
   return `${head('Группа', plural(nodeKeys(id).length, 'деталь', 'детали', 'деталей'))}`;
@@ -1724,6 +1738,8 @@ document.addEventListener('change', (e) => {
   if (a === 'rule' && el.dataset.k === 'drawerKg' && el.value === '') { commit((m) => { delete m.rules.drawerKg; }); return; }
   if (a === 'rule' && el.value !== '' && Number.isFinite(+el.value)) commit((m) => { m.rules[el.dataset.k] = parseFloat(el.value); });
   if (a === 'rule-s') commit((m) => { m.rules[el.dataset.k] = el.value; });
+  if (a === 'cor' && el.value !== '' && Number.isFinite(parseFloat(el.value))) commit((m) => { m.corner = { ...cornerOf(m), [el.dataset.k]: Math.max(0, parseFloat(el.value.replace(',', '.'))) }; });
+  if (a === 'cor-s') commit((m) => { if (el.dataset.k === 'k') setCornerKind(m, el.value); else m.corner = { ...cornerOf(m), [el.dataset.k]: el.value }; });
   if (a === 'isl' && el.value !== '' && Number.isFinite(+el.value)) commit((m) => { m.island[el.dataset.k] = Math.max(0, parseFloat(el.value)); });
   if (a === 'isl-s') commit((m) => { m.island[el.dataset.k] = el.dataset.k === 'endDoors' ? +el.value : el.value; });
   if (a === 'isl-b') commit((m) => { m.island[el.dataset.k] = el.checked; });
@@ -2153,7 +2169,7 @@ function openRules() {
 
 function openWizard(kind = 'wardrobe') {
   const P = PRODUCTS[kind];
-  const isCab = P.type === 'cabinet';
+  const isCab = P.type === 'cabinet', isCor = P.type === 'corner';
   const f = (k, label, v, t = 'number') => `<label>${label}<input type="${t}" name="${k}" value="${esc(v)}"></label>`;
   openModal('Новый проект: вопросы', `<form id="wiz" class="rules">
     <label class="full">Что делаем?<select name="kind" id="wkind">${productOptions(kind)}</select></label>
@@ -2164,8 +2180,8 @@ function openWizard(kind = 'wardrobe') {
     ${f('leaves', 'Створок на секцию', P.sections[0][1])}
     <label>Двери<select name="doors"><option value="1">Да</option><option value="">Без дверей</option></select></label>
     ${f('t', 'Толщина ЛДСП, мм', 18)}` : ''}
-    <label>${isCab || P.type === 'free' ? 'Корпус' : 'Опоры'}<select name="body">${opt(DECORS, 'white')}</select></label>
-    <label>${isCab || P.type === 'free' ? 'Фасады' : 'Столешница'}<select name="front">${opt(DECORS, 'white')}</select></label>
+    <label>${isCab || isCor || P.type === 'free' ? 'Корпус' : 'Опоры'}<select name="body">${opt(DECORS, 'white')}</select></label>
+    <label>${isCab || isCor || P.type === 'free' ? 'Фасады' : 'Столешница'}<select name="front">${opt(DECORS, 'white')}</select></label>
     <div class="row2 full"><button type="button" data-act="close">Отмена</button><button class="pri">Создать</button></div>
   </form>`);
   $('#wkind').onchange = (e) => openWizard(e.target.value);
@@ -2225,6 +2241,11 @@ const aiGen = createAiGen({
   onRoom: async (R) => { await autosave(); commitRoom(() => ({ replace: R })); setTab('room'); },
   onSettings: () => { setTab('files'); files.openAi(); },
 });
+const phRoom = createPhotoRoom({
+  onRoom: async (R) => { await autosave(); commitRoom(() => ({ replace: R })); setTab('room'); roomSub('furnish'); setTimeout(() => rview.viewPreset('eye'), 60); },
+  onSettings: () => { setTab('files'); files.openAi(); },
+});
+if (typeof window !== 'undefined') window.__phRoom = phRoom; // для проверки в браузере
 const sketch = createSketchUI({ current: () => furn, onBuild: openPiece, onAi: (c, d) => aiGen.open('piece', { image: c, name: 'эскиз', ...d }) });
 
 // Меню работ
@@ -2238,7 +2259,7 @@ $('#menu').addEventListener('click', (e) => {
   if (w === 'sketch') { setSpace('furn'); sketch.open(); }
   if (w === 'photo') photo.open();
   if (w === 'video') video.open();
-  if (w === 'ai-piece' || w === 'ai-room' || w === 'ai-plan') aiGen.open(w.slice(3));
+  if (w === 'ai-room') phRoom.open(); if (w === 'ai-piece' || w === 'ai-plan') aiGen.open(w.slice(3));
   if (w === 'start') openStart();
   if (w === 'quote') { setTab('cost'); cost.openQuote(); }
   if (w === 'files') setTab('files');
@@ -2318,7 +2339,7 @@ $('#name').addEventListener('change', (e) => {
 });
 // события панелей в режиме «Помещение»
 document.addEventListener('click', (e) => { if (roomSide() && e.target.closest('#panel,#specs')) roomUI.onClick(e); });
-document.addEventListener('input', (e) => { if (roomSide() && e.target.closest('#panel')) roomUI.onInput(e); });
+document.addEventListener('input', (e) => { if (roomSide() && e.target.closest('#panel,#specs')) roomUI.onInput(e); });
 document.addEventListener('change', (e) => { if (roomSide() && e.target.closest('#panel,#specs,.rtools')) roomUI.onChange(e); });
 // размеры покупной вещи в её карточке («Дизайнер», «Детали»)
 document.addEventListener('change', (e) => {

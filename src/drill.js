@@ -45,6 +45,7 @@ export function drillMap(m, built) {
       continue;
     }
     const ys = hingeAt(dp, dh);
+    if (dp.ang && dp.ang !== 'std') { cornerHinge(dp, ys, parts, add); handleHoles(m, dp, add, 'door'); continue; }
     const edgeX = dp.hinge === 'r' ? dx + dw : dx;
     if (HINGES[dp.hm]?.flat) { // без чашки: крыло на двух саморезах
       for (const yy of ys) for (const o of [-16, 16]) add(dp, { x: yy + o, y: dp.hinge === 'r' ? dw - 25 : 25, d: 2.5, depth: Math.min(10, dp.T - 3), face: 'B', side: 'внутренняя сторона', note: 'саморез петли' });
@@ -89,15 +90,32 @@ export function drillMap(m, built) {
 
   return holes;
 }
+// Петли угловых модулей: чашка на двери, планка — на боку корпуса (dp.post) или на соседней створке (dp.on)
+function cornerHinge(dp, ys, parts, add) {
+  const tpl = 'по шаблону петли', dw = dp.box[3];
+  for (const y of ys) add(dp, { x: y, y: dp.hinge === 'r' ? dw - 22.5 : 22.5, d: 35, depth: 12, face: 'B', side: 'внутренняя сторона', note: 'чашка петли' });
+  const post = dp.post && parts.find((q) => q.key === dp.post.key);
+  if (dp.on) { // вторая створка: планка на первой, у того края, где они сходятся
+    const q = parts.find((x) => x.key === dp.on);
+    if (q) for (const y of ys) for (const o of [-16, 16]) add(q, { x: y + o, y: q.hinge === 'r' ? 37 : q.box[3] - 37, d: 5, depth: 12, face: 'B', side: 'внутренняя сторона', note: `планка петли, ${tpl}` });
+  }
+  if (post) {
+    const ax = thickAx(post), low = post.box[ax] + post.box[ax + 3] / 2 < (ax ? dp.box[2] : dp.box[0]) + (ax ? dp.box[5] : dp.box[3]) / 2, n = low ? '+' : '-';
+    const back = post.edges[1] > post.edges[0]; // зеркальный бок: передний край — в начале ширины
+    for (const y of ys) for (const o of [-16, 16]) add(post, { x: dp.box[1] + y + o - post.box[1], y: back ? 37 : post.Wd - 37, d: 5, depth: 12, face: 'A', side: SIDES[ax][n], note: dp.post.skew ? `планка петли, ${tpl}` : 'планка петли' });
+  }
+}
 // Отверстия под фурнитуру в боковинах и перегородках как объёмы в мм изделия — их обходит крепёж стыков (joints.js)
 export function takenHoles(m, parts) {
   const out = [];
   for (const [key, hs] of drillMap(m, { parts, joints: [] })) {
     const p = parts.find((q) => q.key === key);
-    if (!p || p.tilt || thickAx(p) !== 0) continue;
+    if (!p || p.tilt || (thickAx(p) !== 0 && !(m.type === 'corner' && thickAx(p) === 2 && /^side/.test(p.key)))) continue;
+    const z2 = thickAx(p) === 2;
     for (const h of hs) if (!h.own && h.face === 'A') {
-      const n = /правая|справа/.test(h.side || '') ? 1 : -1;
-      out.push(holeVol({ p, at: [p.box[0] + (n > 0 ? p.box[3] : 0), p.box[1] + h.x, p.box[2] + h.y], d: h.d, depth: h.depth, n }, 0));
+      const n = /правая|справа|спереди/.test(h.side || '') ? 1 : -1;
+      if (z2) out.push(holeVol({ p, at: [p.box[0] + h.y, p.box[1] + h.x, p.box[2] + (n > 0 ? p.box[5] : 0)], d: h.d, depth: h.depth, n }, 2));
+      else out.push(holeVol({ p, at: [p.box[0] + (n > 0 ? p.box[3] : 0), p.box[1] + h.x, p.box[2] + h.y], d: h.d, depth: h.depth, n }, 0));
     }
   }
   return out;
@@ -141,7 +159,7 @@ export function handleGeom(m, p) {
 }
 function autoHandle(m, p, h) {
   if (p.name === 'Дверь') {
-    if (p.fold === 1) return null; // у гармошки ручка на второй половине
+    if (p.fold === 1 || p.noHandle) return null; // у гармошки ручка на второй половине
     const mech = p.mech || 'hinge';
     const vertical = p.handleDir === 'v' ? true : p.handleDir === 'h' ? false : mech === 'hinge' || mech === 'fold';
     if (mech === 'lift') return { x: 60, y: p.Wd / 2, vertical, h };

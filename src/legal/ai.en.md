@@ -2,7 +2,7 @@
 
 Version {{VERSION}}, {{DATE}}
 
-The AI assistant is an optional feature of «Мебель 3D». It is **off** until you turn it on in the settings ("Settings → AI assistant") and enter your own key. The assistant builds a piece of furniture from a photo or sketch and a room from a photo of the room: the AI describes what it sees, and the Program assembles the model from its own catalogue by its own rules. In the Constructor the assistant carries out requests in your own words from the command line under the 3D view: the AI turns the request into actions (sizes, sections, finishes, hardware) and the Program carries them out as one step you can undo.
+The AI assistant is an optional feature of «Мебель 3D». It is **off** until you turn it on in the settings ("Settings → AI assistant") and enter your own key. The assistant builds a piece of furniture from a photo or sketch and a room from a photo of the room. In a room photo the AI marks the wall lines, windows and furniture (points on the picture), and the Program itself works out the sizes from these points and your measurement; for a photo of furniture the AI describes what it sees, and the Program assembles the model from its own catalogue by its own rules. Without the AI you mark the room photo by hand and it is not sent anywhere. In the Constructor the assistant carries out requests in your own words from the command line under the 3D view: the AI turns the request into actions (sizes, sections, finishes, hardware) and the Program carries them out as one step you can undo.
 
 ## 1. How it works
 

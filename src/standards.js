@@ -18,7 +18,7 @@ export const PIN_RULE = { pinFront: 0, pinBack: 50, pinD: 5, pinStep: 32 };
 export const STD_GROUPS = [
   { id: 'body', name: 'Корпус', f: [n('rules.t', 'Толщина корпуса', 8, 40), n('rules.tFront', 'Толщина фасадов', 8, 40), n('rules.tBox', 'Толщина короба ящика', 8, 25), n('rules.tBack', 'Толщина задней стенки', 3, 25),
     s('rules.backMode', 'Задняя стенка', names(BACK_MODES)), s('rules.base', 'Основание', names(BASES)), n('rules.plinth', 'Высота цоколя', 0, 300), n('rules.plinthSetback', 'Отступ цоколя от фасада', 0, 200), n('rules.legH', 'Высота опор', 0, 300)] },
-  { id: 'gaps', name: 'Зазоры и полки', f: [n('rules.gap', 'Зазор между фасадами', 0, 20), n('rules.shelfGap', 'Зазор съёмной полки с каждой стороны', 0, 5), n('rules.shelfSetback', 'Полка отступает от края', 0, 200)] },
+  { id: 'gaps', name: 'Зазоры и полки', f: [n('rules.gap', 'Зазор между фасадами', 0, 20), n('rules.shelfGap', 'Зазор съёмной полки с каждой стороны', 0, 5), n('rules.shelfSetback', 'Полка отступает от края', 0, 200), n('rules.ventGap', 'Воздушный зазор сзади у встроенной техники', 0, 150)] },
   { id: 'joint', name: 'Соединения и отверстия', f: [s('rules.joint', 'Крепёж корпуса', names(JOINTS)), n('rules.jointEdge', 'Отступ крепежа от края', 8, 300), n('rules.jointPitch', 'Шаг крепежа, не больше', 64, 1000),
     n('rules.pinD', 'Отверстие под полкодержатель', 3, 8), n('rules.pinStep', 'Шаг ряда полкодержателей', 8, 64), n('rules.pinFront', 'Первый ряд от передней кромки боковины (0 — от края полки)', 0, 200), n('rules.pinBack', 'Задний ряд от края полки', 10, 200)] },
   { id: 'edge', name: 'Кромка', f: [n('rules.edgeVisible', 'Кромка на видимых краях', 0, 3), n('rules.edgeHidden', 'Кромка на скрытых краях', 0, 3)] },

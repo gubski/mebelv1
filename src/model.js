@@ -106,6 +106,7 @@ export const HANDLES = {
 };
 // ручка фасада: своя (doorCfg.hm — заменили одну) или общая из стиля изделия
 export const handleOf = (m, key) => { const k = m.doorCfg?.[key]?.hm; return HANDLES[k] && !HANDLES[k].gola && !HANDLES[m.style?.handle]?.gola ? k : HANDLES[m.style?.handle] ? m.style.handle : 'any'; };
+export const GOLA_CUT = { L: 57, C: 74, d: 27 }; // вырез в боковине под профиль: типовой, сверить с паспортом профиля
 export const GOLA = 30; // на сколько ниже верх фасада под профилем Gola, мм
 
 // Система фурнитуры (типовые изделия производителей; модели в 3D нарисованы нами, не CAD производителя).
@@ -255,7 +256,7 @@ export const DEFAULT_RULES = {
   base: 'plinth', plinth: 90, plinthSetback: 0, legH: 100,
   top: 'panel', topT: 38, topOverFront: 20, topOverSide: 0,
   back: 1, backMode: 'nail', joint: 'confirmat', splitBig: false,
-  gap: 3, shelfSetback: 20, shelfGap: 1, runnerGap: 13, hwSys: 'std',
+  gap: 3, ventGap: 50, shelfSetback: 20, shelfGap: 1, runnerGap: 13, hwSys: 'std',
   doors: 'hinged', slideN: 0, slideOverlap: 30,
   edgeVisible: 2, edgeHidden: 0.4,
   sheetL: 2800, sheetW: 2070, kerf: 4, trim: 10, offMin: 200, cutMode: 'saw',
@@ -345,11 +346,17 @@ export const PRODUCTS = {
   kitchen4: { cat: 'Кухня: нижние', name: 'Тумба с 4 ящиками', type: 'cabinet', W: 500, H: 850, D: 560, rules: KB, sections: [['drawers', 1]], lim: { W: [300, 1200], H: [700, 950], D: [450, 700] } },
   kitchenWide: { cat: 'Кухня: нижние', name: 'Тумба широкая с ящиками', type: 'cabinet', W: 1000, H: 850, D: 560, rules: KB, sections: [['twoDrawers', 1]], lim: KBL },
   sinkBase: { cat: 'Кухня: нижние', name: 'Тумба под мойку', type: 'cabinet', W: 800, H: 850, D: 560, rules: { ...KB, back: 0 }, sections: [['oneDoor', 2]], lim: { W: [450, 1200], H: [700, 950], D: [450, 700] } },
-  ovenBase: { cat: 'Кухня: нижние', name: 'Тумба под духовку', type: 'cabinet', W: 600, H: 850, D: 560, rules: { ...KB, back: 0 }, sections: [['ovenNiche', 1]], lim: { W: [560, 650], H: [700, 950], D: [500, 700] } },
+  ovenBase: { cat: 'Кухня: нижние', name: 'Тумба под духовку', type: 'cabinet', W: 600, H: 850, D: 560, rules: { ...KB, back: 0 }, vent: true, sections: [['ovenNiche', 1]], lim: { W: [560, 650], H: [700, 950], D: [500, 700] } },
   bottle: { cat: 'Кухня: нижние', name: 'Бутылочница', type: 'cabinet', W: 300, H: 850, D: 560, rules: KB, sections: [['doorShelf', 1]], lim: { W: [150, 400], H: [700, 950], D: [450, 700] } },
   kitchenEnd: { cat: 'Кухня: нижние', name: 'Тумба торцевая открытая', type: 'cabinet', W: 300, H: 850, D: 560, rules: KB, sections: [['openTwo', 1]], lim: { W: [150, 600], H: [700, 950], D: [300, 700] } },
   barCounter: { cat: 'Кухня: нижние', name: 'Барная стойка', type: 'cabinet', W: 1400, H: 1050, D: 450, rules: { ...KB, topOverFront: 250 }, sections: [['doorShelf', 2], ['doorShelf', 2]], lim: { W: [800, 3000], H: [950, 1150], D: [300, 700] } },
+  kitchenCorner: { cat: 'Кухня: нижние', name: 'Угловой модуль', type: 'corner', W: 900, H: 850, D: 900, rules: KB, corner: { k: 'L', d: 560, shelves: 1 }, lim: { W: [800, 1300], H: [700, 950], D: [450, 1300] } },
+  kitchenCornerDiag: { cat: 'Кухня: нижние', name: 'Угловой диагональный', type: 'corner', W: 900, H: 850, D: 900, rules: KB, corner: { k: 'diag', d: 560, shelves: 1 }, lim: { W: [800, 1300], H: [700, 950], D: [450, 1300] } },
+  kitchenCornerBlind: { cat: 'Кухня: нижние', name: 'Угловой глухой', type: 'corner', W: 1050, H: 850, D: 560, rules: KB, corner: { k: 'blind', d: 560, blind: 630, shelves: 1 }, lim: { W: [800, 1400], H: [700, 950], D: [450, 1300] } },
+  kitchenEndSkew: { cat: 'Кухня: нижние', name: 'Торцевой скошенный', type: 'corner', W: 300, H: 850, D: 560, rules: KB, corner: { k: 'end', d: 280, shelves: 1 }, lim: { W: [200, 600], H: [700, 950], D: [300, 700] } },
   // ---------- Кухня: верхние ----------
+  wallCorner: { cat: 'Кухня: верхние', name: 'Навесной угловой', type: 'corner', W: 620, H: 720, D: 620, rules: KW, corner: { k: 'L', d: 320, shelves: 2 }, lim: { W: [550, 900], H: [250, 1000], D: [200, 900] } },
+  wallCornerDiag: { cat: 'Кухня: верхние', name: 'Навесной угловой диагональный', type: 'corner', W: 620, H: 720, D: 620, rules: KW, corner: { k: 'diag', d: 320, shelves: 2 }, lim: { W: [550, 900], H: [250, 1000], D: [200, 900] } },
   wall: { cat: 'Кухня: верхние', name: 'Шкаф навесной', type: 'cabinet', W: 800, H: 720, D: 320, rules: KW, sections: [['shelves', 2]], lim: KWL },
   wallOne: { cat: 'Кухня: верхние', name: 'Навесной однодверный', type: 'cabinet', W: 400, H: 720, D: 320, rules: KW, sections: [['shelves', 1]], lim: KWL },
   wallTall: { cat: 'Кухня: верхние', name: 'Навесной высокий', type: 'cabinet', W: 600, H: 920, D: 320, rules: KW, sections: [['shelves', 1]], lim: KWL },
@@ -363,9 +370,9 @@ export const PRODUCTS = {
   wallOpenBottom: { cat: 'Кухня: верхние', name: 'Навесной с нишей снизу', type: 'cabinet', W: 600, H: 720, D: 320, rules: KW, sections: [['wallOpenBottom', 2]], lim: KWL },
   // ---------- Кухня: пеналы и острова ----------
   kitchenPencil: { cat: 'Кухня: пеналы и острова', name: 'Пенал кухонный', type: 'cabinet', W: 600, H: 2100, D: 560, rules: KT, sections: [['pantry', 1]], lim: KTL },
-  fridgeTall: { cat: 'Кухня: пеналы и острова', name: 'Пенал под встроенный холодильник', type: 'cabinet', W: 600, H: 2150, D: 580, rules: { ...KT, back: 0 }, sections: [['fridge', 1]], lim: KTL },
-  ovenTall: { cat: 'Кухня: пеналы и острова', name: 'Пенал под духовку и СВЧ', type: 'cabinet', W: 600, H: 2150, D: 580, rules: { ...KT, back: 0 }, sections: [['ovenTall', 1]], lim: KTL },
-  ovenTallOne: { cat: 'Кухня: пеналы и острова', name: 'Пенал под духовку с ящиками', type: 'cabinet', W: 600, H: 2150, D: 580, rules: { ...KT, back: 0 }, sections: [['ovenTallOne', 1]], lim: KTL },
+  fridgeTall: { cat: 'Кухня: пеналы и острова', name: 'Пенал под встроенный холодильник', type: 'cabinet', W: 600, H: 2150, D: 580, rules: { ...KT, back: 0 }, vent: true, sections: [['fridge', 1]], lim: KTL },
+  ovenTall: { cat: 'Кухня: пеналы и острова', name: 'Пенал под духовку и СВЧ', type: 'cabinet', W: 600, H: 2150, D: 580, rules: { ...KT, back: 0 }, vent: true, sections: [['ovenTall', 1]], lim: KTL },
+  ovenTallOne: { cat: 'Кухня: пеналы и острова', name: 'Пенал под духовку с ящиками', type: 'cabinet', W: 600, H: 2150, D: 580, rules: { ...KT, back: 0 }, vent: true, sections: [['ovenTallOne', 1]], lim: KTL },
   pantryInner: { cat: 'Кухня: пеналы и острова', name: 'Пенал с внутренними ящиками', type: 'cabinet', W: 600, H: 2150, D: 580, rules: KT, sections: [['pantryInner', 1]], lim: KTL },
   island: { cat: 'Кухня: пеналы и острова', name: 'Остров кухонный', type: 'cabinet', W: 1800, H: 900, D: 600, rules: { base: 'legs', legH: 100, top: 'countertop', topOverFront: 40 }, sections: [['threeDrawers', 1], ['doorShelf', 2], ['threeDrawers', 1]], lim: { W: [900, 3000], H: [750, 1000], D: [500, 1200] } },
   islandRound: { cat: 'Кухня: пеналы и острова', name: 'Остров с круглым торцом', type: 'cabinet', W: 2500, H: 920, D: 600, rules: { base: 'plinth', plinth: 100, plinthSetback: 60, top: 'countertop', topT: 30, topOverFront: 30, topOverSide: 0, back: 1 }, sections: [['doorShelf', 1], ['threeDrawers', 1], ['threeDrawers', 1], ['doorShelf', 1]],
@@ -436,6 +443,7 @@ export function newProduct(kind, over = {}) {
     decor: { body: over.body || 'white', front: over.front || 'white' },
   };
   if (P.style) base.style = { ...base.style, ...P.style };
+  if (P.type === 'corner') { const m = { ...base, rules: { ...DEFAULT_RULES, ...(P.rules || {}), ...(over.t ? { t: +over.t } : {}) }, sections: [], corner: { ...P.corner, ...(over.corner || {}) } }; return m; }
   if (P.type === 'table') return { ...base, rules: { ...DEFAULT_TABLE, ...(P.rules || {}) }, sections: [] };
   if (P.type === 'free') return { ...base, rules: { ...DEFAULT_FREE, ...(over.t ? { t: +over.t } : {}) }, sections: [], free: over.empty ? [] : freeBox(base.W, base.H, base.D, +over.t || DEFAULT_FREE.t), hwFree: [] };
   const rules = { ...DEFAULT_RULES, ...P.rules };

@@ -9,7 +9,10 @@
 
 import { PRODUCTS, newProduct, newId, DECORS, BRAND_DECORS, migrate } from './model.js';
 import { solve } from './layout.js';
-import { build, decorInfo, summarize, overlap } from './rules.js';
+import { build, decorInfo, summarize, overlap, applyShape } from './rules.js';
+import { armDepth, cornerOf, cornerTop, frontLine, mirrorPts, twoWalls } from './corner.js';
+import { connectors } from './kitchen.js';
+import { inheritSet, kitOf } from './roomset.js';
 import { assetY } from './packs.js';
 import { check } from './checks.js';
 
@@ -47,10 +50,10 @@ export const ROOM_TYPES = {
   kitchen: { name: 'Кухня', W: 3600, D: 3000, H: 2700, worktop: true, catalog: {
     'Нижние модули': [base('kitchenBase', { name: 'Шкаф с дверцей', W: 600, preset: 'doorShelf', leaves: 1 }), base('kitchenBase', { name: 'Шкаф 2 дверцы', W: 800, leaves: 2, preset: 'doorShelf' }), base('bottle', { name: 'Бутылочница', W: 300 }),
       base('kitchenDrawers', { name: 'Ящики', W: 600 }), base('sinkBase', { name: 'Под мойку', W: 800, sink: true }), base('hobBase', { name: 'Под варочную', W: 600, hob: true }),
-      base('ovenBase', { name: 'Под духовку', W: 600, oven: true, hob: true }), base('kitchenBase', { name: 'Угловой', W: 900, corner: true, preset: 'doorShelf', leaves: 2 }),
+      base('ovenBase', { name: 'Под духовку', W: 600, oven: true, hob: true }), base('kitchenCorner', { name: 'Угловой' }), base('kitchenCornerDiag', { name: 'Угловой диагональный' }), base('kitchenCornerBlind', { name: 'Угловой глухой' }), base('kitchenEndSkew', { name: 'Торцевой скошенный' }),
       base('kitchenDrawerDoor', { name: 'Ящик и дверь', W: 600 }), base('kitchen4', { name: '4 ящика', W: 500 }), base('kitchenWide', { name: 'Широкая с ящиками', W: 1000 }), base('kitchenEnd', { name: 'Торцевая открытая', W: 300 })],
     'Пеналы и техника': [base('kitchenPencil', { name: 'Пенал', W: 600 }), base('fridgeTall', { name: 'Пенал под холодильник', W: 600 }), base('ovenTall', { name: 'Пенал под духовку и СВЧ', W: 600 }), base('pantryInner', { name: 'Пенал с внутр. ящиками', W: 600 }), appl('fridge'), appl('dishwasher45'), appl('dishwasher60'), appl('stove'), appl('washer')],
-    'Верхние модули': [upper('wall', { name: 'Навесной', W: 600, sec: 1 }), upper('wall', { name: 'Навесной 2 дверцы', W: 800 }), upper('wallLift', { name: 'Навесной, подъёмная дверь', W: 800 }), upper('wallOpen', { name: 'Открытая полка', W: 600 }), upper('wallGlass', { name: 'Со стеклом', W: 800 }), upper('wallDryer', { name: 'С сушкой для посуды', W: 800 }), upper('wallLift2', { name: 'Два подъёмных фасада', W: 800 }), upper('wallOpenBottom', { name: 'С нишей снизу', W: 600 }), appl('hood')],
+    'Верхние модули': [upper('wall', { name: 'Навесной', W: 600, sec: 1 }), upper('wall', { name: 'Навесной 2 дверцы', W: 800 }), upper('wallLift', { name: 'Навесной, подъёмная дверь', W: 800 }), upper('wallCorner', { name: 'Навесной угловой' }), upper('wallCornerDiag', { name: 'Навесной угловой диагональный' }), upper('wallOpen', { name: 'Открытая полка', W: 600 }), upper('wallGlass', { name: 'Со стеклом', W: 800 }), upper('wallDryer', { name: 'С сушкой для посуды', W: 800 }), upper('wallLift2', { name: 'Два подъёмных фасада', W: 800 }), upper('wallOpenBottom', { name: 'С нишей снизу', W: 600 }), appl('hood')],
     Остров: [{ k: 'island', level: 'free', name: 'Остров' }, { k: 'islandRound', level: 'free', name: 'Остров с круглым торцом' }, { k: 'barCounter', level: 'free', name: 'Барная стойка' }, appl('chair')],
   } },
   living: { name: 'Гостиная', W: 4500, D: 3800, H: 2700, catalog: {
@@ -180,12 +183,13 @@ export function itemFrom(R0, c) {
     // кухонные нижние модули в комнате: одна общая столешница на все, у модуля — крыша ЛДСП
     if (kit && it.level === 'floor' && it.wall !== 'free' && P.rules?.top === 'countertop') {
       m.rules.top = 'panel';
-      m.H = KITCHEN.baseH - R0.worktop.T;
+      m.H = kitOf(R0).baseH - R0.worktop.T;
       it.underTop = true;
     }
     if (kit && it.level === 'floor' && c.k === 'kitchenPencil') m.H = Math.min(R0.room.H - 300, 2100);
-    if (it.level === 'wall') it.y = c.y ?? (R0.roomType === 'kitchen' ? KITCHEN.upperY : 1400);
+    if (it.level === 'wall') it.y = c.y ?? (R0.roomType === 'kitchen' ? kitOf(R0).upperY : 1400);
     it.m = m;
+    inheritSet(R0, it);
   }
   for (const f of ['sink', 'hob', 'oven', 'corner']) if (c[f]) it[f] = true;
   if (it.wall === 'free') { it.cx = R0.room.W / 2; it.cz = R0.room.D / 2; it.rot = R0.roomType === 'kitchen' && it.m ? 180 : 0; }
@@ -225,19 +229,67 @@ export const itemBox = (R0, it) => { const { W, H, D } = dimsOf(it), p = placeOf
 // Отрезок стены, который занимает элемент [u0, u1] (для свободных — null).
 export const spanOf = (it) => (it.wall === 'free' ? null : [it.u || 0, (it.u || 0) + dimsOf(it).W]);
 
+// ---------- Угловые модули ----------
+// Угол комнаты на конце стены: end 0 = левый край (u = 0), 1 = правый (u = длина стены) → [соседняя стена, её конец]
+export const CORNER = { b: [['l', 1], ['r', 0]], f: [['r', 1], ['l', 0]], l: [['f', 1], ['b', 0]], r: [['b', 1], ['f', 0]] };
+export const isCorner = (it) => it?.m?.type === 'corner' && cornerOf(it.m).k !== 'end';
+export const isTwoWalls = (it) => !!it?.m && twoWalls(it.m);
+// В каком углу стоит элемент: { end, wall — соседняя стена, u0, u1 — сколько он на ней занимает } или null
+export function cornerAt(R0, it) {
+  if (!isCorner(it) || it.wall === 'free') return null;
+  const L = wallLen(R0, it.wall), [u0, u1] = spanOf(it), end = u0 < 5 ? 0 : u1 > L - 5 ? 1 : -1;
+  if (end < 0) return null;
+  const [w, e] = CORNER[it.wall][end], NL = wallLen(R0, w), D = dimsOf(it).D;
+  return { end, wall: w, at: e, u0: e ? NL - D : 0, u1: e ? NL : D };
+}
+// Сторона углового модуля — по углу, в котором он стоит; у торцевого глубокая сторона — к соседу
+export function fitCorners(R0) {
+  for (const it of R0.items) {
+    if (it.m?.type !== 'corner' || it.wall === 'free') continue;
+    const c = cornerAt(R0, it); let side = c && (c.end ? 'r' : 'l');
+    if (!isCorner(it)) {
+      const [u0, u1] = spanOf(it), nb = (f) => R0.items.some((o) => o !== it && o.wall === it.wall && o.level === it.level && f(spanOf(o)));
+      side = nb(([, b]) => Math.abs(b - u0) <= 5) ? 'l' : nb(([a]) => Math.abs(a - u1) <= 5) ? 'r' : null;
+    }
+    if (side && it.m.corner.side !== side) it.m.corner = { ...it.m.corner, side };
+  }
+}
+// Настоящие прямоугольники на плане: Г-образный модуль не занимает вырез
+export function solidBoxes(R0, it) {
+  if (!isTwoWalls(it) || cornerOf(it.m).k !== 'L') return [itemBox(R0, it)];
+  const { W, H, D } = dimsOf(it), C = cornerOf(it.m), p = placeOf(R0, it), r = C.side === 'r';
+  return [[0, 0, 0, W, H, C.d], [r ? W - C.d : 0, 0, C.d, C.d, H, D - C.d]].map((b) => xfBox(b, p.O, p.r));
+}
+export const boxesHit = (A, B, tol) => A.some((a) => B.some((b) => overlap(a, b, tol)));
+const FILLER = 50; // планка между глухим угловым и боковым рядом: чтобы двери и ящики не цепляли ручки
+// Угловой модуль у стены: только в углу и только если обе стены у угла свободны
+function cornerSpot(R0, it, wall) {
+  const L = wallLen(R0, wall), W = dimsOf(it).W, others = R0.items.filter((o) => o !== it && o.id !== it.id).map((o) => solidBoxes(R0, o));
+  for (const u of [0, L - W]) {
+    if (u < 0) continue;
+    const t = { ...it, wall, u }, c = cornerAt(R0, t); if (!c) continue;
+    const box = solidBoxes(R0, { ...t, m: { ...it.m, corner: { ...it.m.corner, side: c.end ? 'r' : 'l' } } }), y0 = it.y || 0, y1 = y0 + dimsOf(it).H;
+    if (others.some((o) => boxesHit(box, o, 1))) continue;
+    const hit = (o, w, a, b) => o.wall === w && !(o.kind === 'window' && !(o.y < y1 && o.y + o.h > y0)) && o.u < b - 1 && o.u + o.w > a + 1;
+    if (R0.openings.some((o) => hit(o, wall, u, u + W) || hit(o, c.wall, c.u0, c.u1))) continue;
+    return { wall, u };
+  }
+  return null;
+}
+
 // Что занято вдоль стены для этого элемента: все другие элементы, которые попадают
 // в полосу глубиной с элемент у этой стены и пересекаются с ним по высоте (углы тоже),
 // и проёмы (окно мешает, только если элемент до него достаёт).
 export function blockedOn(R0, it, wall) {
   const { W: RW, D: RD } = R0.room, dm = dimsOf(it), y0 = it.y || 0, y1 = y0 + dm.H, dd = dm.D;
-  const out = [], need = R0.roomType === 'kitchen' ? 900 : 700;
+  const out = [], need0 = R0.roomType === 'kitchen' ? 900 : 700;
   const perp = { b: 'lr', f: 'lr', l: 'bf', r: 'bf' }[wall];
   for (const x of R0.items) {
     if (x === it || x.id === it.id) continue;
     let [bx, by, bz, bw, bh, bd] = itemBox(R0, x);
     // нижний модуль соседней стены: перед ним нужен проход — не ставим туда
-    if (perp.includes(x.wall) && x.level !== 'wall' && !(it.level === 'wall' && x.level !== 'wall')) {
-      const xd = dimsOf(x).D;
+    if (perp.includes(x.wall) && x.level !== 'wall' && !(it.level === 'wall' && x.level !== 'wall') && !isTwoWalls(x)) {
+      const xd = dimsOf(x).D, need = cornerAt(R0, x) ? 18 + FILLER : need0; // за глухим угловым — только планка
       if (x.wall === 'b') bd = xd + need; else if (x.wall === 'f') { bz -= need; bd += need; } else if (x.wall === 'l') bw = xd + need; else { bx -= need; bw += need; }
     }
     if (by >= y1 - 1 || by + bh <= y0 + 1) continue;
@@ -259,6 +311,7 @@ export function blockedOn(R0, it, wall) {
 // Лучшее место на стене: в свободном промежутке, вплотную к уже стоящему элементу
 // (продолжаем ряд); если ряда нет — с левого края. null, если не помещается.
 export function spotOn(R0, it, wall) {
+  if (isCorner(it)) return cornerSpot(R0, it, wall);
   const L = wallLen(R0, wall), W = dimsOf(it).W, bl = blockedOn(R0, it, wall);
   const cand = [];
   let u = 0, leftItem = false;
@@ -321,7 +374,7 @@ function freeFloorSpot(R0, it) {
 // Стиль всех модулей помещения (R.style {front, handle, handleColor}): ручки — всем; вид фасада — кроме модулей,
 // у которых он задан в каталоге (витрина, навесной со стеклом).
 export function applyRoomStyle(m, st) {
-  if (!m?.style || m.type !== 'cabinet') return m;
+  if (!m?.style || (m.type !== 'cabinet' && m.type !== 'corner')) return m;
   if (st.hwSys && m.rules) m.rules.hwSys = st.hwSys;
   const own = PRODUCTS[m.kind]?.style?.front;
   m.style = { ...m.style, ...(st.handle ? { handle: st.handle } : {}), ...(st.handleColor ? { handleColor: st.handleColor } : {}), ...(st.front && !own ? { front: st.front } : {}) };
@@ -333,7 +386,8 @@ export const ROOM_STYLE0 = { front: 'flat', handle: 'any', handleColor: '#2a2b2e
 export function buildRoom(R0) {
   const items = [], parts = [], hardware = {}, warnings = [];
   const hw = (k, n) => { hardware[k] = (hardware[k] || 0) + n; };
-  const rr = R0.rules;
+  const rr = R0.rules, own = new Map();
+  fitCorners(R0);
   for (const it of R0.items) {
     const pl = placeOf(R0, it);
     if (it.m) {
@@ -343,7 +397,7 @@ export function buildRoom(R0) {
       const b = build(m);
       const entry = { it, m, built: b, ...pl, box: itemBox(R0, it), layoutWarnings: lw };
       items.push(entry);
-      for (const p of b.parts) parts.push({ ...p, id: `${it.id}:${p.key}`, key: `${it.id}:${p.key}`, key0: p.key, item: it.id, box: xfBox(p.box, pl.O, pl.r), module: itemName(it) });
+      own.set(it.id, () => { for (const p of b.parts) parts.push({ ...p, id: `${it.id}:${p.key}`, key: `${it.id}:${p.key}`, key0: p.key, item: it.id, box: xfBox(p.box, pl.O, pl.r), module: itemName(it) }); });
       for (const [k, v] of Object.entries(b.hardware)) hw(k, v);
     } else {
       items.push({ it, ...pl, box: itemBox(R0, it) });
@@ -351,16 +405,20 @@ export function buildRoom(R0) {
       if (A?.front) {
         // фасад встраиваемой посудомойки: от верха цоколя до столешницы
         const ph = R0.plinth.on ? R0.plinth.h : 0;
-        const h = it.H - ph - 3, w = it.W - 3;
+        // верх фасада — на одной линии с соседними модулями
+        const y0 = ph + 1.5, h = (R0.worktop.on ? kitOf(R0).baseH - R0.worktop.T : it.H) - 1.5 - y0, w = it.W - 3;
         const dec = decorInfo(R0.decor.front) || decorInfo('white');
         const key = `${it.id}:front`;
-        parts.push({ id: key, key, key0: 'front', item: it.id, module: itemName(it), name: 'Фасад встраиваемой техники', group: 'Фасады', mat: 'front', L: h, Wd: w, T: 18, edges: [rr.edgeVisible, rr.edgeVisible, rr.edgeVisible, rr.edgeVisible], box: xfBox([1.5, ph, it.D, w, h, 18], pl.O, pl.r), decor: dec.key, decorName: dec.name, color: dec.color, texture: dec.texture || null });
+        parts.push({ id: key, key, key0: 'front', item: it.id, module: itemName(it), name: 'Фасад встраиваемой техники', group: 'Фасады', mat: 'front', L: h, Wd: w, T: 18, edges: [rr.edgeVisible, rr.edgeVisible, rr.edgeVisible, rr.edgeVisible], box: xfBox([1.5, y0, it.D, w, h, 18], pl.O, pl.r), decor: dec.key, decorName: dec.name, color: dec.color, texture: dec.texture || null });
         hw('Крепёж фасада посудомойки (комплект)', 1);
       }
     }
   }
+  connectors(items, hw); // стяжки между соседними модулями: отверстия — до того, как детали скопированы в помещение
+  for (const e of items) own.get(e.it.id)?.();
   if (R0.worktop.on) worktops(R0, items, parts, hw);
   if (R0.plinth.on) plinths(R0, items, parts, hw);
+  fillers(R0, items, parts);
   const W = R0.room.W, H = R0.room.H, D = R0.room.D;
   const summary = summarize({ W, H, D, sections: [] }, parts);
   summary.modules = items.filter((e) => e.m).length;
@@ -369,70 +427,172 @@ export function buildRoom(R0) {
 }
 
 // Ряды нижних модулей под общей столешницей: по стене, вплотную (зазор до 5 мм).
+// list: { e, u0, u1, D } — угловой модуль входит в ряды обеих стен; диагональный — отдельный кусок столешницы.
+const isDiag = (it) => isTwoWalls(it) && cornerOf(it.m).k === 'diag';
 function runs(R0, items) {
   const out = [];
-  for (const w of ['b', 'l', 'r', 'f']) {
-    const row = items.filter((e) => e.it.wall === w && (e.it.underTop || (e.it.a && APPLIANCES[e.it.a]?.front))).sort((a, b) => a.it.u - b.it.u);
-    let cur = null;
-    for (const e of row) {
-      const [u0, u1] = spanOf(e.it);
-      if (cur && u0 - cur.u1 <= 5) { cur.u1 = Math.max(cur.u1, u1); cur.list.push(e); } else { cur = { wall: w, u0, u1, list: [e] }; out.push(cur); }
+  for (const w of ['b', 'f', 'l', 'r']) {
+    const row = [];
+    for (const e of items) {
+      if (e.it.wall === 'free' || !(e.it.underTop || (e.it.a && APPLIANCES[e.it.a]?.front)) || isDiag(e.it)) continue;
+      const D = e.m ? armDepth({ ...e.m, D: e.m.D }) : e.it.D, c = isTwoWalls(e.it) && cornerAt(R0, e.it);
+      if (e.it.wall === w) { const [u0, u1] = spanOf(e.it); row.push({ e, u0, u1, D: isTwoWalls(e.it) ? D : dimsOf(e.it).D }); }
+      if (c && c.wall === w) row.push({ e, u0: c.u0, u1: c.u1, D, ghost: true });
     }
+    row.sort((a, b) => a.u0 - b.u0);
+    let cur = null;
+    for (const q of row) if (cur && q.u0 - cur.u1 <= 5) { cur.u1 = Math.max(cur.u1, q.u1); cur.list.push(q); } else { cur = { wall: w, u0: q.u0, u1: q.u1, list: [q] }; out.push(cur); }
   }
   return out;
 }
-const topDepth = (R0, run) => Math.max(...run.list.map((e) => dimsOf(e.it).D)) + R0.worktop.over;
+const runDepth = (run) => Math.max(...run.list.map((q) => q.D));
+const topDepth = (R0, run) => runDepth(run) + R0.worktop.over;
+// ряд соседней стены, который доходит до угла на конце end этой стены (сквозной кусок — у задней и передней)
+const meets = (R0, rs, wall, end) => { const [w, e] = CORNER[wall][end], L = wallLen(R0, w); return rs.find((r) => r.wall === w && (e ? r.u1 > L - 5 : r.u0 < 5)) || null; };
+// Вырез под мойку или варочную: у модуля можно задать свой размер (it.cut), иначе типовой
+export const CUT = { sink: { w: 560, h: 490 }, hob: { w: 560, h: 490 } };
+export const cutOf = (it) => (it.sink || it.hob ? { ...CUT[it.sink ? 'sink' : 'hob'], ...(it.cut?.w > 0 ? { w: +it.cut.w } : {}), ...(it.cut?.h > 0 ? { h: +it.cut.h } : {}), typical: !(it.cut?.w > 0 && it.cut?.h > 0) } : null);
+// Деталь по контуру в осях ряда → комната: контур, отверстия и кромка считаются тем же кодом, что у деталей модулей
+function roomSlab(R0, o, pl) {
+  const [w, h, d] = o.size, p = { id: o.key, key: o.key, key0: o.key, item: null, group: o.group, module: o.module, name: o.name, mat: o.mat, L: w, Wd: d, T: h, edges: o.edges || [0, 0, 0, 0], box: [0, 0, 0, w, h, d], form: o.form, auto: o.ops?.length ? o.ops : undefined };
+  applyShape({ type: 'room', rules: R0.rules }, p, { warnings: [], hw: () => {} });
+  delete p.form; delete p.auto;
+  if (p.L < p.Wd && !p.outline) [p.L, p.Wd] = [p.Wd, p.L];
+  const org = o.at || [0, 0, 0], B = xfBox([...org, w, h, d], pl.O, pl.r);
+  if (p.face && pl.r) { const m = ([u, v]) => { const q = xf([org[0] + u, org[1], org[2] + v], pl.O, pl.r); return [q[0] - B[0], q[2] - B[2]]; }; p.face = { ...p.face, pts: p.face.pts.map(m), holes: p.face.holes.map((H) => H.map(m)), layers: [] }; }
+  p.box = B; p.note = [o.note, p.note].filter(Boolean).join('; ');
+  return p;
+}
 function worktops(R0, items, parts, hw) {
-  const wt = R0.worktop, top = KITCHEN.baseH - wt.T, rs = runs(R0, items);
-  const dec = decorInfo(R0.decor.top) || decorInfo('craft');
-  // угол: столешница задней стены идёт до угла, боковая начинается от её края
-  const backDepth = (side) => { const rb = rs.find((r) => r.wall === 'b' && (side === 'l' ? r.u0 < 5 : r.u1 > R0.room.W - 5)); return rb ? topDepth(R0, rb) : 0; };
+  const wt = R0.worktop, top = kitOf(R0).baseH - wt.T, rs = runs(R0, items), ev = R0.rules.edgeVisible;
+  const dec = decorInfo(R0.decor.top) || decorInfo('craft'), paint = { decor: dec.key, decorName: dec.name, color: dec.color, texture: dec.texture };
+  const joint = 'стык: прямой, на стяжках снизу';
+  const add = (o, pl) => { const p = roomSlab(R0, { group: 'Столешница', module: 'Столешница', name: 'Столешница', mat: 'top', ...o }, pl); parts.push({ ...p, ...paint, cutouts: o.ops?.length || 0 }); return p; };
   rs.forEach((run, i) => {
-    let u0 = run.u0, u1 = run.u1;
-    const L = wallLen(R0, run.wall);
-    // боковые стены: место у задней стены уже занято её столешницей
-    if (run.wall === 'l') { const bd = backDepth('l'); if (u1 > L - bd) u1 = L - bd; }
-    if (run.wall === 'r') { const bd = backDepth('r'); if (u0 < bd) u0 = bd; }
+    let { u0, u1 } = run;
+    const L = wallLen(R0, run.wall), side = run.wall === 'l' || run.wall === 'r', ends = [0, 1].map((e) => meets(R0, rs, run.wall, e));
+    // боковые стены: место у задней и передней стены уже занято её столешницей; щель до неё закрываем
+    if (side) for (const e of [0, 1]) if (ends[e]) {
+      const bd = topDepth(R0, ends[e]);
+      if (e ? u1 > L - bd - 150 : u0 < bd + 150) { if (e) u1 = L - bd; else u0 = bd; }
+    }
     if (u1 - u0 < 50) return;
-    const Dp = topDepth(R0, run);
-    const pl = placeOf(R0, { wall: run.wall, u: u0, y: 0, W: u1 - u0, H: 0, D: Dp });
-    const cut = run.list.filter((e) => e.it.sink || e.it.hob).map((e) => `${e.it.sink ? 'мойка' : 'варочная'} ${R(e.it.u - u0 + dimsOf(e.it).W / 2)} от левого края`);
-    const key = `room:top-${run.wall}-${i}`;
-    parts.push({ id: key, key, key0: key, item: null, module: 'Столешница', name: 'Столешница', group: 'Столешница', mat: 'top', L: u1 - u0, Wd: Dp, T: wt.T, edges: [R0.rules.edgeVisible, 0, 0, 0], box: xfBox([0, top, 0, u1 - u0, wt.T, Dp], pl.O, pl.r), decor: dec.key, decorName: dec.name, color: dec.color, texture: dec.texture || 'wood', note: cut.length ? `вырезы: ${cut.join('; ')}` : '' });
-    hw('Планка торцевая для столешницы', [u0 > 5, u1 < L - 5].filter(Boolean).length);
-    hw('Плинтус столешницы, мм', R(u1 - u0));
+    const Dp = topDepth(R0, run), len = u1 - u0, notes = [];
+    // торцевой скошенный модуль на краю ряда: столешница идёт по его скосу
+    const skew = (e) => { const q = e ? run.list[run.list.length - 1] : run.list[0]; return q.e.m?.type === 'corner' && cornerOf(q.e.m).k === 'end' ? q.e.m : null; };
+    let form = null; const a = skew(0), b = skew(1);
+    if (a || b) {
+      const pts = [[0, 0], [len, 0]], right = (m) => cornerTop(m, wt.over).filter(([x, z]) => z > 0.5 && !(x < 0.5));
+      if (b) pts.push(...right(b).map(([x, z]) => [len - b.W + x, z])); else pts.push([len, Dp]);
+      if (a) pts.push(...right(a).map(([x, z]) => [a.W - x, z]).reverse()); else pts.push([0, Dp]);
+      form = { p: pts.map(([x, z], k) => { const q = pts[(k + 1) % pts.length]; return { x, y: Math.min(z, Dp), ...(z > 0.5 && q[1] > 0.5 ? { e: ev } : {}) }; }) };
+    }
+    const ops = run.list.filter((q) => !q.ghost && cutOf(q.e.it)).map((q) => {
+      const c = cutOf(q.e.it), x = (q.u0 + q.u1) / 2 - u0;
+      notes.push(`${q.e.it.sink ? 'мойка' : 'варочная'} ${R(c.w)}×${R(c.h)}, центр ${R(x)} от левого края${c.typical ? ' (типовой вырез — сверьте с паспортом)' : ''}`);
+      return { id: `cut-${q.e.it.id}`, t: 'rect', x, y: Dp / 2, w: c.w, h: c.h, r: 10, note: q.e.it.sink ? 'вырез под мойку' : 'вырез под варочную' };
+    });
+    const joins = side ? ends.filter((r, e) => r && (e ? u1 > L - topDepth(R0, r) - 1 : u0 < topDepth(R0, r) + 1)).length : 0;
+    if (joins) notes.push(joint);
+    add({ key: `room:top-${run.wall}-${i}`, size: [len, wt.T, Dp], at: [0, top, 0], edges: form ? undefined : [ev, 0, 0, 0], form, ops, note: notes.join('; ') }, placeOf(R0, { wall: run.wall, u: u0, y: 0, W: len, H: 0, D: Dp }));
+    if (joins) hw('Стяжка для столешницы', 3 * joins);
+    const open = [u0 > 5 && !(side && ends[0]), u1 < L - 5 && !(side && ends[1])].filter(Boolean).length;
+    hw('Планка торцевая для столешницы', open);
+    hw('Плинтус столешницы, мм', R(len));
+    if (wt.splash) {
+      const sT = wt.splashT || 10, h = (wt.splashH || kitOf(R0).upperY - kitOf(R0).baseH), x0 = side && ends[0] && u0 < topDepth(R0, ends[0]) + 1 ? sT : u0, x1 = side && ends[1] && u1 > L - topDepth(R0, ends[1]) - 1 ? L - sT : u1;
+      const pl = placeOf(R0, { wall: run.wall, u: x0, y: 0, W: x1 - x0, H: 0, D: sT }), key = `room:splash-${run.wall}-${i}`;
+      parts.push({ id: key, key, key0: key, item: null, module: 'Столешница', name: 'Фартук', group: 'Столешница', mat: 'top', L: Math.max(x1 - x0, h), Wd: Math.min(x1 - x0, h), T: sT, edges: [0, 0, 0, 0], box: xfBox([0, kitOf(R0).baseH, 0, x1 - x0, h, sT], pl.O, pl.r), ...paint });
+    }
   });
   for (const e of items) {
     if (!e.it.underTop) continue;
+    // диагональный угловой: свой кусок столешницы со срезом, соседние ряды примыкают к нему
+    if (isDiag(e.it)) {
+      const m = e.m, r = cornerOf(m).side === 'r', pts0 = cornerTop(m, wt.over), pts = r ? mirrorPts(pts0, m.W) : pts0, w = Math.max(...pts.map((q) => q[0])), d = Math.max(...pts.map((q) => q[1]));
+      const [u0, u1] = spanOf(e.it), c = cornerAt(R0, e.it), next = (wall, u) => rs.some((q) => q.wall === wall && (Math.abs(q.u0 - u) <= 5 || Math.abs(q.u1 - u) <= 5));
+      const nj = [next(e.it.wall, r ? u0 : u1), c && next(c.wall, c.at ? c.u0 : c.u1)].filter(Boolean).length;
+      const cut = cutOf(e.it), F = frontLine(m), cx = (F.P1[0] + F.P2[0]) / 2 - F.n[0] * 300, cz = (F.P1[1] + F.P2[1]) / 2 - F.n[1] * 300;
+      add({ key: `room:top-c-${e.it.id}`, size: [w, wt.T, d], at: [0, top, 0], form: { p: pts.map(([x, z], k) => { const q = pts[(k + 1) % pts.length], wallSide = (x < 0.5 && q[0] < 0.5) || (x > w - 0.5 && q[0] > w - 0.5) || (z < 0.5 && q[1] < 0.5) || (z > d - 0.5 && q[1] > d - 0.5); return { x, y: z, ...(wallSide ? {} : { e: ev }) }; }) },
+        ops: cut ? [{ id: `cut-${e.it.id}`, t: 'rect', x: r ? m.W - cx : cx, y: cz, w: cut.w, h: cut.h, r: 10, rot: r ? -45 : 45, note: e.it.sink ? 'вырез под мойку' : 'вырез под варочную' }] : [], note: nj ? joint : '' }, placeOf(R0, e.it));
+      if (nj) hw('Стяжка для столешницы', 3 * nj);
+      hw('Плинтус столешницы, мм', R(m.W + m.D));
+    }
+    if (PRODUCTS[e.m.kind]?.vent && R0.plinth.on) hw('Решётка вентиляционная в цоколь', 1);
     if (e.it.sink) hw('Мойка врезная (вырез в столешнице)', 1);
     if (e.it.hob) hw('Варочная панель встраиваемая (вырез в столешнице)', 1);
   }
 }
-// Общий цоколь кухни: планка спереди по всему ряду (у модулей на ножках).
+// Общий цоколь кухни: планка спереди по всему ряду (у модулей на ножках); в углу планки сходятся, а не идут до стены.
 function plinths(R0, items, parts, hw) {
-  const pl0 = R0.plinth, dec = decorInfo(R0.decor.body) || decorInfo('white');
-  runs(R0, items).forEach((run, i) => {
-    const d = Math.min(...run.list.map((e) => dimsOf(e.it).D)) - pl0.set;
-    const pl = placeOf(R0, { wall: run.wall, u: run.u0, y: 0, W: run.u1 - run.u0, H: 0, D: d });
-    const key = `room:plinth-${run.wall}-${i}`, L = run.u1 - run.u0;
-    parts.push({ id: key, key, key0: key, item: null, module: 'Цоколь', name: 'Цоколь кухни', group: 'Корпус', mat: 'body', L, Wd: pl0.h - 3, T: 16, edges: [R0.rules.edgeVisible, 0, 0, 0], box: xfBox([0, 0, d - 16, L, pl0.h - 3, 16], pl.O, pl.r), decor: dec.key, decorName: dec.name, color: dec.color, texture: dec.texture || null });
+  const pl0 = R0.plinth, dec = decorInfo(R0.decor.body) || decorInfo('white'), rs = runs(R0, items), T = 16;
+  const paint = { decor: dec.key, decorName: dec.name, color: dec.color, texture: dec.texture };
+  const add = (key, L, box, pl, o = {}) => {
+    parts.push({ id: key, key, key0: key, item: null, module: 'Цоколь', name: 'Цоколь кухни', group: 'Корпус', mat: 'body', L, Wd: pl0.h - 3, T, edges: [R0.rules.edgeVisible, 0, 0, 0], box: xfBox(box, pl.O, pl.r), ...paint, ...o });
     hw('Клипса крепления цоколя', Math.max(2, Math.ceil(L / 500)) * 2);
+  };
+  const line = (run) => Math.min(...run.list.filter((q) => !(q.e.m?.type === 'corner' && cornerOf(q.e.m).k === 'end')).map((q) => q.D), Infinity) - pl0.set;
+  const diags = items.filter((e) => isDiag(e.it) && cornerAt(R0, e.it));
+  // косая линия цоколя у диагонального модуля: где она встречает линию ряда (от угла, вдоль стены)
+  const skewAt = (m) => { const F = frontLine(m), c = F.n[0] * F.P1[0] + F.n[1] * F.P1[1] - pl0.set, d = cornerOf(m).d - pl0.set; return { x: (c - F.n[1] * d) / F.n[0], z: (c - F.n[0] * d) / F.n[1], d }; };
+  rs.forEach((run, i) => {
+    let { u0, u1 } = run; const L = wallLen(R0, run.wall), side = run.wall === 'l' || run.wall === 'r', d = line(run);
+    if (!Number.isFinite(d)) return;
+    for (const q of run.list) if (q.e.m?.type === 'corner' && cornerOf(q.e.m).k === 'end') { if (q === run.list[0]) u0 = q.u1; else if (q === run.list[run.list.length - 1]) u1 = q.u0; }
+    for (const e of [0, 1]) {
+      const [nw, ne] = CORNER[run.wall][e], NL = wallLen(R0, nw), n = meets(R0, rs, run.wall, e) || (!side && rs.find((r) => r.wall === nw && (ne ? r.u1 > NL - runDepth(run) - 168 : r.u0 < runDepth(run) + 168))) || null, nd = n && line(n);
+      if (n && Number.isFinite(nd) && (e ? u1 > L - nd : u0 < nd)) { const at = side ? nd : nd - T; if (e) u1 = L - at; else u0 = at; }
+      else if (n && side && (e ? u1 > L - nd - 200 : u0 < nd + 200)) { if (e) u1 = L - nd; else u0 = nd; }
+    }
+    for (const e of diags) {
+      const c = cornerAt(R0, e.it), s = skewAt(e.m), hit = e.it.wall === run.wall ? [c.end, s.x, spanOf(e.it)] : c.wall === run.wall ? [c.at, s.z, [c.u0, c.u1]] : null;
+      if (!hit) continue;
+      if (hit[0] ? Math.abs(u1 - hit[2][0]) <= 5 : Math.abs(u0 - hit[2][1]) <= 5) { if (hit[0]) u1 = L - hit[1]; else u0 = hit[1]; }
+    }
+    if (u1 - u0 < 30) return;
+    add(`room:plinth-${run.wall}-${i}`, R(u1 - u0), [0, 0, d - T, u1 - u0, pl0.h - 3, T], placeOf(R0, { wall: run.wall, u: u0, y: 0, W: u1 - u0, H: 0, D: d }));
   });
+  // косые планки: диагональный угловой и торцевой скошенный
+  for (const e of items) {
+    if (!e.it.underTop || e.m?.type !== 'corner' || !['diag', 'end'].includes(cornerOf(e.m).k)) continue;
+    const m = e.m, C = cornerOf(m), F = frontLine(m), s = C.k === 'diag' ? skewAt(m) : null;
+    const A = s ? [s.x, s.d] : [F.P1[0] - F.n[0] * pl0.set, F.P1[1] - F.n[1] * pl0.set], B = s ? [s.d, s.z] : [F.P2[0] - F.n[0] * pl0.set, F.P2[1] - F.n[1] * pl0.set], mx = (p) => (C.side === 'r' ? [m.W - p[0], p[1]] : p);
+    const [a, b] = [mx(A), mx(B)], len = Math.hypot(a[0] - b[0], a[1] - b[1]), n = C.side === 'r' ? [-F.n[0], F.n[1]] : F.n, c = [(a[0] + b[0]) / 2 - (n[0] * T) / 2, (a[1] + b[1]) / 2 - (n[1] * T) / 2], pl = placeOf(R0, e.it), q = xf([c[0], 0, c[1]], pl.O, pl.r);
+    add(`room:plinth-s-${e.it.id}`, R(len), [0, 0, 0, 0, 0, 0], pl, { box: [q[0] - len / 2, 0, q[2] - T / 2, len, pl0.h - 3, T], tilt: { ax: 'y', deg: (Math.atan2(n[0], n[1]) * 180) / Math.PI + pl.r }, note: 'стоит под углом, торцы — по месту' });
+  }
+}
+// Планка в углу: между глухим угловым модулем и боковым рядом
+export function cornerGaps(R0, items) {
+  const out = [];
+  for (const e of items) {
+    const c = isCorner(e.it) && !isTwoWalls(e.it) && cornerAt(R0, e.it); if (!c) continue;
+    const L = wallLen(R0, c.wall), face = dimsOf(e.it).D + 18, y0 = e.it.y || 0;
+    const near = items.filter((q) => q.it.wall === c.wall && q.it.level === e.it.level && q.it.level !== 'free' && Math.abs((q.it.y || 0) - y0) < 5).map((q) => ({ e: q, gap: c.at ? L - face - spanOf(q.it)[1] : spanOf(q.it)[0] - face })).filter((q) => q.gap > -200 && q.gap < 400).sort((a, b) => a.gap - b.gap)[0];
+    if (near) out.push({ corner: e, next: near.e, gap: near.gap, wall: c.wall, at: c.at, face });
+  }
+  return out;
+}
+function fillers(R0, items, parts) {
+  const dec = decorInfo(R0.decor.front) || decorInfo('white'), ev = R0.rules.edgeVisible;
+  for (const g of cornerGaps(R0, items)) {
+    if (g.gap < 10 || g.gap > 150) continue;
+    const it = g.next.it, L = wallLen(R0, g.wall), P0 = it.m ? (it.m.rules.base === 'none' ? 0 : it.m.rules.legH) : R0.plinth.h, D = dimsOf(it).D;
+    const H = (it.level === 'wall' ? dimsOf(it).H : R0.worktop.on ? kitOf(R0).baseH - R0.worktop.T : dimsOf(it).H) - P0 - 3, w = g.gap - 3, u = g.at ? L - g.face - g.gap + 1.5 : g.face + 1.5, pl = placeOf(R0, { wall: g.wall, u, y: it.y || 0, W: w, H: 0, D }), key = `room:filler-${g.corner.it.id}`;
+    parts.push({ id: key, key, key0: key, item: null, module: itemName(g.corner.it), name: 'Планка доборная', group: 'Фасады', mat: 'front', L: R(H), Wd: R(w * 10) / 10, T: 18, edges: [ev, ev, ev, ev], box: xfBox([0, P0 + 1.5, D, w, H, 18], pl.O, pl.r), decor: dec.key, decorName: dec.name, color: dec.color, texture: dec.texture || null, note: 'закрывает угол между рядами, прикручена изнутри' });
+  }
 }
 
 // ---------- Проверки помещения ----------
 // { id, level, text, why, items: [id], fixes: [{label, apply(R)}] }
-// Угол комнаты на конце стены: end 0 = левый край (u = 0), 1 = правый (u = длина стены)
-const CORNER = { b: [['l', 1], ['r', 0]], f: [['r', 1], ['l', 0]], l: [['f', 1], ['b', 0]], r: [['b', 1], ['f', 0]] };
 const isBase = (it) => it.wall !== 'free' && it.level !== 'wall' && dimsOf(it).H <= 1000;
 // Варочная у края столешницы: с каждой стороны нужно от 300 мм рабочей поверхности.
 function hobEdge(R0, es, hb, add) {
   const h = hb.it, w = h.wall;
   if (w === 'free') return;
   const run = es.map((e) => e.it).filter((it) => it.wall === w && isBase(it));
-  const [a0, a1] = spanOf(h);
+  const [a0, a1] = spanOf(h), spans = [...run.map(spanOf), ...es.map((e) => isTwoWalls(e.it) && isBase(e.it) && cornerAt(R0, e.it)).filter((c) => c && c.wall === w).map((c) => [c.u0, c.u1])];
   let lo = a0, hi = a1;
-  for (let go = true; go;) { go = false; for (const it of run) { const [u0, u1] = spanOf(it); if (u1 >= lo - 5 && u0 < lo - 5) { lo = u0; go = true; } if (u0 <= hi + 5 && u1 > hi + 5) { hi = u1; go = true; } } }
+  for (let go = true; go;) { go = false; for (const [u0, u1] of spans) { if (u1 >= lo - 5 && u0 < lo - 5) { lo = u0; go = true; } if (u0 <= hi + 5 && u1 > hi + 5) { hi = u1; go = true; } } }
   const L = wallLen(R0, w);
   // ряд продолжается за угол, если на соседней стене у этого угла стоит нижний модуль
   const turns = (end) => {
@@ -470,7 +630,7 @@ export function checkRoom(R0, b) {
   // пересечения
   for (let i = 0; i < es.length; i++) for (let j = i + 1; j < es.length; j++) {
     const a = es[i], c = es[j];
-    if (!overlap(a.box, c.box, 2)) continue;
+    if (!boxesHit(solidBoxes(R0, a.it), solidBoxes(R0, c.it), 2)) continue;
     const ia = a.it, ic = c.it;
     const fixes = [];
     if (ic.wall !== 'free' && ic.wall === ia.wall) fixes.push({ label: `Поставить «${itemName(ic)}» вплотную справа`, apply: (R1) => { const q = R1.items.find((x) => x.id === ic.id); q.u = ia.u + dimsOf(ia).W; } });
@@ -490,10 +650,11 @@ export function checkRoom(R0, b) {
       add({ id: `op-${o.id}-${e.it.id}`, level: o.kind === 'window' ? 'warn' : 'error', text: `«${itemName(e.it)}» закрывает ${o.kind === 'window' ? 'окно' : o.kind === 'door' ? 'дверь' : 'проём'}.`, why: o.kind === 'window' ? `Подоконник на ${R(o.y)} мм, верх модуля на ${R(y1)} мм.` : 'Через проём нужно проходить.', items: [e.it.id], fixes: [{ label: 'Найти другое место', apply: (R1) => { const q = R1.items.find((x) => x.id === e.it.id); const save = R1.openings; const s = freeSpot(R1, q); q.wall = s.wall; q.u = s.u; R1.openings = save; } }] });
     }
   }
+  kitchenRows(R0, b, add);
   // проходы: перед модулем у стены должно быть ≥ 700 мм (кухня ≥ 900) до другого предмета
   const need = R0.roomType === 'kitchen' ? 900 : 700;
   for (const e of es) {
-    if (e.it.wall === 'free' || (e.it.level === 'wall')) continue;
+    if (e.it.wall === 'free' || (e.it.level === 'wall') || isTwoWalls(e.it)) continue;
     const zone = frontZone(e, need);
     for (const o of es) {
       if (o === e || o.it.level === 'wall' || !overlap(zone, o.box, 1)) continue;
@@ -520,7 +681,7 @@ export function checkRoom(R0, b) {
       hobEdge(R0, es, hb, add);
       const above = es.filter((o) => o.it.level === 'wall' && o.it.wall === hb.it.wall && !(spanOf(o.it)[1] <= spanOf(hb.it)[0] || spanOf(o.it)[0] >= spanOf(hb.it)[1]));
       for (const o of above) {
-        const gap = (o.it.y || 0) - KITCHEN.baseH;
+        const gap = (o.it.y || 0) - kitOf(R0).baseH;
         if (!(o.it.a === 'hood') && gap < 650) add({ id: `hob-up-${o.it.id}`, text: `Над варочной висит «${itemName(o.it)}» на высоте ${R(gap)} мм от столешницы.`, why: 'Над плитой — от 650 мм (газ — от 750 мм) или вытяжка.', items: [o.it.id] });
       }
     }
@@ -540,9 +701,58 @@ export function checkRoom(R0, b) {
   const seen = new Set();
   return out.filter((x) => (seen.has(x.id) ? false : seen.add(x.id))).sort((a, b) => (a.level === b.level ? 0 : a.level === 'error' ? -1 : 1));
 }
+// Ряды: щели между модулями, углы, вырезы в столешнице
+export function kitchenRows(R0, b, add) {
+  const es = b.items, get = (R1, id) => R1.items.find((x) => x.id === id);
+  // щель между соседями на одной стене: 5–400 мм — забыли закрыть (обычно после смены ширины)
+  for (const w of ['b', 'l', 'r', 'f']) for (const lv of ['floor', 'wall']) {
+    const row = [];
+    for (const e of es) {
+      const it = e.it; if (it.wall === 'free' || it.level !== lv || !(e.m || APPLIANCES[it.a]?.front) || (lv === 'floor' && !isBase(it) && dimsOf(it).H < 1500)) continue;
+      const c = isTwoWalls(it) && cornerAt(R0, it);
+      if (it.wall === w) row.push({ e, s: spanOf(it), fix: isCorner(it) });
+      if (c && c.wall === w) row.push({ e, s: [c.u0, c.u1], fix: true });
+    }
+    row.sort((p, q) => p.s[0] - q.s[0]);
+    for (let i = 1; i < row.length; i++) {
+      const A = row[i - 1], B = row[i], gap = B.s[0] - A.s[1]; if (gap <= 5 || gap > 400 || (lv === 'wall' && Math.abs((A.e.it.y || 0) - (B.e.it.y || 0)) > 300)) continue;
+      if (R0.openings.some((o) => o.wall === w && o.kind !== 'window' && o.u < B.s[0] && o.u + o.w > A.s[1])) continue;
+      const fixes = [], g = R(gap);
+      // подвинуть: всё, что стоит вплотную за щелью (или перед ней), до углового модуля
+      const chain = (k, d) => { const ids = []; for (let j = k; j >= 0 && j < row.length; j += d) { if (j !== k && Math.abs(d > 0 ? row[j].s[0] - row[j - 1].s[1] : row[j + 1].s[0] - row[j].s[1]) > 5) break; if (row[j].fix) return null; ids.push(row[j].e.it.id); } return ids; };
+      const right = chain(i, 1), left = chain(i - 1, -1);
+      if (right) fixes.push({ label: `Сдвинуть ряд на ${g} мм влево`, apply: (R1) => { for (const id of right) get(R1, id).u -= gap; } });
+      else if (left) fixes.push({ label: `Сдвинуть ряд на ${g} мм вправо`, apply: (R1) => { for (const id of left) get(R1, id).u += gap; } });
+      for (const [X, dir] of [[A, 0], [B, 1]]) if (X.e.m?.type === 'cabinet' && fixes.length < 3) fixes.push({ label: `Расширить «${itemName(X.e.it)}» на ${g} мм`, apply: (R1) => { const q = get(R1, X.e.it.id); q.m.W += gap; if (dir) q.u -= gap; } });
+      add({ id: `gap-${A.e.it.id}-${B.e.it.id}`, text: `Щель ${g} мм между «${itemName(A.e.it)}» и «${itemName(B.e.it)}».`, why: 'В щель падает мусор, а столешница и цоколь рвутся на куски. Сдвиньте ряд или расширьте соседа.', items: [A.e.it.id, B.e.it.id], fixes });
+    }
+  }
+  for (const e of es) if (isCorner(e.it) && e.it.wall !== 'free' && !cornerAt(R0, e.it)) {
+    add({ id: `corner-${e.it.id}`, text: `«${itemName(e.it)}» стоит не в углу комнаты.`, why: 'Угловой модуль рассчитан на две стены: его задние стенки глухие с двух сторон.', items: [e.it.id],
+      fixes: [{ label: 'Поставить в угол', apply: (R1) => { const q = get(R1, e.it.id), sp = spotOn(R1, q, q.wall) || freeSpot(R1, q); Object.assign(q, { wall: sp.wall, u: sp.u }); } }] });
+  }
+  for (const g of cornerGaps(R0, es)) if (g.gap < 30) {
+    const id = g.next.it.id, need = FILLER - g.gap;
+    add({ id: `filler-${g.corner.it.id}`, text: `В углу между рядами ${g.gap >= 0 ? `всего ${R(g.gap)} мм` : `модули заходят на ${R(-g.gap)} мм`}.`, why: 'Дверь или ящик бокового ряда заденет ручки углового модуля. Нужна планка около 50 мм.', items: [g.corner.it.id, id],
+      fixes: [{ label: `Отодвинуть боковой ряд на ${R(need)} мм`, apply: (R1) => { for (const q of R1.items) if (q.wall === g.wall && q.level === g.next.it.level && (g.at ? spanOf(q)[1] <= spanOf(g.next.it)[1] + 1 : q.u >= g.next.it.u - 1)) q.u += g.at ? -need : need; } }] });
+  }
+  if (!R0.worktop.on) return;
+  const hb = kitOf(R0).baseH - R0.worktop.T;
+  for (const e of es) if (e.it.underTop && e.it.wall !== 'free' && Math.abs(e.m.H - hb) > 0.6) {
+    add({ id: `top-h-${e.it.id}`, text: `«${itemName(e.it)}» высотой ${R(e.m.H)} мм, а столешница лежит на ${R(hb)} мм.`, why: e.m.H < hb ? 'Столешница повиснет над модулем без опоры.' : 'Модуль упрётся в столешницу.', items: [e.it.id], fixes: [{ label: `Высота ${R(hb)} мм`, apply: (R1) => { const q = get(R1, e.it.id).m; q.H = hb; if (q.who) delete q.who.H; } }] });
+  }
+  for (const e of es) {
+    const c = e.it.underTop && cutOf(e.it); if (!c) continue;
+    const D = (isTwoWalls(e.it) ? armDepth(e.m) : dimsOf(e.it).D) + R0.worktop.over, in0 = dimsOf(e.it).W - 2 * (e.m?.rules.t || 18), nm = itemName(e.it);
+    if (c.h > D - 80) add({ id: `cut-d-${e.it.id}`, level: 'error', text: `Вырез ${R(c.w)}×${R(c.h)} не помещается в столешницу глубиной ${R(D)} мм.`, why: 'Спереди и сзади выреза нужно оставить хотя бы по 40 мм, иначе столешница треснет.', items: [e.it.id], fixes: [{ label: `Вырез ${R(D - 110)} мм в глубину`, apply: (R1) => { const q = get(R1, e.it.id); q.cut = { w: c.w, h: R(D - 110) }; } }] });
+    if (!isTwoWalls(e.it) && c.w > in0) add({ id: `cut-w-${e.it.id}`, text: `«${nm}»: вырез ${R(c.w)} мм шире проёма модуля ${R(in0)} мм.`, why: 'Чаша или варочная упрётся в боковины модуля.', items: [e.it.id], fixes: e.m?.type === 'cabinet' ? [{ label: `Модуль ${R(c.w + 40 + 2 * e.m.rules.t)} мм`, apply: (R1) => { get(R1, e.it.id).m.W = R(c.w + 40 + 2 * e.m.rules.t); } }] : [] });
+  }
+  for (const p of b.parts) if (!p.item && p.name === 'Столешница' && Math.max(p.L, p.Wd) > (R0.worktop.len || 4100)) add({ id: `toplen-${p.key}`, text: `Столешница ${R(Math.max(p.L, p.Wd))} мм длиннее плиты ${R(R0.worktop.len || 4100)} мм.`, why: 'Её придётся стыковать из двух кусков: спланируйте стык не над посудомойкой и не у мойки.' });
+}
 // зона перед модулем глубиной need
 function frontZone(e, need) {
   const { D } = dimsOf(e.it), { W } = dimsOf(e.it);
+  if (isCorner(e.it)) { const C = cornerOf(e.m), w = W - C.blind; return xfBox([C.side === 'r' ? 0 : C.blind, 0, D + 1, w, 2000, need], e.O, e.r); } // глухая часть закрыта соседним рядом
   return xfBox([0, 0, D + 1, W, 2000, need], e.O, e.r);
 }
 function gapBetween(e, o) {

@@ -1,3 +1,4 @@
+import { cutOf } from './room.js';
 import { compAt, sectionAt } from './cfg.js';
 import { innerDims, manualDims } from './dims.js';
 import * as THREE from 'three';
@@ -223,7 +224,7 @@ export function createView(host, { onPick, onHolo = () => {}, onMove = () => {},
   const hashShift = (k, t) => { let h = 2166136261; for (const ch of String(k)) h = Math.imul(h ^ ch.charCodeAt(0), 16777619) >>> 0; return [(h % 997) / 997 * t[0], ((h >>> 10) % 991) / 991 * t[1]]; };
 
   // Каждая деталь лежит в своём «держателе»: outer — для голограммы (разлёт), mover — дверь/ящик (открывание).
-  let units = [], curM = null;
+  let units = [], curM = null, curPhoto = null;
   const P = (x, y, z) => new THREE.Vector3((x - curM.W / 2) * S, y * S, (z - curM.D / 2) * S);
   function unitFor(p, m) {
     const outer = new THREE.Group(), mover = new THREE.Group(), inner = new THREE.Group();
@@ -250,7 +251,7 @@ export function createView(host, { onPick, onHolo = () => {}, onMove = () => {},
       // гнутая дверь круглого торца: петли у корпуса — ось задана в детали (pivot [x, z])
       const pivot = p.pivot ? P(p.pivot[0], 0, p.pivot[1]) : mech === 'lift' ? P(x, y + h, z + d) : mech === 'flap' ? P(x, y, z + d) : P(p.hinge === 'r' ? x + w : x, 0, z + d);
       mover.position.copy(pivot); inner.position.copy(pivot).negate();
-      u.kind = 'door'; u.okey = pre + p.key;
+      u.kind = 'door'; u.okey = pre + (p.okey || p.key);
       if (mech === 'hinge') { u.rot = 'y'; u.amt = (p.hinge === 'r' ? 1 : -1) * (p.pivot ? 1.45 : 1.75); }
       else { u.rot = 'x'; u.amt = mech === 'lift' ? -1.35 : 1.5; }
     }
@@ -273,6 +274,7 @@ export function createView(host, { onPick, onHolo = () => {}, onMove = () => {},
 
   let target = group;
   // деталь-коробка: координаты в системе текущего изделия (curM), кладётся в target
+  const turnMesh = (mesh, p) => { if (p.tilt.q) mesh.quaternion.set(...p.tilt.q); else mesh.rotation[p.tilt.ax] = (p.tilt.deg * Math.PI) / 180; };
   const addBox = (p, [x, y, z, w, h, d], mat, edges = true) => {
     const box = new THREE.BoxGeometry(w * S, h * S, d * S);
     // реалистично: кромка скруглена на 1 мм (у тонких деталей меньше) — ловит свет, как настоящая
@@ -354,13 +356,18 @@ export function createView(host, { onPick, onHolo = () => {}, onMove = () => {},
       const pp = pre ? { ...p, id: pre + p.key, item: curItem } : p;
       const isFrontPanel = p.name === 'Дверь' || p.name === 'Фасад ящика';
       let mesh = null;
+      // фасад под углом (угловой модуль): держатель повёрнут вокруг середины двери, внутри — как прямая дверь с ручкой
+      if (isFrontPanel && p.tilt?.ax === 'y') {
+        const c = P(p.box[0] + p.box[3] / 2, 0, p.box[2] + p.box[5] / 2), a = new THREE.Group(), b = new THREE.Group();
+        a.position.copy(c); a.rotation.y = (p.tilt.deg * Math.PI) / 180; b.position.copy(c).negate(); a.add(b); target.add(a); target = b;
+      }
       if (p.prism) addPrism(pp, p.prism, matFor(p));
       // рельефный фасад с одними сверлениями остаётся рельефным; вырезы и форма — плоская деталь с контуром
       else if (p.face && !(isFrontPanel && style !== 'flat' && !p.outline)) mesh = addFace(pp, p.box, matFor(p));
       else if (!isFrontPanel || style === 'flat') mesh = addBox(pp, p.box, matFor(p));
       else frontStyled(pp, style, addBox);
       // наклонная деталь («С нуля»): поворот вокруг своего центра
-      if (mesh && p.tilt) { if (p.tilt.q) mesh.quaternion.set(...p.tilt.q); else mesh.rotation[p.tilt.ax] = (p.tilt.deg * Math.PI) / 180; }
+      if (mesh && p.tilt && !(isFrontPanel && p.tilt.ax === 'y')) { turnMesh(mesh, p); }
       // отверстия в торцах: тёмный кружок на торце
       if (p.edgeHoles && mesh) for (const h of p.edgeHoles) {
         const c = new THREE.Mesh(new THREE.CylinderGeometry((h.d / 2) * S, (h.d / 2) * S, 0.8 * S, 20), HWM.dark), n = new THREE.Vector3(); n.setComponent(h.f % 3, h.f < 3 ? -1 : 1);
@@ -996,7 +1003,7 @@ export function createView(host, { onPick, onHolo = () => {}, onMove = () => {},
     roomGen++;
     lastDraw = () => updateRoom(R, b, opt);
     group.clear(); shell.clear();
-    meshes = []; units = []; root = group; target = group; roomMode = true; holders.clear(); inners.clear(); hwGroups = [];
+    meshes = []; units = []; root = group; target = group; roomMode = true; curPhoto = R.photo || null; holders.clear(); inners.clear(); hwGroups = [];
     const { W: RW, H: RH, D: RD } = R.room;
     const roomM = { W: RW, H: RH, D: RD };
     shellOn(true);
@@ -1030,8 +1037,20 @@ export function createView(host, { onPick, onHolo = () => {}, onMove = () => {},
         curM = e.m; target = inner;
         const tag = { id: `${it.id}:appl`, item: it.id, name: 'Техника', mat: 'appl', key: 'appl' };
         const topY = (R.worktop.on && it.underTop ? e.m.H + R.worktop.T : e.m.H);
-        if (it.sink) { addBox(tag, [e.m.W / 2 - 250, topY - 180, e.m.D / 2 - 220, 500, 181, 420], steelMat, false); }
-        if (it.hob) { addBox(tag, [e.m.W / 2 - 280, topY, e.m.D / 2 - 250, 560, 6, 500], darkMat, false); }
+        const cut = cutOf(it), Dt = e.m.D + (R.worktop.on && it.underTop ? R.worktop.over : 0), cx = e.m.W / 2, cz = Dt / 2;
+        if (cut && e.m.type !== 'corner') {
+          const w = cut.w, d = cut.h, x0 = cx - w / 2, z0 = cz - d / 2;
+          if (it.hob) addBox(tag, [x0 - 10, topY, z0 - 10, w + 20, 6, d + 20], hobMat, false);
+          else { // мойка: бортик на столешнице и чаша в вырезе
+            const b = 14, h = 180, X = x0 + 30, Z = z0 + 75, W1 = w - 60, D1 = d - 105, y = topY - h;
+            addBox(tag, [x0 - b, topY, z0 - b, w + 2 * b, 2, Z - z0 + b], steelMat, false); addBox(tag, [x0 - b, topY, Z + D1, w + 2 * b, 2, z0 + d + b - Z - D1], steelMat, false);
+            addBox(tag, [x0 - b, topY, Z, X - x0 + b, 2, D1], steelMat, false); addBox(tag, [X + W1, topY, Z, x0 + w + b - X - W1, 2, D1], steelMat, false);
+            addBox(tag, [X, y, Z, W1, 2, D1], steelMat, false);
+            addBox(tag, [X - 2, y, Z - 2, 2, h, D1 + 4], steelMat, false); addBox(tag, [X + W1, y, Z - 2, 2, h, D1 + 4], steelMat, false);
+            addBox(tag, [X, y, Z - 2, W1, h, 2], steelMat, false); addBox(tag, [X, y, Z + D1, W1, h, 2], steelMat, false);
+            addBox(tag, [cx - 12, topY + 2, z0 + 22, 24, 260, 24], steelMat, false); addBox(tag, [cx - 10, topY + 242, z0 + 46, 20, 20, 170], steelMat, false); // смеситель
+          }
+        }
         if (it.oven) {
           const P0 = e.m.rules.base === 'legs' ? e.m.rules.legH : e.m.rules.base === 'plinth' ? e.m.rules.plinth : 0;
           const c0 = e.m.sections[0]?.comps[0]?.h || 150, y0 = P0 + 2 * e.m.rules.t + c0 + 4;
@@ -1090,7 +1109,10 @@ export function createView(host, { onPick, onHolo = () => {}, onMove = () => {},
     if (opt.props !== false) drawProps(R, b, RW, RD);
     // общие детали помещения (столешница, цоколь, фасад посудомойки) — уже в координатах комнаты
     curM = roomM; root = group; target = group;
-    for (const p of b.parts) if (!p.item || p.key0 === 'front') addBox(p, p.box, matFor(p));
+    for (const p of b.parts) if (!p.item || p.key0 === 'front') {
+      const mesh = p.face ? addFace(p, p.box, matFor(p)) : addBox(p, p.box, matFor(p));
+      if (mesh && p.tilt) turnMesh(mesh, p);
+    }
     if (!framed || lastSize !== `room|${RW}|${RD}|${RH}`) { frameRoom(R); framed = true; lastSize = `room|${RW}|${RD}|${RH}`; }
     gizmoOn(opt.sel);
     settle();
@@ -1457,6 +1479,14 @@ export function createView(host, { onPick, onHolo = () => {}, onMove = () => {},
   // Готовые виды: спереди, сбоку, сверху, 3/4
   // «Как фото»: камера на высоте глаз, смотрит горизонтально — вертикали остаются вертикальными,
   // объектив пошире (как у интерьерного фотографа). В помещении — от передней стены внутрь.
+  // Камера, с которой снято фото (найдена в «Комнате по фото»): 3D-вид совпадает со снимком
+  function photoView(P, R0) {
+    const { W, D } = R0, d = new THREE.Vector3(...P.dir), dist = Math.max(1, P.eye[2] * S * 0.8);
+    const tv = Math.tan((P.fov * Math.PI) / 360), need = Math.max(tv, (tv * P.ar) / camera.aspect); // снимок помещается целиком
+    camera.fov = Math.min(110, (Math.atan(need) * 360) / Math.PI); camera.updateProjectionMatrix();
+    camera.position.set((P.eye[0] - W / 2) * S, P.eye[1] * S, (P.eye[2] - D / 2) * S);
+    controls.target.copy(camera.position).addScaledVector(d, dist); controls.update();
+  }
   function eyeView() {
     camera.fov = 50; camera.updateProjectionMatrix();
     const vf = (camera.fov * Math.PI) / 360, hf = Math.atan(Math.tan(vf) * camera.aspect);
@@ -1475,7 +1505,7 @@ export function createView(host, { onPick, onHolo = () => {}, onMove = () => {},
   }
   function viewPreset(v) {
     if (!curM) return;
-    if (v === 'eye') { if (ortho) setOrtho(false); return eyeView(); }
+    if (v === 'eye') { if (ortho) setOrtho(false); return roomMode && curPhoto ? photoView(curPhoto, curM) : eyeView(); }
     if (v === 'isom') setOrtho(true);
     if (camera.fov !== (ortho ? FO : F0)) lens();
     const t = new THREE.Vector3(0, curM.H * S * (roomMode ? 0.35 : 0.5), 0), dist = baseDist;

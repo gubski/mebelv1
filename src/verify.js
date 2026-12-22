@@ -2,6 +2,7 @@
 //   столкновения деталей (и наклонных), отверстия, которые встречаются или выходят насквозь, стыки без крепежа,
 //   видимые края без кромки, обработка мимо детали. Список показывает checks.js.
 import { drillMap } from './drill.js';
+import polygonClipping from 'polygon-clipping';
 import { thickAx, contact } from './joints.js';
 import { inside } from './machine.js';
 import { tiltQ } from './partops.js';
@@ -33,6 +34,21 @@ export function hitDepth(p, q) {
   }
   return best;
 }
+// Фигурная деталь (Г-образная полка, скошенный бок): коробки могут пересекаться, а сами детали — нет.
+// Вторую деталь проецируем на пласть первой и меряем, насколько проекция заходит в контур.
+const hull = (P) => {
+  const S = P.slice().sort((a, b) => a[0] - b[0] || a[1] - b[1]), cr = (o, a, b) => (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0]), half = (L) => { const r = []; for (const p of L) { while (r.length > 1 && cr(r[r.length - 2], r[r.length - 1], p) <= 1e-9) r.pop(); r.push(p); } r.pop(); return r; };
+  return [...half(S), ...half(S.reverse())];
+};
+const minWidth = (P) => { let best = Infinity; const H = hull(P); H.forEach((a, i) => { const b = H[(i + 1) % H.length], l = Math.hypot(b[0] - a[0], b[1] - a[1]); if (l > 1e-6) best = Math.min(best, Math.max(...H.map((p) => Math.abs((b[0] - a[0]) * (p[1] - a[1]) - (b[1] - a[1]) * (p[0] - a[0])) / l))); }); return best === Infinity ? 0 : best; };
+function shadowHit(p, q) {
+  if (!p.outline || !p.face?.pts || p.tilt) return Infinity;
+  const t = thickAx(p), [u, v] = [0, 1, 2].filter((i) => i !== t), B = obb(q), P = [];
+  for (const a of [-1, 1]) for (const b of [-1, 1]) for (const c of [-1, 1]) { const w = [0, 1, 2].map((i) => B.c[i] + a * B.h[0] * B.a[0][i] + b * B.h[1] * B.a[1][i] + c * B.h[2] * B.a[2][i]); P.push([w[u] - p.box[u], w[v] - p.box[v]]); }
+  let S = [hull(P)];
+  if (q.outline && q.face?.pts && !q.tilt && thickAx(q) === t) S = [q.face.pts.map(([x, y]) => [x + q.box[u] - p.box[u], y + q.box[v] - p.box[v]])];
+  try { const r = polygonClipping.intersection([p.face.pts, ...(p.face.holes || [])], S); return Math.max(0, ...r.map((g) => minWidth(g[0]))); } catch { return Infinity; }
+}
 // задняя стенка в своём пазу или четверти, стекло в рамке, распорки — так и задумано
 const planned = (a, b) => {
   for (const [x, y] of [[a, b], [b, a]]) {
@@ -45,7 +61,8 @@ const planned = (a, b) => {
 export function collisions(parts, tol = 1) {
   const P = parts.filter((p) => !p.prism && !p.fake && p.box && p.box.slice(3).every((v) => v > 0)), out = [];
   for (let i = 0; i < P.length; i++) for (let j = i + 1; j < P.length; j++) {
-    const by = hitDepth(P[i], P[j]);
+    let by = hitDepth(P[i], P[j]);
+    if (by > tol && (P[i].outline || P[j].outline)) by = Math.min(by, shadowHit(P[i], P[j]), shadowHit(P[j], P[i]));
     if (by > tol && !planned(P[i], P[j])) out.push({ a: P[i], b: P[j], by });
   }
   return out;
@@ -139,7 +156,7 @@ export function bareEdges(m, parts) {
   for (const p of parts) {
     if (p.prism || p.tilt || p.buy || p.order || p.sheet === 'МДФ' || p.mat === 'back' || p.mat === 'top' || noEdgeMat(p) || p.outline || /купе/.test(p.name)) continue;
     for (const f of edgeFaces(p)) {
-      if (p.edges[f.i] > 0) continue;
+      if (p.edges[f.i] > 0 || p.hid?.includes(f.i)) continue;
       const seen = f.ax === 2 ? f.s > 0 : f.ax === 0 ? true : f.s > 0 && p.box[1] + p.box[4] < SEEN_TOP && m.rules?.base !== 'none';
       if (seen && openShare(p, f, parts) > 0.34) out.push({ p, i: f.i, ax: f.ax, s: f.s });
     }

@@ -109,6 +109,7 @@ export function stamp(m, before, who = 'user') {
 export const stdRules = (m) => ({ ...DEFAULT_RULES, ...(m.std?.rules || {}), ...(PRODUCTS[m.kind]?.type === 'cabinet' ? PRODUCTS[m.kind].rules : null) }); // особенности вида изделия (навесной, купе) важнее стандарта
 export function defaultOf(m, path) {
   const [a, b] = seg(path), P = PRODUCTS[m.kind];
+  if (m.proj?.[path] !== undefined) return m.proj[path]; // задано набором или всем проектом
   if (a === 'rules') return stdRules(m)[b];
   if (a === 'style') return m.std?.style?.[b] ?? P?.style?.[b] ?? STYLE_DEFAULT[b];
   if (a === 'decor') return m.std?.decor?.[b] ?? (['body', 'front'].includes(b) ? 'white' : undefined);
@@ -117,6 +118,7 @@ export function defaultOf(m, path) {
 // Откуда значение: { k: ключ SOURCES, from?: узел верхнего уровня }
 export function sourceOf(m, path) {
   const [a, b] = seg(path), by = m.who?.[path];
+  if (!by && m.proj?.[path] !== undefined && getPath(m, path) === m.proj[path]) return { k: 'inherit', from: m.projFrom?.[path] === 'all' ? 'project' : 'set' };
   if (a === 'w' || a === 'h') { const x = byId(m, b, a === 'h'); return { k: x?.fixed ? by || 'user' : 'calc' }; }
   if (by) return { k: by };
   if (a === 'own' || !['rules', 'style', 'decor'].includes(a)) return { k: a.length === 1 ? (m[a] === defaultOf(m, a) ? 'tpl' : 'user') : 'user' };
