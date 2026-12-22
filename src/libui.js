@@ -1,17 +1,18 @@
-// Вкладка «Загрузки»: «Свои» (Home) — что знает сама программа (каталог изделий, декоры, фурнитура);
-// «Из сети» (Rest) — цвета и текстуры, которые пользователь скачал и положил сюда. Хранятся на этом компьютере.
-import { PRODUCTS, DECORS, TEXTURES, BASE_DECORS, BRAND_DECORS, decorCodeIn } from './model.js';
+// «Библиотека»: 3D-модели (modelsui.js), материалы программы, свои текстуры (скачанные картинки, хранятся на этом
+// компьютере) и фурнитура со справкой.
+import { DECORS, TEXTURES, BASE_DECORS, BRAND_DECORS, decorCodeIn } from './model.js';
 import { HW_INFO } from './hardware.js';
-import { catalogHtml, bindCatalog } from './catalogui.js';
+import { createModels } from './modelsui.js';
+import { libCounts } from './lib3d.js';
+import { packMaterials, byCat } from './packs.js';
+import { esc } from './thingui.js';
 import { unzipSync } from 'fflate';
 import { texMeta, LIB_CATS, SOURCES, SOURCE_GROUPS, SOURCE_TIP, AUX_EXT, IMG_EXT, NO_MODELS, classify, extOf, baseName, niceName, newEntry, filterLib, libAll, libPut, libDel, fmtSize, fileBlob, libIsFolder, libRoot, libOpen, libChoose, imageInfo } from './library.js';
 
-const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const R = Math.round;
 
-export function createLibrary(host, { onNew, onTexture, onChanged, swatch }) {
-  const st = { side: 'rest', q: '', cat: '', kind: '', sel: null, busy: '', err: '' };
-  const cst = { q: '', cat: '' }; // фильтр каталога изделий («Свои»)
+export function createLibrary(host, { onNew, onRoom, onTexture, onChanged, swatch, note }) {
+  const st = { side: 'models', q: '', cat: '', kind: '', sel: null, busy: '', err: '' };
   let list = [], root = '', bad = [];
   // загрузка; в настольной версии — заодно описываем то, что положили в папку руками
   async function load() {
@@ -58,24 +59,24 @@ export function createLibrary(host, { onNew, onTexture, onChanged, swatch }) {
   const ready = load();
   const cur = () => list.find((e) => e.id === st.sel) || null;
 
-  // ---------- «Свои» ----------
-  function homeHtml() {
+  // ---------- «Материалы»: что есть в самой программе ----------
+  function matsHtml() {
+    const pk = byCat(packMaterials());
     return `<div class="lib-home">
-      <p class="hint">Это данные самой программы: изделия собираются по правилам, декоры и фурнитура считаются в спецификации. Работают без интернета. Щёлкните изделие — откроется окно размеров.</p>
-      <h3>Изделия <small>${Object.keys(PRODUCTS).length}</small></h3>
-      ${catalogHtml(cst, (k) => `data-lnew="${k}"`)}
-      <h3>Декоры <small>${BASE_DECORS.length} цветов × ${Object.keys(TEXTURES).length - 1} текстур</small></h3>
+      <p class="hint">Выбираются в «Конструкторе» и в «Помещении», когда вы меняете материал детали, фасадов или вещи.</p>
+      <h3>Цвета и текстуры <small>${BASE_DECORS.length} цветов × ${Object.keys(TEXTURES).length - 1} текстур</small></h3>
       <div class="lib-dec">${BASE_DECORS.map((k) => DECORS[k]).map((d) => `<span class="lib-sw" style="background:${d.color}" title="${esc(d.name)}"></span><span class="lib-dn">${esc(d.name)}</span>`).join('')}</div>
-      <h3>Декоры EGGER <small>${BRAND_DECORS.length} с кодами, к каждому — пол того же рисунка</small></h3>
-      <p class="hint">Цвет и рисунок — приблизительные (по буклету). Чтобы был настоящий вид, скачайте фото декора с egger.com и бросьте его в «Из сети»: если в имени файла есть код (например, H3157), фото само станет текстурой этого декора (отмечен точкой ●).</p>
-      <div class="lib-dec">${BRAND_DECORS.map((k) => DECORS[k]).map((d) => `<span class="lib-sw" style="background:${d.sw || d.color}" title="${esc(d.name)}"></span><span class="lib-dn">${esc(d.name)}${d.lib ? ' ●' : ''}</span>`).join('')}</div>
       <div class="lib-dec">${Object.entries(TEXTURES).filter(([k]) => k !== 'none').map(([k, n]) => `<img class="lib-sw" src="${swatch(k, '#d8bf96')}" alt=""><span class="lib-dn">${esc(n)}</span>`).join('')}</div>
-      <h3>Фурнитура <small>${HW_INFO.length} видов со справкой</small></h3>
-      <table class="lib-hw"><tbody>${HW_INFO.map(([n, i]) => `<tr><td><b>${esc(n)}</b></td><td>${esc(i.what)}</td><td class="nt">${esc(i.size)}</td></tr>`).join('')}</tbody></table>
+      ${pk.length ? `<h3>Фотоматериалы <small>${packMaterials().length}</small></h3>${pk.map(([c, l]) => `<h4>${esc(c)}</h4><div class="lib-mats">${l.map((e) => `<figure title="${esc(e.name)}"><img src="${esc(e.thumbUrl || '')}" alt="" loading="lazy"><figcaption>${esc(e.name)}</figcaption></figure>`).join('')}</div>`).join('')}` : ''}
+      <h3>Декоры EGGER <small>${BRAND_DECORS.length} с кодами, к каждому — пол того же рисунка</small></h3>
+      <p class="hint">Цвет и рисунок — приблизительные (по буклету). Чтобы был настоящий вид, скачайте фото декора с egger.com и бросьте его в «Мои текстуры»: если в имени файла есть код (например, H3157), фото само станет текстурой этого декора (отмечен точкой).</p>
+      <div class="lib-dec">${BRAND_DECORS.map((k) => DECORS[k]).map((d) => `<span class="lib-sw" style="background:${d.sw || d.color}" title="${esc(d.name)}"></span><span class="lib-dn">${esc(d.name)}${d.lib ? ' ●' : ''}</span>`).join('')}</div>
     </div>`;
   }
+  const hwHtml = () => `<div class="lib-home"><p class="hint">Что это, какой размер и как ставится. В проект фурнитура попадает по правилам, вручную — в «Конструкторе».</p>
+      <table class="lib-hw"><tbody>${HW_INFO.map(([n, i]) => `<tr><td><b>${esc(n)}</b></td><td>${esc(i.what)}</td><td class="nt">${esc(i.size)}</td></tr>`).join('')}</tbody></table></div>`;
 
-  // ---------- «Из сети» ----------
+  // ---------- «Мои текстуры» ----------
   function card(e) {
     const info = `кусок ${R(e.tile[0])} × ${R(e.tile[1])} мм`;
     return `<button class="lib-card lib-it ${st.sel === e.id ? 'on' : ''}" data-lsel="${e.id}">
@@ -112,7 +113,7 @@ export function createLibrary(host, { onNew, onTexture, onChanged, swatch }) {
         ${bad.length ? `<div class="lib-err">Не прочитаны: ${bad.map((b) => `<b>${esc(b.label)}</b> — ${esc(b.why)}`).join('; ')}</div>` : ''}
         <div class="lib-drop" data-ldrop>
           <b>Перетащите сюда скачанные файлы</b> или <button data-lact="pick">выберите на компьютере</button>
-          <span class="hint">Цвета и текстуры: ${IMG_EXT.map((x) => x.toUpperCase()).join(', ')} или ZIP с ними. 3D-модели не загружаются — мебель берётся из встроенного каталога.</span>
+          <span class="hint">Цвета и текстуры: ${IMG_EXT.map((x) => x.toUpperCase()).join(', ')} или ZIP с ними. 3D-модели не загружаются: они уже есть в разделе «3D-модели».</span>
           ${st.busy ? `<span class="lib-busy">${esc(st.busy)}</span>` : ''}${st.err ? `<span class="lib-err">${esc(st.err)}</span>` : ''}
         </div>
         <div class="tools lib-tools">
@@ -130,13 +131,16 @@ export function createLibrary(host, { onNew, onTexture, onChanged, swatch }) {
     </div>`;
   }
 
+  // вкладка моделей живёт в своём блоке и не пересоздаётся (3D-окно, прокрутка); остальное перерисовывается целиком
+  host.innerHTML = `<div class="tools lib-top"><span class="seg" role="group" aria-label="Раздел"></span><input type="file" data-lfile multiple hidden accept="${[...IMG_EXT, ...AUX_EXT].map((x) => '.' + x).join(',')}"></div><div class="lib-models"></div><div class="lib-body" hidden></div>`;
+  const models = createModels(host.querySelector('.lib-models'), { onNew, onRoom, note });
+  const SIDES = () => [['models', '3D-модели', libCounts().all], ['mats', 'Материалы', ''], ['rest', 'Мои текстуры', list.length || ''], ['hw', 'Фурнитура', '']];
   function render() {
-    host.innerHTML = `<div class="tools lib-top"><span class="seg" role="group" aria-label="Раздел">
-        <button data-lside="home" aria-pressed="${st.side === 'home'}" title="Данные самой программы">Свои (Home)</button>
-        <button data-lside="rest" aria-pressed="${st.side === 'rest'}" title="Цвета и текстуры, скачанные из интернета">Из сети (Rest) <small>${list.length || ''}</small></button></span>
-        <span class="hint">${st.side === 'home' ? 'Встроено в программу' : 'Хранится на этом компьютере, не в проекте'}</span>
-        <input type="file" data-lfile multiple hidden accept="${[...IMG_EXT, ...AUX_EXT].map((x) => '.' + x).join(',')}">
-      </div><div class="lib-body">${st.side === 'home' ? homeHtml() : restHtml()}</div>`;
+    if (st.side === 'home') st.side = 'mats';
+    host.querySelector('.lib-top .seg').innerHTML = SIDES().map(([k, t, n]) => `<button data-lside="${k}" aria-pressed="${st.side === k}">${t}${n ? ` <small>${n}</small>` : ''}</button>`).join('');
+    const md = st.side === 'models', body = host.querySelector('.lib-body');
+    host.querySelector('.lib-models').hidden = !md; body.hidden = md;
+    if (md) { body.innerHTML = ''; if (!host.hidden) models.render(); } else body.innerHTML = st.side === 'mats' ? matsHtml() : st.side === 'hw' ? hwHtml() : restHtml();
   }
 
   // ---------- Импорт ----------
@@ -191,12 +195,10 @@ export function createLibrary(host, { onNew, onTexture, onChanged, swatch }) {
     await libPut(e); onChanged(list); render();
   }
 
-  bindCatalog(host, cst, () => render());
   host.addEventListener('click', async (ev) => {
-    const t = ev.target.closest('[data-lside],[data-lnew],[data-lsel],[data-lact]');
+    const t = ev.target.closest('[data-lside],[data-lsel],[data-lact]');
     if (!t) return;
     if (t.dataset.lside) { st.side = t.dataset.lside; render(); return; }
-    if (t.dataset.lnew) { onNew(t.dataset.lnew); return; }
     if (t.dataset.lsel) { st.sel = t.dataset.lsel; render(); return; }
     const e = cur();
     const a = t.dataset.lact;
@@ -223,7 +225,7 @@ export function createLibrary(host, { onNew, onTexture, onChanged, swatch }) {
   // перетаскивание файлов на вкладку
   host.addEventListener('dragover', (ev) => { ev.preventDefault(); host.querySelector('[data-ldrop]')?.classList.add('over'); });
   host.addEventListener('dragleave', () => host.querySelector('[data-ldrop]')?.classList.remove('over'));
-  host.addEventListener('drop', (ev) => { ev.preventDefault(); importFiles(ev.dataTransfer.files); });
+  host.addEventListener('drop', (ev) => { ev.preventDefault(); st.side = 'rest'; importFiles(ev.dataTransfer.files); });
 
-  return { render, ready, list: () => list, st, importFiles, addImage, reload: load };
+  return { render, ready, models, list: () => list, st, importFiles, addImage, reload: load };
 }

@@ -134,13 +134,6 @@ export function roomProps(R, b) {
         prims.push(...fn(e.m.W / 2, y, e.m.D * 0.42));
       }
       prims.push(...shelvesOf(e, kitchen));
-    } else if (it.a === 'bed160' || it.a === 'bed90') {
-      const k = it.a === 'bed160' ? 2 : 1, pw = Math.min(620, (it.W - 160) / k - 40);
-      for (let i = 0; i < k; i++) prims.push({ t: 'box', p: [80 + i * (it.W - 160) / k + ((it.W - 160) / k - pw) / 2, 551, 130], s: [pw, 130, 380], c: i % 2 ? '#e9e6e0' : '#f6f4f0', m: 'fabric' });
-      prims.push({ t: 'box', p: [60, 551, it.D * 0.62], s: [it.W - 120, 40, it.D * 0.3], c: '#b9a68a', m: 'fabric' }); // плед в ногах
-    } else if (it.a === 'sofa') {
-      const arm = Math.min(180, it.W / 4), k = Math.max(2, Math.floor((it.W - 2 * arm) / 520)), cw = Math.min(450, (it.W - 2 * arm) / k - 40);
-      for (let i = 0; i < k; i++) prims.push({ t: 'box', p: [arm + i * (it.W - 2 * arm) / k + ((it.W - 2 * arm) / k - cw) / 2, 421, 230], s: [cw, cw * 0.9, 140], c: ['#c7a98a', '#8b9a8a', '#d8d0c2'][i % 3], m: 'fabric' });
     }
     if (prims.length) items.push({ id: it.id, prims });
   }

@@ -5,13 +5,17 @@
 import { createNavHelp } from './navhelp.js';
 import { cornerOf, cornerTop, mirrorPts } from './corner.js';
 import { SCOPES, applySet, countOf, fieldOf, kitOf, markOwn, ownOf, planSet, scopesOf, setFields, setValue } from './roomset.js';
-import { ROOM_TYPES, APPLIANCES, WALLS, OPENINGS, newRoom, nextSpot, addItem, dimsOf, itemName, wallLen, spanOf, placeOf, xf, xfBox, itemBox, moveItem, roomFloor, eggerFloors, applyRoomStyle, ROOM_STYLE0, cutOf } from './room.js';
+import { ROOM_TYPES, APPLIANCES, WALLS, OPENINGS, newRoom, nextSpot, addItem, dimsOf, itemName, wallLen, spanOf, placeOf, xf, xfBox, itemBox, itemFrom, isFlat, moveItem, roomFloor, eggerFloors, applyRoomStyle, ROOM_STYLE0, cutOf } from './room.js';
 import { newId, PRODUCTS, CATEGORIES, splitFinish, FRONT_STYLES, HANDLES } from './model.js';
 import { styleHtml, hwSysHtml } from './styleui.js';
 import { decorInfo } from './rules.js';
 import { decorPal } from './decorpal.js';
 import { productThumb } from './thumb.js';
-import { packModels, byCat, assetById, assetRow, texKey } from './packs.js';
+import { texKey } from './packs.js';
+import { APPL_THING, clampDim, isThing, slotColor, thingColors, thingFlat, thingOf } from './things.js';
+import { catsOf, libAllItems, libCounts, libFind, libItem, libRow, similar } from './lib3d.js';
+import { picHtml, slotsHtml, tintOf } from './thingui.js';
+import { fillPics } from './things3d.js';
 import { packMatsHtml } from './packui.js';
 import { copyItem, rotItem, toFree } from './roomops.js';
 import { tr, lang } from './i18n.js';
@@ -38,8 +42,8 @@ export function roomRows(type) {
   const own = Object.values(T.catalog).flat().map((c) => ({ c, name: c.name || PRODUCTS[c.k]?.name || APPLIANCES[c.a]?.name }));
   const has = new Set(own.map((r) => r.c.a).filter(Boolean));
   return [...own,
-    ...Object.entries(APPLIANCES).filter(([k]) => !has.has(k)).map(([k, a]) => ({ c: { a: k }, name: a.name })),
-    ...packModels().map((e) => ({ c: assetRow(e), name: e.name, en: e.en, e })),
+    ...Object.entries(APPLIANCES).filter(([k]) => !has.has(k) && !APPL_THING[k]).map(([k, a]) => ({ c: { a: k }, name: a.name })),
+    ...libAllItems().filter((e) => e.src !== 'product').map((e) => ({ c: libRow(e), name: e.name, en: e.en, e })),
     ...Object.entries(PRODUCTS).filter(([, p]) => p.type !== 'free').map(([k, p]) => ({ c: { k, level: p.rules?.base === 'none' ? 'wall' : 'floor' }, name: p.name }))];
 }
 
@@ -47,7 +51,7 @@ export function createRoomUI({ host, get, commit, tpl, onEdit, onSelect, notify,
   let view = null;
   // st.view: split (3D и чертёж) | 3d | plan (только чертёж); st.draw — что на чертеже: plan или стена b|l|r|f;
   // st.sub — подвкладка; st.cat, st.q — раздел каталога и поиск; st.to — к какой стене добавлять
-  const st = { view: 'split', draw: 'plan', sub: 'furnish', cat: '', q: '', to: 'b', walls: true, props: (() => { try { return localStorage.getItem('mebel3d.props') !== '0'; } catch (e) { return true; } })() };
+  const st = { view: 'split', draw: 'plan', sub: 'furnish', cat: '', lib: '', slots: new Set(), q: '', to: 'b', walls: true, props: (() => { try { return localStorage.getItem('mebel3d.props') !== '0'; } catch (e) { return true; } })() };
   host.innerHTML = `<div class="rgrid" data-lay="split">
       <section class="rcard r3d" aria-label="3D">
         <div class="tools cx-tools rtools">
@@ -145,24 +149,35 @@ export function createRoomUI({ host, get, commit, tpl, onEdit, onSelect, notify,
       if (o.w / k > wide(s) - 8) els.push(txt((x0 + x1) / 2 + n[0] * off, (z0 + z1) / 2 + n[1] * off, s, k, 'pl-wl', n[0] ? -90 : 0));
     }
     // модули: сначала нижние, потом навесные (пунктиром) поверх
-    const ord = [...b.items].sort((a, c) => (a.it.level === 'wall') - (c.it.level === 'wall'));
+    const lay = (it) => (isFlat(it) && it.wall === 'free' ? 0 : it.level === 'wall' || it.place === 'ceiling' ? 3 : it.place === 'top' ? 2 : 1); // ковры — под мебелью, лампы и навесное — сверху
+    const ord = [...b.items].sort((a, c) => lay(a.it) - lay(c.it));
     const ups = b.items.filter((e) => e.it.level === 'wall' && e.it.wall !== 'free');
     for (const e of ord) {
-      const [x, , z, w, , d] = e.box, it = e.it, up = it.level === 'wall', on = it.id === sel, vert = w < d;
+      const [x, , z, w, , d] = e.box, it = e.it, up = lay(it) === 3, on = it.id === sel, vert = w < d;
       const under = !up && ups.some((u) => u.box[0] < x + w - 1 && x < u.box[0] + u.box[3] - 1 && u.box[2] < z + d - 1 && z < u.box[2] + u.box[5] - 1);
       const n = OUT[it.wall] || [0, 0], al = (vert ? d : w) / k, ac = (vert ? w : d) / k, sh = under ? (vert ? w : d) * 0.2 : 0;
       const nm = tr(shortName(it, false)), wd = String(R(dimsOf(it).W)), glyph = glyphs(e);
       const s = [`${nm} ${wd}`, nm, wd].find((q) => wide(q) < al - 6);
-      const show = s && ac > (glyph && !big ? 90 : 17) && (!up || big);
+      const pic = up ? '' : thingSvg(RM, e), show = s && !(pic && isFlat(it)) && ac > (glyph && !big ? 90 : 17) && (!up || big);
       const cx = x + w / 2 - n[0] * (glyph ? (vert ? w : d) * 0.385 : sh), cz = z + d / 2 - n[1] * (glyph ? (vert ? w : d) * 0.385 : sh);
       const fr = frontLine(e), poly = it.m?.type === 'corner' && cornerPlan(RM, it);
-      els.push(`<g data-rit="${it.id}" class="pl-g"><title>${esc(tr(itemName(it)))} · ${R(dimsOf(it).W)} × ${R(dimsOf(it).D)}</title>${poly ? `<polygon points="${poly}"` : `<rect x="${x}" y="${z}" width="${w}" height="${d}"`} class="pl-it ${up ? 'up' : ''} ${it.m ? '' : 'ap'} ${on ? 'on' : ''}"/>${up ? '' : glyph}${fr && it.m && !up && !poly ? `<line ${fr} class="pl-front"/>` : ''}${show ? txt(cx, cz, s, k, `pl-t ${up ? 'up' : ''}`, vert ? -90 : 0) : ''}</g>`);
+      els.push(`<g data-rit="${it.id}" class="pl-g"><title>${esc(tr(itemName(it)))} · ${R(dimsOf(it).W)} × ${R(dimsOf(it).D)}</title>${poly ? `<polygon points="${poly}"` : `<rect x="${x}" y="${z}" width="${w}" height="${d}"`} class="pl-it ${up ? 'up' : ''} ${it.m ? '' : 'ap'} ${pic ? 'th' : ''} ${on ? 'on' : ''}"/>${pic}${up ? '' : glyph}${fr && it.m && !up && !poly ? `<line ${fr} class="pl-front"/>` : ''}${show ? txt(cx, cz, s, k, `pl-t ${up ? 'up' : ''}`, vert ? -90 : 0) : ''}</g>`);
     }
     if (big) for (const w of ['b', 'l', 'r', 'f']) els.push(chain(RM, b, w, T, k));
     // габариты комнаты: снизу и справа
     const o = T + (big ? 56 : 28) * k;
     els.push(dimLine(0, RD + o, RW, RD + o, R(RW), k), dimLine(RW + o, 0, RW + o, RD, R(RD), k));
     return svgOf(-(cw * k - RW) / 2, -(ch * k - RD) / 2, cw * k, ch * k, els, 'data-plan="1"');
+  }
+  // вещь 3D-библиотеки на чертеже: вид сверху или спереди теми же телами и цветами, что в 3D
+  const thingBody = (it, th, view) => {
+    const d = dimsOf(it), cols = thingColors(th, it.c);
+    return thingFlat(th, d.W, d.H, d.D, view).map((q) => { const f = `style="fill:${esc(slotColor(cols, q.m))}"`; return q.k === 'r' ? `<rect x="${q.x}" y="${q.y}" width="${q.w}" height="${q.h}" rx="${q.r}" ${f}/>` : q.k === 'e' ? `<ellipse cx="${q.x + q.w / 2}" cy="${q.y + q.h / 2}" rx="${q.w / 2}" ry="${q.h / 2}" ${f}/>` : `<path d="M${q.pts.map((p) => p.join(' ')).join('L')}Z" ${f}/>`; }).join('');
+  };
+  function thingSvg(RM, e) {
+    const th = thingIdOf(e.it); if (!th) return '';
+    const { O, r } = placeOf(RM, e.it), M = { 0: [1, 0, 0, 1], 90: [0, -1, 1, 0], 180: [-1, 0, 0, -1], 270: [0, 1, -1, 0] }[r]; if (!M) return '';
+    return `<g class="pl-th" transform="matrix(${M.join(' ')} ${R(O[0])} ${R(O[2])})">${thingBody(e.it, th, 'top')}</g>`;
   }
   // угловой модуль на плане — его настоящим контуром
   const cornerPlan = (RM, it) => { const m = it.m, a = placeOf(RM, it), P = cornerTop(m, 0); return (cornerOf(m).side === 'r' ? mirrorPts(P, m.W) : P).map(([x, z]) => { const q = xf([x, 0, z], a.O, a.r); return `${R(q[0])},${R(q[2])}`; }).join(' '); };
@@ -202,7 +217,7 @@ export function createRoomUI({ host, get, commit, tpl, onEdit, onSelect, notify,
     return `x1="${p0[0]}" y1="${p0[2]}" x2="${p0[0]}" y2="${p0[2] + p0[5]}"`;
   }
   function chain(RM, b, w, T, k) {
-    const list = b.items.filter((e) => e.it.wall === w && e.it.level !== 'wall').map((e) => spanOf(e.it));
+    const list = b.items.filter((e) => e.it.wall === w && e.it.level !== 'wall' && !isFlat(e.it)).map((e) => spanOf(e.it));
     if (!list.length) return '';
     const n = OUT[w], off = T + 30 * k, L = wallLen(RM, w), out = [];
     const pts = [...new Set([0, ...list.flat(), L].map(R))].sort((a, c) => a - c);
@@ -228,14 +243,14 @@ export function createRoomUI({ host, get, commit, tpl, onEdit, onSelect, notify,
       if (u) els.push(`<rect x="${u[0]}" y="${Y(p.box[1] + p.box[4])}" width="${u[1]}" height="${p.box[4]}" class="wl-p" style="fill:${esc(p.color)}"/>`);
     }
     for (const e of b.items.filter((e) => e.it.wall === w)) {
-      const it = e.it, u0 = it.u || 0, y0 = it.y || 0, d = dimsOf(it), nm = tr(shortName(it));
+      const it = e.it, u0 = it.u || 0, y0 = it.y || 0, d = dimsOf(it), nm = tr(shortName(it)), th = thingIdOf(it);
       const inner = e.built ? [...e.built.parts].sort((a, c) => a.box[2] + a.box[5] - (c.box[2] + c.box[5])).map((p) => `<rect x="${u0 + p.box[0]}" y="${Y(y0 + p.box[1] + p.box[4])}" width="${p.box[3]}" height="${p.box[4]}" class="wl-p" style="fill:${esc(p.color)}"/>`).join('')
-        : `<rect x="${u0}" y="${Y(y0 + d.H)}" width="${d.W}" height="${d.H}" class="wl-ap"/>${d.W / k > wide(nm) ? txt(u0 + d.W / 2, Y(y0 + d.H / 2), nm, k, 'pl-t') : ''}`;
+        : th ? `<g class="pl-th" transform="translate(${R(u0)} ${R(Y(y0 + d.H))})">${thingBody(it, th, 'front')}</g>` : `<rect x="${u0}" y="${Y(y0 + d.H)}" width="${d.W}" height="${d.H}" class="wl-ap"/>${d.W / k > wide(nm) ? txt(u0 + d.W / 2, Y(y0 + d.H / 2), nm, k, 'pl-t') : ''}`;
       els.push(`<g data-rit="${it.id}" class="wl-g ${it.id === sel ? 'on' : ''}"><title>${esc(tr(itemName(it)))} · ${R(d.W)} × ${R(d.H)}</title>${inner}<rect x="${u0}" y="${Y(y0 + d.H)}" width="${d.W}" height="${d.H}" class="wl-box"/></g>`);
     }
     // цепочки: снизу — нижние модули и вся стена, сверху — навесные
     const row = (up, yy, sd) => {
-      const list = b.items.filter((e) => e.it.wall === w && ((e.it.level === 'wall') === up)).map((e) => spanOf(e.it));
+      const list = b.items.filter((e) => e.it.wall === w && !isFlat(e.it) && ((e.it.level === 'wall') === up)).map((e) => spanOf(e.it));
       if (!list.length) return '';
       const pts = [...new Set([0, ...list.flat(), L].map(R))].sort((a, c) => a - c);
       return pts.slice(0, -1).map((p, i) => { const len = pts[i + 1] - p; return dimLine(p, yy, pts[i + 1], yy, len / k > wide(len) ? len : '', k, sd); }).join('');
@@ -270,11 +285,11 @@ export function createRoomUI({ host, get, commit, tpl, onEdit, onSelect, notify,
   }
   const catTitle = (g) => g.replace(/ модули$/, '');
   function furnishHtml(RM) {
-    const T = ROOM_TYPES[RM.roomType], ms = packModels();
-    if (!st.cat || (!T.catalog[st.cat] && !['*all', '*appl', '*mdl', '*tpl'].includes(st.cat))) st.cat = Object.keys(T.catalog)[0];
+    const T = ROOM_TYPES[RM.roomType];
+    if (!st.cat || (!T.catalog[st.cat] && !['*all', '*lib', '*tpl'].includes(st.cat))) st.cat = Object.keys(T.catalog)[0];
     const chip = (k, n) => `<button data-rcat="${esc(k)}" aria-pressed="${st.cat === k && !st.q}">${esc(n)}</button>`;
-    return `<input type="search" class="rl-q" data-rq value="${esc(st.q)}" placeholder="Найти модуль или технику" aria-label="Найти модуль или технику">
-      <div class="rl-chips">${Object.keys(T.catalog).map((g) => chip(g, catTitle(g))).join('')}${tpl?.list().length ? chip('*tpl', 'Мои шаблоны') : ''}${chip('*appl', 'Вся техника')}${ms.length ? chip('*mdl', '3D-модели') : ''}${chip('*all', 'Все изделия')}</div>
+    return `<input type="search" class="rl-q" data-rq value="${esc(st.q)}" placeholder="Найти модуль, мебель, декор" aria-label="Найти модуль, мебель, декор">
+      <div class="rl-chips">${chip('*lib', '3D-библиотека')}${Object.keys(T.catalog).map((g) => chip(g, catTitle(g))).join('')}${tpl?.list().length ? chip('*tpl', 'Мои шаблоны') : ''}${chip('*all', 'Все изделия')}</div>
       <div class="rl-to"><span>К стене</span><div class="seg">${['b', 'l', 'r', 'f'].map((w) => `<button data-rto="${w}" aria-pressed="${st.to === w}" title="${WALLS[w]}">${WALL_SHORT[w]}</button>`).join('')}</div></div>
       <div class="rl-list">${tilesHtml(RM)}</div>`;
   }
@@ -283,42 +298,32 @@ export function createRoomUI({ host, get, commit, tpl, onEdit, onSelect, notify,
     const T = ROOM_TYPES[RM.roomType], grid = (l) => `<div class="rtiles">${l.join('')}</div>`;
     const q = st.q.trim().toLowerCase();
     if (q) {
-      const ws = q.split(/\s+/), l = roomRows(RM.roomType).filter((r) => { const h = `${r.name} ${tr(r.name)} ${r.en || ''}`.toLowerCase(); return ws.every((w) => h.includes(w)); }).slice(0, 40);
-      return l.length ? grid(l.map((r) => { const e = r.e; if (e) return mdlTile(e); const g = Object.keys(T.catalog).find((g) => T.catalog[g].includes(r.c)); return g ? tile(r.c, `data-radd="${esc(g)}" data-i="${T.catalog[g].indexOf(r.c)}"`) : tile(r.c, r.c.a ? `data-radd-a="${r.c.a}"` : `data-radd-k="${r.c.k}"`); })) : '<p class="hint">Ничего не нашлось. Попробуйте другое слово: «шкаф», «стол», «холодильник».</p>';
+      const ws = q.split(/\s+/), l = roomRows(RM.roomType).filter((r) => { const h = `${r.name} ${tr(r.name)} ${r.en || ''}`.toLowerCase(); return ws.every((w) => h.includes(w)); }).slice(0, 60);
+      return l.length ? grid(l.map((r) => { const e = r.e; if (e) return libTile(e); const g = Object.keys(T.catalog).find((g) => T.catalog[g].includes(r.c)); return g ? tile(r.c, `data-radd="${esc(g)}" data-i="${T.catalog[g].indexOf(r.c)}"`) : tile(r.c, r.c.a ? `data-radd-a="${r.c.a}"` : `data-radd-k="${r.c.k}"`); })) : '<p class="hint">Ничего не нашлось. Попробуйте другое слово: «шкаф», «стол», «холодильник».</p>';
     }
     if (st.cat === '*tpl') { const l = tpl?.list() || []; return l.length ? grid(l.map(tplTile)) : '<p class="hint">Своих шаблонов изделий пока нет.</p>'; }
-    if (st.cat === '*mdl') return `${byCat(packModels()).map(([g, l]) => `${cap(esc(g))}${grid(l.map(mdlTile))}`).join('')}<p class="hint">Модели Poly Haven (CC0, бесплатно). Свои пакеты — в папку «Мебель 3D/Пакеты».</p>`;
-    if (st.cat === '*appl') { const by = {}; for (const [k, a] of Object.entries(APPLIANCES)) (by[a.cat] ||= []).push(tile({ a: k }, `data-radd-a="${k}"`)); return Object.entries(by).map(([g, l]) => cap(esc(g)) + grid(l)).join(''); }
+    if (st.cat === '*lib') {
+      // разделы 3D-библиотеки; внутри раздела — его модели
+      const n = libCounts();
+      if (!st.lib) return catsOf(n).map(([g, l]) => { const cs = l.filter((c) => c[0] !== '*'); return cs.length ? `${cap(esc(g))}${grid(cs.map((c) => { const f = libFind({ cat: c }).find((e) => e.src === 'thing') || libFind({ cat: c })[0]; return `<button class="rtile mdl" data-rlib="${esc(c)}"><span class="rtp">${picHtml(f)}</span><b>${esc(c)}</b><span>${n.by[c]}</span></button>`; }))}` : ''; }).join('');
+      const l = st.lib === '*fav' ? libFind({ cat: '*fav' }) : libFind({ cat: st.lib });
+      return `<button class="link rl-back" data-rlib="">← Все разделы</button>${cap(esc(st.lib))}${grid(l.map(libTile))}`;
+    }
     if (st.cat === '*all') return CATEGORIES.map((c) => { const l = Object.entries(PRODUCTS).filter(([, p]) => p.cat === c && p.type !== 'free'); return l.length ? cap(esc(c)) + grid(l.map(([k]) => tile({ k }, `data-radd-k="${k}"`))) : ''; }).join('');
-    return `${grid(T.catalog[st.cat].map((c, i) => tile(c, `data-radd="${esc(st.cat)}" data-i="${i}"`)))}${packModels().length ? '' : '<p class="hint">Стулья, столы, светильники и декор (настоящие 3D-модели) — в настольной программе.</p>'}`;
+    return `${grid(T.catalog[st.cat].map((c, i) => tile(c, `data-radd="${esc(st.cat)}" data-i="${i}"`)))}<button class="link rl-back" data-rcat="*lib">Диваны, техника, свет, декор — в 3D-библиотеке →</button>`;
   }
   const over = (c) => { const o = {}; for (const f of ['W', 'H', 'D', 'preset', 'leaves', 'sec']) if (c[f]) o[f] = c[f]; return Object.keys(o).length ? o : null; };
-  const mdlTile = (e) => `<button class="rtile mdl" data-radd-m="${esc(e.id)}" title="${esc(e.name)} · ${e.dims.join(' × ')} мм"><span class="rtp"><img src="${esc(e.thumbUrl || '')}" alt="" loading="lazy"></span><b>${esc(e.name)}</b><span>${e.dims[0]} мм</span></button>`;
+  const libTile = (e) => `<button class="rtile mdl" data-radd-m="${esc(e.id)}" title="${esc(e.name)} · ${e.dims.join(' × ')} мм"><span class="rtp">${picHtml(e)}</span><b>${esc(e.name)}</b><span>${e.dims[0]} мм</span></button>`;
   const tplTile = (x) => { const p = tpl.pic(x); return `<button class="rtile" data-radd-t="${esc(x.e.id)}" title="${esc(x.e.name)} · ${p.size} мм"><span class="rtp">${p.svg}</span><b>${esc(x.e.name)}</b><span>${p.size}</span></button>`; };
   function tile(c, attr) {
     const P = c.k ? PRODUCTS[c.k] : null, A = c.a ? APPLIANCES[c.a] : null;
     const name = c.name || P?.name || A?.name, W = c.W || P?.W || A?.W;
-    return `<button class="rtile" ${attr} title="${esc(name)}"><span class="rtp">${A ? applPic(c.a, A) : productThumb(c.k, 72, over(c))}</span><b>${esc(name)}</b><span>${R(W)} мм</span></button>`;
+    return `<button class="rtile" ${attr} title="${esc(name)}"><span class="rtp">${A ? (APPL_THING[c.a] ? `<img data-th="t:${APPL_THING[c.a]}" alt="">` : applPic(A)) : productThumb(c.k, 72, over(c))}</span><b>${esc(name)}</b><span>${R(W)} мм</span></button>`;
   }
-  // техника и мебель для плана: простой вид спереди в тех же цветах, что картинки изделий
-  function applPic(k, A) {
-    const { W, H } = A, s = Math.max(W, H), P = s * 0.06, f = [], r = (x, y, w, h, c = 'var(--ta)', rx = 0) => f.push(`<rect x="${R(P + x)}" y="${R(P + y)}" width="${R(w)}" height="${R(h)}" rx="${R(rx)}" fill="${c}" stroke="var(--ts)" stroke-width="${R(s / 150)}"/>`);
-    const c = (x, y, q, col) => f.push(`<circle cx="${R(P + x)}" cy="${R(P + y)}" r="${R(q)}" fill="${col}" stroke="var(--ts)" stroke-width="${R(s / 150)}"/>`), dk = 'var(--td)', sf = 'var(--tw)';
-    if (/^bed/.test(k)) { r(0, 0, W, H * 0.75, sf, 40); r(W * 0.08, H * 0.38, W * 0.38, H * 0.2, 'var(--ta)', 50); r(W * 0.54, H * 0.38, W * 0.38, H * 0.2, 'var(--ta)', 50); r(-20, H * 0.52, W + 40, H * 0.4, 'var(--ta)', 40); }
-    else if (k === 'sofa' || k === 'armchair') { r(W * 0.08, 0, W * 0.84, H * 0.7, sf, 70); r(W * 0.1, H * 0.45, W * 0.8, H * 0.3, 'var(--ta)', 40); r(0, H * 0.28, W * 0.13, H * 0.62, sf, 50); r(W * 0.87, H * 0.28, W * 0.13, H * 0.62, sf, 50); }
-    else if (k === 'chair') { r(W * 0.1, 0, W * 0.8, H * 0.4, sf, 30); r(0, H * 0.48, W, H * 0.09, sf, 15); r(W * 0.05, H * 0.57, 35, H * 0.43, sf); r(W * 0.95 - 35, H * 0.57, 35, H * 0.43, sf); }
-    else if (k === 'hood') { r(W * 0.32, 0, W * 0.36, H * 0.6); r(0, H * 0.6, W, H * 0.25); }
-    else if (k === 'bath') { r(0, 0, W, H * 0.16, 'var(--ta)', 40); r(W * 0.05, H * 0.16, W * 0.9, H * 0.7, 'var(--ta)', 140); }
-    else if (k === 'shower') { r(0, 0, W, H, 'var(--tg)'); r(0, H - 120, W, 120); f.push(`<path d="M${R(P + W / 2)} ${R(P)}v${R(H)}" stroke="var(--ts)" stroke-width="${R(s / 150)}"/>`); }
-    else if (k === 'mirror') r(0, 0, W, H, 'var(--tg)', 20);
-    else if (k === 'radiator') for (let i = 0; i < 8; i++) r((W / 8) * i, 0, W / 8 - 14, H, 'var(--ta)', 20);
-    else if (k === 'tvSet') r(0, 0, W, H, dk, 14);
-    else if (k === 'washer' || k === 'dryer') { r(0, 0, W, H, 'var(--ta)', 14); r(0, 0, W, 120, 'var(--ta)', 14); c(W / 2, H * 0.57, W * 0.33, sf); c(W / 2, H * 0.57, W * 0.24, dk); }
-    else if (k === 'stove') { r(0, 40, W, H - 40); r(0, 0, W, 40, dk); for (let i = 0; i < 4; i++) c(W * (0.2 + i * 0.2), 110, 24, dk); r(60, 220, W - 120, 380, dk, 14); }
-    else if (k === 'fridgeBig') { r(0, 0, W / 2, H); r(W / 2, 0, W / 2, H); r(W / 2 - 60, H * 0.3, 20, H * 0.4, dk); r(W / 2 + 40, H * 0.3, 20, H * 0.4, dk); }
-    else if (k === 'fridge') { r(0, 0, W, H * 0.62, 'var(--ta)', 14); r(0, H * 0.62, W, H * 0.38, 'var(--ta)', 14); r(50, H * 0.3, 20, H * 0.24, dk); r(50, H * 0.67, 20, H * 0.18, dk); }
-    else { r(0, 0, W, H); r(0, 0, W, 110); r(W * 0.3, 45, W * 0.4, 20, dk); }
-    return `<svg viewBox="0 0 ${R(W + 2 * P)} ${R(H + 2 * P)}" width="72" height="72" preserveAspectRatio="xMidYMax meet" aria-hidden="true">${f.join('')}</svg>`;
+  // встраиваемая посудомойка: снаружи виден только фасад кухни
+  function applPic({ W, H }) {
+    const s = Math.max(W, H), P = s * 0.06, q = (x, y, w, h, c) => `<rect x="${R(P + x)}" y="${R(P + y)}" width="${R(w)}" height="${R(h)}" fill="${c}" stroke="var(--ts)" stroke-width="${R(s / 150)}"/>`;
+    return `<svg viewBox="0 0 ${R(W + 2 * P)} ${R(H + 2 * P)}" width="72" height="72" preserveAspectRatio="xMidYMax meet" aria-hidden="true">${q(0, 0, W, H, 'var(--ta)')}${q(0, 0, W, 110, 'var(--ta)')}${q(W * 0.3, 45, W * 0.4, 20, 'var(--td)')}</svg>`;
   }
   // «Стены и окна»: размеры, пол, проёмы, общая столешница и цоколь
   function wallsHtml(RM) {
@@ -383,13 +388,15 @@ export function createRoomUI({ host, get, commit, tpl, onEdit, onSelect, notify,
   }
   function itemHtml(RM, e) {
     const it = e.it, d = dimsOf(it), free = it.wall === 'free', f = (k, l, v) => `<label>${l}<input type="number" data-rit="${k}" value="${R(v)}"></label>`;
-    const lvl = !it.m ? 'Не изготавливается, для плана' : it.level === 'wall' ? 'Навесной модуль' : free ? 'Стоит свободно' : 'Нижний модуль';
+    const th = thingIdOf(it), lvl = th ? 'Из 3D-библиотеки' : !it.m ? 'Не изготавливается, для плана' : it.level === 'wall' ? 'Навесной модуль' : free ? 'Стоит свободно' : 'Нижний модуль';
     return `${cap('Выбрано')}<h2 class="ins-h">${esc(itemName(it))}</h2><p class="ins-sub">${lvl}${free ? '' : ` · ${WALLS[it.wall]}`}</p>
       <div class="ins-grid2">${f('W', 'Ширина', d.W)}${free ? f('cx', 'От левой стены', e.box[0]) : f('u', 'От угла', it.u || 0)}</div>
       <div class="ins-grid3">${f('H', 'Высота', d.H)}${f('D', 'Глубина', d.D)}${f('y', 'От пола', it.y || 0)}</div>
       ${cap('Стена')}<div class="seg rwalls">${['b', 'l', 'r', 'f'].map((w) => `<button data-ra="to-wall" data-w="${w}" aria-pressed="${it.wall === w}">${WALL_SHORT[w]}</button>`).join('')}</div>
       <div class="rtogs"><label><input type="checkbox" data-ritf="free" ${free ? 'checked' : ''}> Не у стены</label>${it.m && it.level !== 'wall' && RM.roomType === 'kitchen' ? `<label><input type="checkbox" data-ritf="sink" ${it.sink ? 'checked' : ''}> Мойка</label><label><input type="checkbox" data-ritf="hob" ${it.hob ? 'checked' : ''}> Варочная</label>` : ''}</div>
       ${cutOf(it) && it.underTop ? `${cap(it.sink ? 'Вырез под мойку' : 'Вырез под варочную')}<div class="ins-grid2"><label>Ширина выреза<input type="number" data-rcut="w" value="${R(cutOf(it).w)}"></label><label>Глубина выреза<input type="number" data-rcut="h" value="${R(cutOf(it).h)}"></label></div>${cutOf(it).typical ? '<p class="hint">Размер типовой. Впишите размер из паспорта вашей модели.</p>' : ''}` : ''}
+      ${th && Object.keys(thingOf(th).k || {}).length ? `${cap('Цвета и материалы')}${slotsHtml(thingColors(th, it.c), 'data-rs', st.slots)}` : ''}
+      ${it.m ? '' : swapHtml(it, th)}
       ${it.m ? `${cap('Фасады всех модулей')}${matCard(RM, 'front', 'Фасады')}${styleCard(RM)}` : ''}`;
   }
   function roomHtml(RM, b) {
@@ -403,6 +410,28 @@ export function createRoomUI({ host, get, commit, tpl, onEdit, onSelect, notify,
       ${b.items.length ? `<div class="ins-rows">${row('Модулей', s.modules)}${s.appliances ? row('Техника и мебель', s.appliances) : ''}${row('Деталей', s.parts)}${row('ЛДСП', `${area.toLocaleString('ru-RU')} м²`)}</div>${dd('r-list', `<span class="ins-mn"><b>Модули по стенам</b><small>${b.items.length}</small></span>`, list)}` : ''}`;
   }
 
+  // вещь библиотеки, которой нарисован предмет (старая техника «для плана» — тоже)
+  const thingIdOf = (it) => (isThing(it.thing) ? it.thing : APPL_THING[it.a] || null);
+  // «Заменить»: похожие вещи того же раздела встают на это же место
+  function swapHtml(it, th) {
+    const e = libItem(th ? `t:${th}` : `p:${it.asset}`), l = e ? similar(e, 9) : [];
+    return l.length ? `${cap('Заменить на похожее')}<div class="m3-sim">${l.map((x) => `<button data-rswap="${esc(x.id)}" title="${esc(x.name)} · ${x.dims.join(' × ')} мм">${picHtml(x)}</button>`).join('')}</div>` : '';
+  }
+  function swapThing(id) {
+    const row = libRow(libItem(id)), { sel } = get(); if (!row) return;
+    commit((RM) => {
+      const i = RM.items.findIndex((x) => x.id === sel); if (i < 0) return;
+      const o = RM.items[i], b0 = itemBox(RM, o), it = itemFrom(RM, row), d0 = dimsOf(o), d1 = dimsOf(it);
+      Object.assign(it, { id: o.id, wall: o.wall, rot: o.rot, cx: o.cx, cz: o.cz, u: Math.max(0, (o.u || 0) + (d0.W - d1.W) / 2) });
+      if (it.place === 'ceiling') it.y = Math.max(0, RM.room.H - d1.H); else if (o.wall !== 'free' && it.place === 'wall') it.y = Math.max(0, Math.min(RM.room.H - d1.H, b0[1] + (d0.H - d1.H) / 2)); else it.y = o.y || 0;
+      if (o.wall !== 'free') it.u = Math.min(it.u, Math.max(0, wallLen(RM, o.wall) - d1.W));
+      RM.items[i] = it;
+      // новая вещь крупнее — отодвигается от соседей, если есть куда
+      const b = itemBox(RM, it); if (it.place !== 'top') { const np = moveItem(RM, it, { x: b[0] + b[3] / 2, z: b[2] + b[5] / 2, y: it.y || 0 }, { snap: false, collide: true }); if (np) Object.assign(it, np); }
+    });
+  }
+  function paintThing(k, v) { commit((RM) => { const it = item(RM, get().sel); if (it) it.c = { ...(it.c || {}), [k]: v }; }); }
+
   // ---------- Действия ----------
   const item = (RM, id) => RM.items.find((x) => x.id === id);
   function addFrom(c) {
@@ -411,17 +440,20 @@ export function createRoomUI({ host, get, commit, tpl, onEdit, onSelect, notify,
     if (!fits) notify('У стен нет свободного места — элемент поставлен с наложением. Сдвиньте его или уберите лишнее.');
   }
   function onClick(e) {
-    const t = e.target.closest('[data-rai],[data-rv],[data-rdraw],[data-rcat],[data-ra],[data-rnew],[data-radd],[data-radd-k],[data-radd-a],[data-radd-m],[data-radd-t],[data-rto],[data-rsel],[data-rdec],[data-rstyle],[data-rit]');
+    const t = e.target.closest('[data-rai],[data-rv],[data-rdraw],[data-rcat],[data-ra],[data-rnew],[data-radd],[data-radd-k],[data-radd-a],[data-radd-m],[data-rlib],[data-rs][data-slot],[data-rswap],[data-radd-t],[data-rto],[data-rsel],[data-rdec],[data-rstyle],[data-rit]');
     if (!t) return;
     const { R: RM, sel, issues } = get();
     if (t.dataset.rai) { onAi?.(t.dataset.rai); return; }
     if (t.dataset.rv) { st.view = st.view === t.dataset.rv ? 'split' : t.dataset.rv; render(); return; }
     if (t.dataset.rdraw) { st.draw = t.dataset.rdraw; if (st.draw !== 'plan') st.to = st.draw; render(); if (st.sub === 'furnish') notify('panel'); return; }
-    if (t.dataset.rcat) { st.cat = t.dataset.rcat; st.q = ''; notify('panel'); return; }
+    if (t.dataset.rcat) { st.cat = t.dataset.rcat; st.lib = ''; st.q = ''; notify('panel'); return; }
     if (t.dataset.rnew) { commit(() => ({ replace: newRoom(t.dataset.rnew) })); return; }
     if (t.dataset.rto) { st.to = t.dataset.rto; notify('panel'); return; }
     if (t.dataset.raddT) { const x = tpl.byId(t.dataset.raddT); if (x) addFrom({ m: x.t.m, name: x.e.name }); return; }
-    if (t.dataset.raddM) { const a = assetById(t.dataset.raddM); if (a) addFrom(assetRow(a)); return; }
+    if (t.dataset.raddM) { const e = libItem(t.dataset.raddM); if (e) addFrom(libRow(e)); return; }
+    if (t.dataset.rlib !== undefined) { st.lib = t.dataset.rlib; notify('panel'); return; }
+    if (t.dataset.slot) { paintThing(t.dataset.slot, t.dataset.v); return; }
+    if (t.dataset.rswap) { swapThing(t.dataset.rswap); return; }
     if (t.dataset.radd !== undefined) { addFrom(ROOM_TYPES[RM.roomType].catalog[t.dataset.radd][+t.dataset.i]); return; }
     if (t.dataset.raddK) { const P = PRODUCTS[t.dataset.raddK]; addFrom({ k: t.dataset.raddK, level: P.rules?.base === 'none' ? 'wall' : 'floor' }); return; }
     if (t.dataset.raddA) { addFrom({ a: t.dataset.raddA }); return; }
@@ -483,9 +515,10 @@ export function createRoomUI({ host, get, commit, tpl, onEdit, onSelect, notify,
       if ((k === 'splashH' || k === 'splashT') && v > 0) RM.worktop[k] = v;
     });
     if (el.dataset.rop) commit((RM) => { const o = RM.openings[+el.dataset.i], k = el.dataset.rop; o[k] = k === 'kind' || k === 'wall' ? el.value : Math.max(0, v || 0); });
+    if (el.dataset.slotC) { const it = item(get().R, sel), th = thingIdOf(it); paintThing(el.dataset.slotC, tintOf(thingColors(th, it.c)[el.dataset.slotC].v, el.value)); return; }
     if (el.dataset.rit && Number.isFinite(v)) commit((RM) => {
       const it = item(RM, sel), k = el.dataset.rit;
-      if (['W', 'H', 'D'].includes(k)) { if (v <= 0) return; if (it.m) { it.m[k] = v; if (k !== 'W') markOwn(it, k); } else it[k] = v; }
+      if (['W', 'H', 'D'].includes(k)) { if (v <= 0) return; if (it.m) { it.m[k] = v; if (k !== 'W') markOwn(it, k); } else { const th = thingIdOf(it); it[k] = th ? clampDim(th, 'WHD'.indexOf(k), v) : v; if (k === 'H' && it.place === 'ceiling') it.y = Math.max(0, RM.room.H - it.H); } }
       else if (k === 'cx') it.cx = v + (get().b.items.find((x) => x.it.id === sel)?.box[3] ?? dimsOf(it).W) / 2;
       else { it[k] = v; if (k === 'y') markOwn(it, 'y'); }
     });
@@ -563,10 +596,12 @@ export function createRoomUI({ host, get, commit, tpl, onEdit, onSelect, notify,
     if (e.target.dataset.rq === undefined) return;
     st.q = e.target.value;
     const box = document.querySelector('#panel .rl-list'), RM = get().R;
-    if (box && RM) box.innerHTML = tilesHtml(RM);
+    if (box && RM) { box.innerHTML = tilesHtml(RM); fillPics(box); }
     document.querySelectorAll('#panel [data-rcat]').forEach((x) => x.setAttribute('aria-pressed', String(!st.q && x.dataset.rcat === st.cat)));
   }
 
   host.addEventListener('click', onClick);
+  // раскрытая часть цвета показывает и фотоматериалы (панель справа — вне этого блока)
+  document.addEventListener('toggle', (e) => { const k = e.target.dataset?.slotD; if (!k || !e.target.closest('#specs')) return; const on = e.target.open; if (on === st.slots.has(k)) return; st.slots[on ? 'add' : 'delete'](k); if (on) notify('specs'); }, true);
   return { help, render, panelHtml, specsHtml, onClick, onChange, onInput, is3d, st, viewHost, dragCalc, dragCommit, setView(v) { view = v; } };
 }

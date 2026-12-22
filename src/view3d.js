@@ -19,6 +19,8 @@ import { WebGLPathTracer, DenoiseMaterial } from 'three-gpu-pathtracer';
 import { GLTFExporter } from 'three/examples/jsm/exporters/GLTFExporter.js';
 import { texSet, boxUV, SURFACE } from './textures.js';
 import { modelNow, loadModel, placeModel } from './assets.js';
+import { thingObject } from './things3d.js';
+import { APPL_THING, isThing } from './things.js';
 import { handlePlace } from './drill.js';
 import { FRONT_STYLES, HANDLES, GOLA, handleOf } from './model.js';
 import { flatProfile } from './shape.js';
@@ -1065,16 +1067,16 @@ export function createView(host, { onPick, onHolo = () => {}, onMove = () => {},
         curM = { W: it.W, D: it.D, H: it.H };
         inner.position.set((it.W / 2) * S, 0, (it.D / 2) * S);
         target = inner;
-        const A = it.a, tag = { id: `${it.id}:appl`, item: it.id, name: it.name, mat: 'appl', key: 'appl' };
-        const col = opt.applColors?.[A] || '#dcdfe3';
-        if (it.asset) {
+        const tag = { id: `${it.id}:appl`, item: it.id, name: it.name, mat: 'appl', key: 'appl' };
+        const T3 = isThing(it.thing) ? it.thing : APPL_THING[it.a]; // техника «для плана» рисуется вещью 3D-библиотеки
+        const put = (o, k) => { o.traverse((m) => { if (m.isMesh) { m.userData.part = tag; m.userData.asset = k; meshes.push(m); } }); target.add(o); };
+        if (T3) { const o = thingObject(T3, it.W, it.H, it.D, it.c, S, true); o.position.set((-it.W / 2) * S, 0, (-it.D / 2) * S); put(o, T3); } // модель — от угла, группа — от середины
+        else if (it.asset) {
           // модель из пакета: копия образца, растянутая в габариты элемента; пока грузится — прозрачная коробка
           const t = modelNow(it.asset);
           if (t) {
             const o = placeModel(t, it.W, it.H, it.D, S);
-            o.position.x += (it.W * S) / 2; o.position.z += (it.D * S) / 2; // коробка элемента — от 0 до W, D
-            o.traverse((m) => { if (m.isMesh) { m.userData.part = tag; m.userData.asset = it.asset; meshes.push(m); } });
-            target.add(o);
+            put(o, it.asset);
           } else {
             addBox(tag, [0, 0, 0, it.W, it.H, it.D], libPhMat, false);
             const gen = roomGen;
@@ -1083,27 +1085,7 @@ export function createView(host, { onPick, onHolo = () => {}, onMove = () => {},
         } else if (it.lib) {
           // старая загруженная модель (3D-модели больше не загружаются) — полупрозрачная коробка её размера
           addBox(tag, [0, 0, 0, it.W, it.H, it.D], libPhMat);
-        } else if (A === 'bed160' || A === 'bed90') {
-          // куски не заходят друг в друга: общие грани в одной плоскости мерцают
-          addBox(tag, [0, 0, 80, it.W, 350, it.D - 80], applMat('#cbb79a'));
-          addBox(tag, [40, 350, 120, it.W - 80, 200, it.D - 160], applMat('#f4f2ee'));
-          addBox(tag, [0, 0, 0, it.W, it.H, 80], applMat('#cbb79a'));
-        } else if (A === 'sofa' || A === 'armchair') {
-          const arm = Math.min(180, it.W / 4);
-          addBox(tag, [0, 0, 0, it.W, it.H, 220], applMat(col));
-          addBox(tag, [arm, 0, 220, it.W - 2 * arm, 420, it.D - 220], applMat(col));
-          addBox(tag, [0, 0, 220, arm, 620, it.D - 220], applMat(col));
-          addBox(tag, [it.W - arm, 0, 220, arm, 620, it.D - 220], applMat(col));
-        } else if (A === 'bath') {
-          addBox(tag, [0, 0, 0, it.W, it.H, it.D], applMat('#fbfbfb'));
-          addBox(tag, [80, it.H - 400, 80, it.W - 160, 401, it.D - 160], applMat('#e6eef2'), false);
-        } else {
-          addBox(tag, [0, 0, 0, it.W, it.H, it.D], applMat(col));
-          if (A?.startsWith('fridge')) addBox(tag, [it.W - 60, it.H * 0.45, it.D, 20, 300, 25], steelMat, false);
-          if (A === 'washer' || A === 'dryer') addBox(tag, [it.W / 2 - 160, it.H - 560, it.D, 320, 320, 10], darkMat, false);
-          if (A === 'stove') addBox(tag, [20, it.H - 4, 20, it.W - 40, 6, it.D - 40], darkMat, false);
-          if (A === 'tvSet') addBox(tag, [20, 20, it.D, it.W - 40, it.H - 40, 2], darkMat, false);
-        }
+        } else addBox(tag, [0, 0, 0, it.W, it.H, it.D], applMat('#dcdfe3')); // посудомойка: спереди — фасад кухни
         target = group;
       }
     }
@@ -1224,7 +1206,7 @@ export function createView(host, { onPick, onHolo = () => {}, onMove = () => {},
       if (on && !mesh.userData.base) {
         mesh.userData.base = mesh.material;
         // модель из пакета: не заливать красным (теряется вид) — лёгкий красный отсвет поверх её материала
-        if (mesh.userData.asset) { const tint = (mt) => { const c = mt.clone(); if (c.emissive) { c.emissive.set('#5c7a67'); c.emissiveIntensity = 0.35; } c.userData = { ...c.userData, selTint: true }; return c; }; mesh.material = Array.isArray(mesh.material) ? mesh.material.map(tint) : tint(mesh.material); }
+        if (mesh.userData.asset) { const tint = (mt) => { const c = mt.clone(); if (c.emissive) { c.emissive.set('#5c7a67'); c.emissiveIntensity = 0.2; } c.userData = { ...c.userData, selTint: true }; return c; }; mesh.material = Array.isArray(mesh.material) ? mesh.material.map(tint) : tint(mesh.material); }
         else mesh.material = selMat;
       }
       if (!on && mesh.userData.base) { if (mesh.userData.asset) [mesh.material].flat().forEach((mt) => mt.dispose()); mesh.material = mesh.userData.base; mesh.userData.base = null; }

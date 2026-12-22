@@ -68,6 +68,7 @@ import { texKey } from './packs.js';
 import { packMatsHtml } from './packui.js';
 import { styleHtml, hwSysHtml } from './styleui.js';
 import { loadPacks } from './assets.js';
+import { fillPics, forgetThingMats } from './things3d.js';
 import './style.css';
 
 const $ = (s) => document.querySelector(s);
@@ -160,6 +161,15 @@ function commitRoom(fn) {
   if (editing && !it?.m) { editing = null; m = furn; } else if (it) m = it.m;
   recompute();
   render();
+}
+// из библиотеки в помещение: если помещения ещё нет, создаётся гостиная; вещь сразу выбрана
+function addToRoom(row) {
+  let fits = true; if (space !== 'room') setSpace('room', null);
+  if (editing) { editing = null; m = furn; }
+  if (!RM) commitRoom(() => ({ replace: newRoom('living') }));
+  commitRoom((R) => { const r = addItem(R, row, roomUI.st.to || 'b'); fits = r.fits; roomSel = r.it.id; });
+  setTab('room'); render();
+  showNote(fits ? `«${itemName(RM.items.find((x) => x.id === roomSel))}» стоит в помещении. Перетащите на место мышью.` : 'Свободного места не нашлось — вещь поставлена с наложением. Сдвиньте её или уберите лишнее.');
 }
 // закрыть модуль: в помещении остаётся план
 function leaveModule() { editing = null; m = furn; sel = []; recompute(); setTab('room'); render(); }
@@ -460,7 +470,7 @@ function syncLibTextures(list) {
     // только если картинка открылась — иначе декор остался бы белым
     const before = BRAND_DECORS.map((c) => DECORS[c].lib || '').join();
     linkDecorPhotos(list.filter((x) => libTexOk.has(`lib:${x.id}`)));
-    if (jobs.length || keep.size !== libTexLoaded.size || before !== BRAND_DECORS.map((c) => DECORS[c].lib || '').join()) { recompute(); render(); }
+    if (jobs.length) forgetThingMats(); if (jobs.length || keep.size !== libTexLoaded.size || before !== BRAND_DECORS.map((c) => DECORS[c].lib || '').join()) { recompute(); render(); }
   });
 }
 // Свои шаблоны: изделие — новым проектом, секция и блок — в открытое изделие
@@ -493,7 +503,8 @@ const TPL = createTemplates({
   },
 });
 const lib = createLibrary($('#lib'), {
-  onNew: (k) => openWizard(k),
+  onNew: (k, s) => { setSpace('furn', null); commit(() => { m = newProduct(k, s ? { W: s[0], H: s[1], D: s[2] } : undefined); }); setTab('asm'); view.reframe(m); },
+  onRoom: (row) => addToRoom(row), note: (t) => showNote(t),
   onTexture: (e, target) => { if (space === 'room' && !editing) setSpace('furn', null); commit((mm) => { mm.decor[target] = `#ffffff|lib:${e.id}`; }); setTab('asm'); },
   onChanged: (list) => syncLibTextures(list),
   swatch: (k, c) => texImg(k, c),
@@ -549,7 +560,7 @@ function showObj3d(it) {
 }
 function objKind(it) {
   if (it.lib) return { e: null, text: 'Старая загруженная модель — показана коробкой. Замените её изделием из каталога.' };
-  return { e: null, text: it.a ? 'Техника или мебель для плана' : 'Вещь для плана' };
+  return { e: null, text: it.thing ? 'Вещь из 3D-библиотеки' : it.a ? 'Техника или мебель для плана' : 'Вещь для плана' };
 }
 function objCardHtml(it) {
   const d = dimsOf(it), k = objKind(it), e = k.e;
@@ -771,7 +782,7 @@ function secHtml(s, si) {
 }
 
 function renderPanel() {
-  if (roomSide()) { $('#panel').innerHTML = roomUI.panelHtml(); return; }
+  if (roomSide()) { $('#panel').innerHTML = roomUI.panelHtml(); fillPics($('#panel')); return; }
   $('#panel').innerHTML = treeHtml();
 }
 
@@ -1312,7 +1323,7 @@ function nodeHtml(id) {
   return `${head('Группа', plural(nodeKeys(id).length, 'деталь', 'детали', 'деталей'))}`;
 }
 function renderSpecs() {
-  if (roomSide()) { $('#specs').innerHTML = roomUI.specsHtml(); return; }
+  if (roomSide()) { $('#specs').innerHTML = roomUI.specsHtml(); fillPics($('#specs')); return; }
   const body = tab === 'parts' && !hwSel ? PU.specsHtml() : hwSel ? hwSelHtml() : sel.length ? selHtml() : node ? nodeHtml(node) : productHtml();
   const cpk = tab === 'asm' && !hwSel && sel.length < 2 ? curKey() : null, cpr = cpk == null ? '' : STDU.copyRow(cpk);
   const err = issues.some((x) => x.level === 'error');
@@ -2825,7 +2836,7 @@ STDU.load().catch(() => {});
 })();
 window.addEventListener('pagehide', histNow);
 // пакеты 3D-моделей и фотоматериалов (настольная программа): когда загрузятся — обновить панели и помещение
-loadPacks().then((P) => { if (P.list.length) { render(); roomUI.render(); } });
+loadPacks().then((P) => { if (P.list.length) { forgetThingMats(); render(); roomUI.render(); if (tab === 'lib') lib.render(); } });
 // рабочее место, где закончили в прошлый раз
 if (ui.space === 'room' && RM) setSpace('room');
 
