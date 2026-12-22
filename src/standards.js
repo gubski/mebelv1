@@ -8,6 +8,7 @@ import { DEFAULT_RULES, STYLE_DEFAULT, FRONT_STYLES, HANDLES, HW_SYSTEMS, BACK_M
 import { JOINTS, JOINT_RULE } from './joints.js';
 import { HINGES } from './compat.js';
 import { WORK } from './prices.js';
+import { DOOR_DENS } from './hinges.js';
 import { defaultOf, getPath, isLocked, lockName } from './cfg.js';
 
 const names = (o) => Object.fromEntries(Object.entries(o).map(([k, v]) => [k, typeof v === 'string' ? v : v.name || v.title]));
@@ -16,7 +17,7 @@ const s = (path, name, opts) => ({ path, name, opts });
 export const PIN_RULE = { pinFront: 0, pinBack: 50, pinD: 5, pinStep: 32 };
 // Что входит в стандарт
 export const STD_GROUPS = [
-  { id: 'body', name: 'Корпус', f: [n('rules.t', 'Толщина корпуса', 8, 40), n('rules.tFront', 'Толщина фасадов', 8, 40), n('rules.tBox', 'Толщина короба ящика', 8, 25), n('rules.tBack', 'Толщина задней стенки', 3, 25),
+  { id: 'body', name: 'Корпус', f: [n('rules.t', 'Толщина корпуса', 8, 40), n('rules.tFront', 'Толщина фасадов', 8, 40), n('rules.frontDens', 'Вес плиты фасада', 400, 1200, 'кг/м³'), n('rules.tBox', 'Толщина короба ящика', 8, 25), n('rules.tBack', 'Толщина задней стенки', 3, 25),
     s('rules.backMode', 'Задняя стенка', names(BACK_MODES)), s('rules.base', 'Основание', names(BASES)), n('rules.plinth', 'Высота цоколя', 0, 300), n('rules.plinthSetback', 'Отступ цоколя от фасада', 0, 200), n('rules.legH', 'Высота опор', 0, 300)] },
   { id: 'gaps', name: 'Зазоры и полки', f: [n('rules.gap', 'Зазор между фасадами', 0, 20), n('rules.shelfGap', 'Зазор съёмной полки с каждой стороны', 0, 5), n('rules.shelfSetback', 'Полка отступает от края', 0, 200), n('rules.ventGap', 'Воздушный зазор сзади у встроенной техники', 0, 150)] },
   { id: 'joint', name: 'Соединения и отверстия', f: [s('rules.joint', 'Крепёж корпуса', names(JOINTS)), n('rules.jointEdge', 'Отступ крепежа от края', 8, 300), n('rules.jointPitch', 'Шаг крепежа, не больше', 64, 1000),
@@ -27,7 +28,7 @@ export const STD_GROUPS = [
   { id: 'cost', name: 'Работа и наценка', f: [n('cost.markup', 'Наценка', 0, 1000, '%'), ...WORK.map((w) => n(`cost.work.${w.id}`, w.name, 0, 1e6, w.unit))] },
 ];
 export const STD_FIELDS = STD_GROUPS.flatMap((g) => g.f);
-const DEF = { ...DEFAULT_RULES, ...PIN_RULE, jointEdge: JOINT_RULE.edge, jointPitch: JOINT_RULE.pitch, hinge: 'std', slide: '', shelfGap: DEFAULT_RULES.shelfGap ?? 1 };
+const DEF = { ...DEFAULT_RULES, ...PIN_RULE, frontDens: DOOR_DENS, jointEdge: JOINT_RULE.edge, jointPitch: JOINT_RULE.pitch, hinge: 'std', slide: '', shelfGap: DEFAULT_RULES.shelfGap ?? 1 };
 
 export const getSet = (set, path) => path.split('.').reduce((o, k) => (o == null ? undefined : o[k]), set);
 export function putSet(set, path, v) {

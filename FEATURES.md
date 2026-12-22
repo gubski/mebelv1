@@ -9,7 +9,7 @@ Status of every feature from the task list, judged by what the code does. The ID
 | Stage | Features | Done | Partial | Missing |
 |---|---|---|---|---|
 | 1 | 85 | 85 | 0 | 0 |
-| 2 | 76 | 40 | 26 | 10 |
+| 2 | 76 | 46 | 21 | 9 |
 | 3 | 42 | 7 | 18 | 17 |
 
 ## CFG: levels and settings
@@ -32,7 +32,7 @@ Status of every feature from the task list, judged by what the code does. The ID
 | CFG-14 | 2 | done | setcopy.js, stdui.js | Product, section, opening, door, drawer; choose what and where. |
 | CFG-15 | 2 | done | compare.js, stdui.js | Picture, size, parts, board, sheets, edge, holes, weight, price side by side. |
 | CFG-16 | 3 | missing | - |  |
-| CFG-17 | 2 | partial | templates.js, tplui.js | Blocks can be saved and inserted. No linked copies, no settings chosen by the author. |
+| CFG-17 | 2 | done | blocks.js, blockui.js | Linked block of an opening or a section: change one copy and all follow, detach one, nested blocks. The author ticks what each copy may change (contents, size, colour, handles, hardware). |
 
 ## KIT: kitchens and sets
 
@@ -84,7 +84,7 @@ Status of every feature from the task list, judged by what the code does. The ID
 | EDT-11 | 1 | done | editui.js, partops.js alignParts | All three axes, by the part selected first. |
 | EDT-12 | 1 | done | editui.js, partops.js distributeParts | "Equal gaps" in Align. |
 | EDT-13 | 1 | done | editui.js, partops.js groupParts | Ctrl+G; double-click edits inside, Esc leaves. |
-| EDT-14 | 2 | missing | - |  |
+| EDT-14 | 2 | done | blocks.js, blockui.js | Same as CFG-17; undo in one step. When a closed setting is edited the app asks: all copies or only this one. |
 | EDT-15 | 2 | missing | - |  |
 | EDT-16 | 1 | done | edit3d.js, partops.js measure | Distance with X/Y/Z, then angle, area and path. |
 | EDT-17 | 2 | missing | - |  |
@@ -222,9 +222,9 @@ Status of every feature from the task list, judged by what the code does. The ID
 |---|---|---|---|---|
 | TPL-1 | 1 | done | model.js PRODUCTS | 112 ready products. |
 | TPL-2 | 1 | done | rules.js, layout.js | Everything rebuilds. |
-| TPL-3 | 2 | partial | main.js openWizard | One form. |
+| TPL-3 | 2 | done | wizard.js, wizui.js | Four steps (place, what to store, doors, look) with a live picture; says what did not fit and which width is needed. For wardrobes; other furniture keeps the size form. |
 | TPL-7 | 1 | done | templates.js, tplui.js | A whole piece, one section or a block of parts; holes, paint and hardware come along. Kept in the library, so they sync; usable in rooms too. |
-| TPL-8 | 2 | partial | designer.js, setcopy.js | Section and opening presets, or paste the contents of another opening. Replacing with a saved block does not keep the settings yet. |
+| TPL-8 | 2 | done | blocks.js, blockui.js | Replace contents in place with a block, another opening or a template; size, colours and handles can stay. |
 | TPL-9 | 3 | partial | ai.js, aicmd.js | Works with your own AI key. |
 | TPL-10 | 3 | missing | - |  |
 
@@ -237,9 +237,9 @@ Status of every feature from the task list, judged by what the code does. The ID
 | CHK-3 | 1 | done | verify.js, joints.js | Holes that meet, holes too near a face; fasteners also move apart by themselves. |
 | CHK-4 | 1 | done | verify.js | Joints without fasteners and loose parts. |
 | CHK-5 | 1 | done | verify.js | Visible raw edges, one-click banding. |
-| CHK-6 | 2 | partial | room.js | Passages in a room; not door against door. |
+| CHK-6 | 2 | done | swing.js, checks.js, room.js | Inner drawers behind sliding doors; doors and drawers against neighbours and walls in a room. Fixes are tried on a copy before they are offered. |
 | CHK-7 | 2 | partial | checks.js | Drawer depth, width, height. |
-| CHK-8 | 2 | partial | rules.js hinges | Count follows height, not weight. |
+| CHK-8 | 2 | done | hinges.js, checks.js | Count by height and by weight, the larger wins, with the reason shown. Weight steps are typical shop practice; Blum uses its own chart. |
 | CHK-9 | 3 | done | checks.js sag |  |
 | CHK-10 | 3 | done | rules.js tipBrackets, room.js |  |
 | CHK-11 | 2 | done | checks.js, main.js | List, highlight, fixes. |

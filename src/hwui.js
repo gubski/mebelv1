@@ -5,6 +5,7 @@ import { JOINT_RULE } from './joints.js';
 import { createJointUI } from './jointui.js';
 import { handleGeom } from './drill.js';
 import { hingeAt } from './rules.js';
+import { hingeWhy } from './hinges.js';
 import { HANDLES, HINGE_KINDS, SLIDES, RUN_LENS, FRONT_FITS, handleOf, slideOf } from './model.js';
 import { FITS } from './fittings.js';
 import { parseLen } from './partops.js';
@@ -75,7 +76,7 @@ export function createHwUI({ get, books, commit, note, openModal, modal, closeMo
     if (doors.length === ps.length && doors.some((d) => (d.mech || 'hinge') === 'hinge' || d.mech === 'fold')) {
       const hy = one && hingeAt(one, one.box[4]);
       h += `${row('Вид петель', seg('hk', { '': 'Сами', ...HINGE_KINDS }, same(doors.map((d) => C(d).hk || ''))))}
-        <div class="ins-grid2">${num('Петель', 'hn', same(doors.map((d) => d.hinges)), 'сами')}${one ? `<label class="ins-v ed"><span>Высоты от низа</span><input type="text" data-hc="hy" value="${hy.map((v) => Math.round(v)).join('; ')}" title="Через точку с запятой. Пусто — поровну"></label>` : ''}</div>`;
+        <div class="ins-grid2">${num('Петель', 'hn', same(doors.map((d) => d.hinges)), 'сами')}${one ? `<label class="ins-v ed"><span>Высоты от низа</span><input type="text" data-hc="hy" value="${hy.map((v) => Math.round(v)).join('; ')}" title="Через точку с запятой. Пусто — поровну"></label>` : ''}</div>${one?.need ? `<p class="hint">${hingeWhy(one)}</p>` : ''}`;
     }
     if (one && FITS && m.type === 'cabinet') {
       const H = handleOf(m, one.key), D = HANDLES[H], g = D.holes.length ? handleGeom(m, one) : null, hp = C(one).hp || {}, door = one.name === 'Дверь';

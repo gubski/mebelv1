@@ -59,7 +59,7 @@ function mirror(p, W) {
   return q;
 }
 
-// c — сборщик rules.js, H — { hingesFor, frontKg, handleHw, finish }
+// c — сборщик rules.js, H — { hingesFor, doorKg, handleHw, finish }
 export function buildCorner(m, c, H) {
   const C = cornerOf(m), r = m.rules, t = r.t, tF = r.tFront, g = r.gap, ev = r.edgeVisible, { W, D } = m, d = C.d, P = baseH(m), Hc = m.H - topH(m), h = Hc - P, R = C.side === 'r';
   const gc = HANDLES[m.style?.handle]?.gola && r.base !== 'none' ? GOLA_CUT.d + 1 : 0; // крыша короче под профиль Gola
@@ -70,7 +70,7 @@ export function buildCorner(m, c, H) {
   // плита по контуру: точки в мм изделия, e — где видимая кромка
   const slab = (key, name, y, box, pts, o = {}) => bd(key, name, Math.max(box[3], box[5]), Math.min(box[3], box[5]), [0, 0, 0, 0], [box[0], y, box[2], box[3], t, box[5]], { form: { p: pts.map(([x, z, e]) => ({ x: x - box[0], y: z - box[2], ...(e ? { e: ev } : {}) })) }, ...o });
   const door = (key, w, cx, cz, deg, hinge, o = {}) => {
-    const y = P + g / 2, hD = h - g, kg = Math.round(H.frontKg(hD, w, tF, false) * 100) / 100, n = H.hingesFor(hD), cfg = m.doorCfg?.[key] || {};
+    const y = P + g / 2, hD = h - g, kg = Math.round(H.doorKg(hD, w, tF, { dens: +r.frontDens || undefined }) * 100) / 100, n = H.hingesFor(hD, kg), cfg = m.doorCfg?.[key] || {};
     part({ key, name: 'Дверь', group: 'Фасады', mat: 'front', L: hD, Wd: wF(w), T: tF, edges: [ev, ev, ev, ev], box: [cx - w / 2, y, cz - tF / 2, w, hD, tF], ...(deg ? { tilt: { ax: 'y', deg } } : {}), hinge, mech: 'hinge', hinges: n, hk: 'full', kg, handleDir: cfg.handle || 'auto', secs: [0], comps: [0, 0], ...(o.hw && o.ang !== 'std' ? { hingeName: o.hw } : {}), ...o, hw: undefined });
     if (o.hw) hw(o.hw, n, key);
     if (!o.noHandle) H.handleHw(m, hw, key);

@@ -21,7 +21,7 @@ const NODE_PARAMS = { sec: ['tShelf', 'shelfSetback', 'shelfGap', 'hwSys', 'hing
 // Поле панели → путь значения (для отметок «откуда»)
 const ACT_PATH = { dim: (d) => d.k, rule: (d) => `rules.${d.k}`, 'rule-s': (d) => `rules.${d.k}`, 'rule-b': (d) => `rules.${d.k}`, 'thk-in': (d) => `rules.${d.k}`, back: () => 'rules.back' };
 
-export function createLevelUI({ get, commit, select, labelOf, note, preview, lang }) {
+export function createLevelUI({ get, commit, select, labelOf, note, preview, lang, block = () => '' }) {
   const S = { scope: null, pop: null };
   const M = () => get().m;
   const path = (it, w) => `${w ? 'w' : 'h'}.${it.id}`;
@@ -165,15 +165,15 @@ export function createLevelUI({ get, commit, select, labelOf, note, preview, lan
   function compHtml(k) {
     const { m, built } = get(), c = compAt(m, k), q = /^(.*)-c(\d+)$/.exec(k), s = sectionAt(m, q[1]), ci = +q[2], n = partsOf(m, built, k).length;
     const head = `${cap('Отсек')}<h2 class="ins-h">${esc(crumbName(k))}</h2><p class="ins-sub">${n1(s.w)} × ${n1(c.h)} мм · ${plural(n, 'деталь', 'детали', 'деталей')}</p>${sizeHtml(k)}`;
-    if (c.sub?.length) return `${head}${cap('Разделён на секции')}<div class="lv-kids">${c.sub.map((x, i) => `<button data-lv="go" data-k="${k}-s${i}">Секция ${i + 1}<small>${n1(x.w)} мм</small></button>`).join('')}</div>
+    if (c.sub?.length) return `${head}${block(k)}${cap('Разделён на секции')}<div class="lv-kids">${c.sub.map((x, i) => `<button data-lv="go" data-k="${k}-s${i}">Секция ${i + 1}<small>${n1(x.w)} мм</small></button>`).join('')}</div>
       <label class="lv-row"><span>Фасад</span><select data-lvs="front-kind" data-k="${esc(k)}">${opts({ door: 'Общая дверь', open: 'Свои у каждой секции' }, c.front === 'door' ? 'door' : 'open')}</select></label>
       <div class="row2"><button data-lv="join" data-k="${esc(k)}">Убрать деление</button></div>`;
-    return `${head}${isEmpty(c) ? `${cap('Поставить в отсек')}${addHtml(k)}` : ''}${cap('Наполнение')}
+    return `${head}${isEmpty(c) ? `${cap('Поставить в отсек')}${addHtml(k)}` : ''}${c.blk ? block(k) : ''}${cap('Наполнение')}
       <label class="lv-row"><span>Внутри</span><select data-lvs="fill" data-k="${esc(k)}">${opts(FILLS, c.fill)}</select></label>
       ${c.fill === 'drawers' ? `<label class="lv-row"><span>Сколько ящиков</span><input type="number" min="1" max="8" data-lvs="drawers" data-k="${esc(k)}" value="${c.drawers}"></label>` : `<label class="lv-row"><span>Съёмных полок</span><input type="number" min="0" max="8" data-lvs="adj" data-k="${esc(k)}" value="${c.adj || 0}"></label>`}
       <label class="lv-row"><span>Фасад</span><select data-lvs="front-kind" data-k="${esc(k)}">${opts(FRONTS, c.front)}</select></label>
       ${ci < s.comps.length - 1 ? `<label class="lv-row"><span>Полка сверху</span><select data-lvs="shelf" data-k="${esc(k)}">${opts({ '': 'Закреплённая', adj: 'Съёмная', glass: 'Стеклянная' }, c.shelf || '')}</select></label>` : ''}
-      ${splitHtml(k)}${paramsHtml(k, c.fill === 'drawers' ? NODE_PARAMS.drawers : NODE_PARAMS.comp)}`;
+      ${c.blk ? '' : block(k)}${splitHtml(k)}${paramsHtml(k, c.fill === 'drawers' ? NODE_PARAMS.drawers : NODE_PARAMS.comp)}`;
   }
   function unitHtml(k) {
     const { m, built } = get(), ps = partsOf(m, built, k), f = ps.find((p) => /-front$/.test(p.key)), sd = ps.find((p) => /side-l$/.test(p.key));
@@ -181,7 +181,7 @@ export function createLevelUI({ get, commit, select, labelOf, note, preview, lan
       ${scopeHtml()}${cap('Направляющие и короб')}<div class="lv-rows">${NODE_PARAMS.drawers.map((q) => paramRow(k, q)).join('')}</div>
       <div class="lv-kids">${ps.map((p) => `<button data-lv="go" data-k="${esc(p.key)}">${esc(p.name)}<small>${n1(p.L)} × ${n1(p.Wd)}</small></button>`).join('')}</div>`;
   }
-  const secExtra = (k) => `${sizeHtml(k)}${paramsHtml(k, NODE_PARAMS.sec)}`;
+  const secExtra = (k) => `${sizeHtml(k)}${block(k)}${paramsHtml(k, NODE_PARAMS.sec)}`;
   function nodeHtml(k) {
     const l = levelOf(k), { m, built } = get();
     if (l === 'comp') return compHtml(k);

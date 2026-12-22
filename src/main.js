@@ -18,6 +18,9 @@ import { createLibrary } from './libui.js';
 import { manualDims, delDim } from './dims.js';
 import { packHist, saveHist, loadHist, histUse, crashCheck } from './recover.js';
 import { createTemplates } from './tplui.js';
+import { createBlockUI } from './blockui.js';
+import { createWizard } from './wizui.js';
+import { settle, strayed, swapFill } from './blocks.js';
 import { splitPanel, joinPanels, gluePanels } from './panelops.js';
 import { applyOpsTpl, pieceTpl, sectionTpl, blockTpl, pieceFrom, insertSection, insertBlock } from './templates.js';
 import { createMatUI, bindSwatchDrag } from './matui.js';
@@ -30,7 +33,7 @@ import { createWorkshop } from './workshop.js';
 import { createCost } from './costs.js';
 import { createLevelUI } from './levelui.js';
 import { boxOf, coverOf, direct, emptyIn, exists as lvExists, isNode, keepOf, nid, nkey, parentOf, partsOf, pathAt, pathOf, pick } from './levels.js';
-import { brokenLocks, chain, compAt, lockName, lockedValues, partPatch, sectionAt, spreadPatch, stamp, summary, values } from './cfg.js';
+import { brokenLocks, chain, compAt, levelOf, lockName, lockedValues, nodeName, partPatch, sectionAt, spreadPatch, stamp, summary, values } from './cfg.js';
 import { createDesigner, moveShelf } from './designer.js';
 import { parseRoomCommand, ROOM_EX } from './roomcmd.js';
 import { applyRoomCmd, findItem } from './roomops.js';
@@ -164,7 +167,7 @@ function leaveModule() { editing = null; m = furn; sel = []; recompute(); setTab
 // Любая правка проходит через commit: история (своего рабочего места), пересчёт, перерисовка.
 // who — кто правит ('user' | 'ai'): отметка «откуда значение». Запертые значения правка изменить не может:
 // всё возвращается как было и предлагается снять замок (unlock). Если пересчёт сломался — тоже возвращаемся назад.
-function commit(fn, { who = 'user', unlock = null } = {}) {
+function commit(fn, { who = 'user', unlock = null, blk = null } = {}) {
   const h = H(), redo = h.redo.slice(), was = snap(), m0 = m, before = values(m), locks = m.lock ? lockedValues(m) : null, b0 = built, iss0 = new Set(issues.map((x) => x.id)), sc = LV.scope(), at0 = curKey();
   const back = () => { h.undo.pop(); h.redo.push(...redo); restore(was); recompute(); render(); };
   pushUndo();
@@ -188,7 +191,13 @@ function commit(fn, { who = 'user', unlock = null } = {}) {
   const broken = locks && m === m0 ? brokenLocks(m, locks) : [];
   if (broken.length) {
     const names = broken.map((p) => lockName(m, p));
-    back(); showLocked(names, () => commit(fn, { who, unlock: broken })); return false;
+    back(); showLocked(names, () => commit(fn, { who, unlock: broken, blk })); return false;
+  }
+  // правка копии связанного блока: закрытые настройки меняются у всех копий или копию отвязывают
+  const stray = m === m0 && m.blocks ? strayed(m) : [];
+  if (stray.length) {
+    if (!blk) { const q = BL.askText(stray); if (q.n > 1) { back(); showBlockAsk(q, (how) => commit(fn, { who, unlock, blk: how })); return false; } }
+    settle(m, blk || 'all', stray); recompute(); stamp(m, before, who);
   }
   layoutWarnings = Object.assign([...new Set([...(Array.isArray(extra) ? extra : []), ...layoutWarnings])], { bad: layoutWarnings.bad });
   render();
@@ -198,7 +207,7 @@ function commit(fn, { who = 'user', unlock = null } = {}) {
   if (fresh.length && modal.hidden && tab !== 'free') showToast(fresh[0]);
   else if (!issues.some((x) => x.level === 'error')) hideToast();
   knownErr = new Set(issues.filter((x) => x.level === 'error').map((x) => x.id));
-  showChange(summary(b0, built), issues.filter((x) => !iss0.has(x.id)).length);
+  showChange(m === m0 ? summary(b0, built) : null, issues.filter((x) => !iss0.has(x.id)).length);
   return true;
 }
 // Что изменилось после правки: одна строка под шапкой; щелчок — подсветить эти детали
@@ -210,6 +219,12 @@ function showChange(s, warn) {
   chgKeys = [...s.changed, ...s.added];
   el.innerHTML = `<button data-act="chg-show" title="Подсветить эти детали">${esc(LV.summaryText(s, warn))}</button>`; el.hidden = false;
   chgT = setTimeout(() => { el.hidden = true; }, 9000);
+}
+let blkRun = null;
+function showBlockAsk(q, run) {
+  blkRun = run;
+  toast.innerHTML = `<span><b>Это копия блока «${esc(q.name)}».</b> Копий: ${q.n}. Закрыто для отдельной правки: ${q.what}.</span><div class="fx"><button class="pri" data-act="blk-all">Изменить все копии</button><button data-act="blk-off">Отвязать и изменить только её</button><button class="x" data-act="toast-close" aria-label="Закрыть">×</button></div>`;
+  toast.classList.add('note'); toast.hidden = false; clearTimeout(noteT);
 }
 let unlockRun = null;
 function showLocked(names, run) {
@@ -464,6 +479,11 @@ const TPL = createTemplates({
   onUse(t, name) {
     if (t.kind === 'piece') { setSpace('furn', null); commit(() => { m = pieceFrom(t); m.name = name; }); setTab('asm'); view.reframe(m); return; }
     if (t.kind === 'section') { if (m.type !== 'cabinet') { showNote('Секцию можно поставить только в шкаф или тумбу.'); return; } let at = 0; commit((m) => { at = insertSection(m, t); }); node = `sec:${at}`; view.select(hiIds()); render(); view.reframe(m); showNote(`Секция «${name}» поставлена справа.`); return; }
+    if (t.kind === 'fill') {
+      const k = curKey(), lv = k == null || m.type !== 'cabinet' ? '' : levelOf(k);
+      if (lv !== t.level) { showNote(t.level === 'sec' ? 'Сначала выберите секцию, наполнение которой заменить.' : 'Сначала выберите отсек, наполнение которого заменить.'); return; }
+      commit((m) => { swapFill(m, k, JSON.parse(JSON.stringify(t.g))); }); showNote(`«${name}» стоит на выбранном месте.`); return;
+    }
     if (t.kind === 'ops') {
       const keys = (tab === 'parts' ? [PU.current()?.key] : sel).filter((k) => built.parts.some((p) => p.key === k && !p.prism));
       if (!keys.length) { showNote('Сначала выберите деталь, на которую поставить присадку.'); return; }
@@ -688,8 +708,15 @@ function previewEdit(fn) {
 const LV = createLevelUI({
   get: () => ({ m, built, cur: curKey(), deep: !!ui.byLevel, rootName: space === 'room' ? editItem()?.name || PRODUCTS[m.kind]?.name || 'Изделие' : PRODUCTS[m.kind]?.name || 'Изделие', top: space === 'room' ? RM?.name || '' : '', goTop: () => setTab('room'),
     isOpen: (k) => openSet.has(k), refresh: () => { view.select(hiIds()); renderSpecs(); syncLevel(); } }),
-  commit: (fn) => commit(fn), select: (k) => selectKey(k), labelOf: (k) => labelOf(k), note: (t) => showNote(t), preview: previewEdit,
+  commit: (fn) => commit(fn), select: (k) => selectKey(k), labelOf: (k) => labelOf(k), note: (t) => showNote(t), preview: previewEdit, block: (k) => BL.html(k),
 });
+const BL = createBlockUI({
+  get: () => ({ m, built }), commit: (fn) => commit(fn), note: (t) => showNote(t), openModal: (t, h) => openModal(t, h), closeModal: () => closeModal(), get modal() { return modal; },
+  nameOf: (k) => nodeName(k), templates: () => TPL.list(), pic: (t) => TPL.svg(t), saveTpl: (t, n) => TPL.askSave(t, n),
+  showParts: (keys) => { const s = keys.flatMap((k) => partsOf(m, built, k).map((p) => p.key)); setSel([...new Set(s)]); showNote(`Выделено копий: ${keys.length}.`); },
+});
+document.addEventListener('click', (e) => { const b = e.target.closest?.('[data-bk]'); if (b) { e.preventDefault(); BL.click(b); } });
+document.addEventListener('change', (e) => { if (e.target.dataset?.bks) BL.change(e.target); });
 document.addEventListener('click', (e) => { const b = e.target.closest?.('[data-lv]'); if (b) { e.preventDefault(); LV.click(b); } });
 // Enter в поле размера секции или отсека закрепляет его, даже если число не изменилось
 document.addEventListener('keydown', (e) => { const t = e.target; if (e.key === 'Enter' && t.dataset?.lvs === 'v0' && t.value === t.defaultValue) LV.change(t); });
@@ -843,7 +870,7 @@ function homeHero() {
     <h2><span>${M.h[0]}</span><br><span>${M.h[1]}</span></h2>
     <p>${M.p}</p>
     <div class="h2-act">${M.a.map(([k, t], i) => `<button class="${i ? '' : 'pri'}" data-st="${k}">${t}</button>`).join('')}</div>
-    <div class="h2-links"><span>Или:</span><button data-st="pick">Каталог изделий</button><button data-st="tpl">Мои шаблоны</button><button data-st="free">Собрать с нуля</button><button data-st="example">Пример: шкаф 30605977</button><button data-st="open">Открыть файл</button><button data-st="new">Новый проект с вопросами</button></div>
+    <div class="h2-links"><span>Или:</span><button data-st="pick">Каталог изделий</button><button data-st="tpl">Мои шаблоны</button><button data-st="free">Собрать с нуля</button><button data-st="example">Пример: шкаф 30605977</button><button data-st="open">Открыть файл</button><button data-st="new">Шкаф по вопросам</button></div>
   </div>
   <div class="h2-pic" aria-hidden="true"><div class="h2-sk">${HOME_SKETCH}</div><svg class="h2-arrow" viewBox="0 0 36 20"><path d="M3 10h28M25 4l6 6-6 6"/></svg><div class="h2-wd">${HOME_WARDROBE}</div></div>`;
 }
@@ -931,7 +958,7 @@ function drawHome() {
     if (a === 'pick') { st.querySelectorAll('[data-hcat]').forEach((x) => x.setAttribute('aria-pressed', 'false')); showCat(''); }
     if (a === 'back') { st.querySelector('.st-kinds').hidden = true; st.querySelector('.st-size').hidden = true; kind = null; st.querySelectorAll('[data-hcat]').forEach((x) => x.setAttribute('aria-pressed', 'false')); }
     if (a === 'all') { const box = $('#home .home-proj'); box.hidden = !box.hidden; if (!box.hidden) box.scrollIntoView({ block: 'start', behavior: 'smooth' }); }
-    if (a === 'new') openWizard(furn.kind in PRODUCTS ? furn.kind : 'wardrobe');
+    if (a === 'new') openWizard();
     if (a === 'sketch') { setSpace('furn'); sketch.open({ onBack: () => openStart() }); }
     if (a === 'free') setSpace('furn', 'free');
     if (a === 'room') newRoomSpace();
@@ -1944,6 +1971,7 @@ document.addEventListener('click', (e) => {
   }
   if (a === 'go-make') goWsp('make');
   if (a === 'tr-lv') selectKey(nkey(el.dataset.n));
+  if (a === 'blk-all' || a === 'blk-off') { const f = blkRun; blkRun = null; hideToast(); f?.(a === 'blk-all' ? 'all' : 'off'); }
   if (a === 'unlock-run') { const f = unlockRun; unlockRun = null; hideToast(); f?.(); }
   if (a === 'chg-show') { selectKey(null); view.select(built.parts.filter((p) => chgKeys.includes(p.key)).map((p) => p.id)); }
   if (a === 'depth-eng') { if (simple()) setMode('full'); if (!sel.length) { const k = curKey(), p = k ? partsOf(m, built, k)[0] : built.parts[0]; if (p) setSel([p.key]); } setTab('parts'); }
@@ -2263,11 +2291,18 @@ function openRules() {
   modal.onclick = (e) => { if (e.target.dataset.act === 'rules-reset') { commit((m) => { m.rules = { ...defs, ...(PRODUCTS[m.kind]?.rules || {}) }; }); openRules(); } };
 }
 
-function openWizard(kind = 'wardrobe') {
+// «Шкаф по вопросам» — первые шаги; остальная мебель — прежняя форма с размерами
+const WZ = createWizard({
+  openModal: (t, h) => openModal(t, h), closeModal: () => closeModal(), modal, onCatalog: () => openWizard('wardrobe', true),
+  onCreate: (made) => { setSpace('furn', null); commit(() => { m = made; }); setTab('asm'); view.reframe(m); },
+});
+function openWizard(kind = 'wardrobe', form = false) {
+  if (kind === 'wardrobe' && !form) { WZ.open(); return; }
   const P = PRODUCTS[kind];
   const isCab = P.type === 'cabinet', isCor = P.type === 'corner';
   const f = (k, label, v, t = 'number') => `<label>${label}<input type="${t}" name="${k}" value="${esc(v)}"></label>`;
   openModal('Новый проект: вопросы', `<form id="wiz" class="rules">
+    <button type="button" class="full" id="wquiz">Подобрать шкаф по вопросам</button>
     <label class="full">Что делаем?<select name="kind" id="wkind">${productOptions(kind)}</select></label>
     ${f('name', 'Название', P.name, 'text')}
     ${f('W', 'Ширина, мм', P.W)}${f('H', 'Высота, мм', P.H)}${f('D', 'Глубина, мм', P.D)}
@@ -2280,7 +2315,8 @@ function openWizard(kind = 'wardrobe') {
     <label>${isCab || isCor || P.type === 'free' ? 'Фасады' : 'Столешница'}<select name="front">${opt(DECORS, 'white')}</select></label>
     <div class="row2 full"><button type="button" data-act="close">Отмена</button><button class="pri">Создать</button></div>
   </form>`);
-  $('#wkind').onchange = (e) => openWizard(e.target.value);
+  $('#wkind').onchange = (e) => openWizard(e.target.value, true);
+  $('#wquiz').onclick = () => WZ.open();
   $('#wiz').onsubmit = (e) => {
     e.preventDefault();
     const a = Object.fromEntries(new FormData(e.target));

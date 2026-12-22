@@ -41,7 +41,7 @@ export function createTemplates(api) {
   const shown = () => list.filter((x) => (!st.kinds || st.kinds.includes(x.t.kind)) && (!st.q || x.e.name.toLowerCase().includes(st.q.toLowerCase())));
   const cards = () => {
     const l = shown();
-    return l.length ? `<div class="cat-grid tpl-grid">${l.map((x) => { const p = pic(x); return `<div class="tpl"><button class="cat-card" data-tpl="use" data-id="${esc(x.e.id)}" title="${x.t.kind === 'piece' ? 'Открыть как новое изделие' : x.t.kind === 'ops' ? 'Поставить на выбранные детали' : 'Поставить в изделие'}"><span class="cat-pic">${p.svg}</span><b>${esc(x.e.name)}</b><span>${TPL_KINDS[x.t.kind]} · ${p.size}</span></button>
+    return l.length ? `<div class="cat-grid tpl-grid">${l.map((x) => { const p = pic(x); return `<div class="tpl"><button class="cat-card" data-tpl="use" data-id="${esc(x.e.id)}" title="${x.t.kind === 'piece' ? 'Открыть как новое изделие' : x.t.kind === 'ops' ? 'Поставить на выбранные детали' : x.t.kind === 'fill' ? 'Поставить в выбранный отсек или секцию' : 'Поставить в изделие'}"><span class="cat-pic">${p.svg}</span><b>${esc(x.e.name)}</b><span>${TPL_KINDS[x.t.kind]} · ${p.size}</span></button>
       <span class="tpl-act"><button data-tpl="name" data-id="${esc(x.e.id)}">Переименовать</button><button data-tpl="del" data-id="${esc(x.e.id)}">Удалить</button></span></div>`; }).join('')}</div>`
       : `<p class="hint">${st.q ? 'Ничего не найдено.' : 'Своих шаблонов пока нет. Выберите изделие, секцию или детали и нажмите «Сохранить как шаблон».'}</p>`;
   };
@@ -66,5 +66,5 @@ export function createTemplates(api) {
       }
     };
   }
-  return { load, open, askSave, list: () => list, pic, byId: (id) => list.find((x) => x.e.id === id) };
+  return { svg: (t) => { try { const p = tplParts(t); return frontSvg(p.parts, p.W, p.H, { size: 110 }); } catch (e) { return ''; } }, load, open, askSave, list: () => list, pic, byId: (id) => list.find((x) => x.e.id === id) };
 }

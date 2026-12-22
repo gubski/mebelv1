@@ -284,7 +284,7 @@ export const PRODUCTS = {
   wardrobe2: { cat: 'Шкафы', name: 'Шкаф двухдверный с внутренними ящиками', type: 'cabinet', W: 900, H: 2100, D: 600, rules: {}, sections: [['railInner', 2]], lim: WL },
   wardrobe3: { cat: 'Шкафы', name: 'Шкаф трёхдверный', type: 'cabinet', W: 1350, H: 2200, D: 600, rules: {}, sections: [['rail', 2, 900], ['shelves', 1]], lim: WL },
   wardrobeTop: { cat: 'Шкафы', name: 'Шкаф с антресолью', type: 'cabinet', W: 1800, H: 2600, D: 600, rules: {}, sections: [['railTop', 2], ['railTop', 2]], lim: WL },
-  wardrobeMirror: { cat: 'Шкафы', name: 'Шкаф с зеркальной дверью', type: 'cabinet', W: 1000, H: 2200, D: 600, rules: {}, sections: [['mirrorDoor', 1], ['rail', 1]], lim: WL },
+  wardrobeMirror: { cat: 'Шкафы', name: 'Шкаф с зеркальной дверью', type: 'cabinet', W: 1000, H: 2200, D: 600, rules: {}, sections: [['mirrorDoor', 1, 420], ['rail', 1]], lim: WL },
   wardrobeTrousers: { cat: 'Шкафы', name: 'Шкаф с брючницей', type: 'cabinet', W: 1200, H: 2300, D: 600, rules: {}, sections: [['railTrousers', 2], ['shelves', 1]], lim: WL },
   wardrobeLift: { cat: 'Шкафы', name: 'Шкаф высокий с пантографом', type: 'cabinet', W: 900, H: 2500, D: 600, rules: {}, sections: [['railLift', 2]], lim: WL },
   coupe: { cat: 'Шкафы', name: 'Шкаф-купе', type: 'cabinet', W: 2000, H: 2400, D: 600, rules: { doors: 'slide' }, sections: [['rail', 2], ['shelves', 2], ['rail', 2]], lim: { W: [1000, 4000], H: [1800, 2800], D: [450, 750] } },
@@ -307,7 +307,7 @@ export const PRODUCTS = {
   walkIsland: { cat: 'Гардеробная', name: 'Островок с ящиками', type: 'cabinet', W: 1200, H: 900, D: 600, rules: { plinth: 60, top: 'countertop', topOverFront: 20, topOverSide: 20 }, sections: [['drawers', 1], ['drawers', 1]], lim: { W: [600, 2400], H: [700, 1100], D: [400, 900] } },
   // ---------- Прихожая ----------
   hallway: { cat: 'Прихожая', name: 'Прихожая', type: 'cabinet', W: 1200, H: 2100, D: 450, rules: { plinth: 60 }, sections: [['hallRail', 1], ['shoes', 1]], lim: { W: [600, 2400], H: [1500, 2600], D: [300, 600] } },
-  hallMirror: { cat: 'Прихожая', name: 'Прихожая с зеркалом', type: 'cabinet', W: 1200, H: 2200, D: 450, rules: { plinth: 60 }, sections: [['mirrorDoor', 1], ['hallRail', 1]], lim: { W: [600, 2400], H: [1500, 2600], D: [300, 600] } },
+  hallMirror: { cat: 'Прихожая', name: 'Прихожая с зеркалом', type: 'cabinet', W: 1200, H: 2200, D: 450, rules: { plinth: 60 }, sections: [['mirrorDoor', 1, 420], ['hallRail', 1]], lim: { W: [600, 2400], H: [1500, 2600], D: [300, 600] } },
   hallCoat: { cat: 'Прихожая', name: 'Шкаф для верхней одежды', type: 'cabinet', W: 900, H: 2200, D: 600, rules: {}, sections: [['railShoes', 2]], lim: WL },
   hallOpen: { cat: 'Прихожая', name: 'Вешалка открытая с полкой', type: 'cabinet', W: 900, H: 1900, D: 450, rules: { plinth: 60 }, sections: [['railOpen', 1]], lim: { W: [500, 1600], H: [1500, 2400], D: [400, 650] } },
   shoeCab: { cat: 'Прихожая', name: 'Обувница', type: 'cabinet', W: 800, H: 1000, D: 320, rules: { base: 'legs', legH: 80 }, sections: [['shoes', 2]], lim: { W: [400, 1600], H: [400, 1400], D: [200, 450] } },

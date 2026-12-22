@@ -91,7 +91,7 @@ export function divide(m, si, ci, text) {
   } else {
     const c = s.comps[ci], list = p.sizes.map((h, i) => {
       const q = i ? JSON.parse(JSON.stringify(c)) : c;
-      if (i) { q.id = newId(); q.fill = 'none'; q.split = false; delete q.dh; delete q.acc; delete q.inner; delete q.adj; delete q.adjY; delete q.railY; }
+      if (i) { q.id = newId(); q.fill = 'none'; q.split = false; delete q.blk; delete q.dh; delete q.acc; delete q.inner; delete q.adj; delete q.adjY; delete q.railY; }
       q.h = h; q.fixed = false; return q;
     });
     s.preset = 'custom';

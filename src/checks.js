@@ -4,12 +4,14 @@
 
 import { blumParts } from './blum.js';
 import { PRODUCTS, ACCESSORIES, INNER_SLOT, newId, runGap } from './model.js';
-import { baseH, topH, cabW, innerHeight, innerWidth, openings, setNodeSize } from './layout.js';
+import { baseH, topH, cabW, solve, innerHeight, innerWidth, openings, setNodeSize } from './layout.js';
 import { mismatches, HINGES } from './compat.js';
 import { compAt, nodeName, rulesAt, sectionAt, setOwn } from './cfg.js';
 import { spliceSections, spliceComps } from './divide.js';
-import { slideCount, contact, overlap } from './rules.js';
+import { build, slideCount, contact, overlap } from './rules.js';
 import { verify } from './verify.js';
+import { MAX_DOOR_KG } from './hinges.js';
+import { slideBlocked } from './swing.js';
 import { deleteParts } from './partops.js';
 const mm = (v) => String(Math.round(v * 10) / 10).replace('.', ',');
 
@@ -282,6 +284,27 @@ function checkCabinet(m, add, keysOf, partList) {
 }
 
 // Двери: купе, подъёмные и откидные механизмы, сторона петель.
+// Купе: внутренний ящик за местом, где двери перекрываются, не выдвинуть до конца
+function slideDrawers(m, parts, add) {
+  const copy = (f) => { const c = JSON.parse(JSON.stringify(m)); f(c); solve(c); return slideBlocked(c, build(c).parts); };
+  for (const g of slideBlocked(m, parts)) {
+    const C = nodeName(g.node), fixes = [], src = compAt(m, g.node), ok = (f) => { try { return !copy(f).some((q) => q.keys.length); } catch (e) { return false; } };
+    // 1) проставка шире — если не хватает немного
+    const sp = Math.ceil((16 + g.over) / 2) * 2 + 2, wide = (c) => { compAt(c, g.node).sp = sp; };
+    if (g.over <= 60 && ok(wide)) fixes.push({ label: `Проставки ${sp} мм`, apply: wide });
+    // 2) в другую секцию, где ящики выходят
+    for (const [k, s] of m.sections.entries()) {
+      if (g.node.startsWith(`s${k}-`)) continue;
+      const ci = s.comps.findIndex((x) => x.front === 'door' && !x.inner && !x.sub?.length && x.h >= src.inner * INNER_SLOT + 20); if (ci < 0) continue;
+      const go = (c) => { const a = compAt(c, g.node), b = c.sections[k].comps[ci]; b.inner = a.inner; if (a.sp) b.sp = a.sp; a.inner = 0; };
+      if (ok(go)) { fixes.push({ label: `Перенести в секцию ${k + 1}`, apply: go }); break; }
+    }
+    // 3) другое число дверей
+    const n = slideCount(m), nn = [n + 1, n - 1, n + 2].find((v) => { const w = (m.W + m.rules.slideOverlap * (v - 1)) / v; return v >= 2 && w >= 450 && w <= 1100 && ok((c) => { c.rules.slideN = v; }); });
+    if (nn) fixes.push({ label: `Дверей: ${nn}`, apply: (c) => { c.rules.slideN = nn; } });
+    add({ id: `slide-inner-${g.node}`, level: 'error', text: `${C}: ${g.n > 1 ? `внутренние ящики (${g.n})` : 'внутренний ящик'} не выйдут полностью — мешает дверь-купе.`, why: `Двери перекрываются прямо перед ящиком: не хватает ${mm(g.over)} мм.`, keys: g.keys, fixes });
+  }
+}
 function checkDoors(m, add, keysOf, parts) {
   const r = m.rules;
   if (r.doors === 'slide') {
@@ -292,6 +315,7 @@ function checkDoors(m, add, keysOf, parts) {
         { label: 'Вернуть распашные двери', apply: (m) => { m.rules.doors = 'hinged'; } }] });
     const n = slideCount(m), w = (m.W + r.slideOverlap * (n - 1)) / n;
     if (w > 1100) add({ id: 'slide-wide', text: `Купе: дверь ${R(w)} мм — шире 1100 мм.`, why: 'Широкая дверь купе тяжёлая и плохо катится.', keys: keysOf((p) => p.name === 'Дверь-купе'), fixes: [{ label: `${n + 1} двери`, apply: (m) => { m.rules.slideN = n + 1; } }] });
+    slideDrawers(m, parts, add);
     if (w < 450) add({ id: 'slide-narrow', text: `Купе: дверь всего ${R(w)} мм шириной.`, why: 'Узкие двери купе почти не открывают проход.', keys: keysOf((p) => p.name === 'Дверь-купе'), fixes: [{ label: `${Math.max(2, n - 1)} двери`, apply: (m) => { m.rules.slideN = Math.max(2, n - 1); } }] });
     return;
   }
@@ -313,6 +337,9 @@ function checkDoors(m, add, keysOf, parts) {
     const reset = (f) => (m) => { m.doorCfg ||= {}; const c = { ...(m.doorCfg[p.key] || {}) }; delete c[f]; m.doorCfg[p.key] = c; };
     if (p.mech === 'lift' && p.L > 900) add({ id: `lift-tall-${p.key}`, level: 'error', text: `${S}: подъёмная дверь ${R(p.L)} мм высотой.`, why: 'Подъёмные механизмы держат фасады до 900 мм высотой.', keys: [p.key], fixes: [{ label: 'Сделать распашной', apply: reset('mech') }] });
     if (p.mech === 'flap' && p.L > 800) add({ id: `flap-tall-${p.key}`, text: `${S}: откидная дверь ${R(p.L)} мм высотой.`, why: 'Откидной фасад выше 800 мм выступает далеко вперёд и тяжёл для механизма.', keys: [p.key], fixes: [{ label: 'Сделать распашной', apply: reset('mech') }] });
+    // петель меньше, чем нужно по высоте и весу
+    if (p.need > p.hinges) { const w = p.need > p.byH; add({ id: `hinge-few-${p.key}`, level: p.need - p.hinges > 1 ? 'error' : 'warn', text: `${S}: у двери ${p.hinges} петли, а нужно ${p.need}.`, why: w ? `По высоте хватило бы ${p.byH}, но дверь весит ${mm(p.kg)} кг. Нормы по весу — обычная практика, не таблица производителя.` : `Высота двери ${R(p.L)} мм.`, keys: [p.key], fixes: [{ label: `Поставить ${p.need}`, apply: (m) => { const c = { ...(m.doorCfg?.[p.key] || {}) }; delete c.hn; delete c.hy; (m.doorCfg ||= {})[p.key] = c; } }] }); }
+    if (p.kg > MAX_DOOR_KG && p.hinges && !p.lift && m.rules.hwSys !== 'blum' && ['hinge', 'fold'].includes(p.mech || 'hinge')) add({ id: `door-heavy-${p.key}`, text: `${S}: дверь весит ${mm(p.kg)} кг.`, why: `Обычные петли рассчитаны на двери примерно до ${MAX_DOOR_KG} кг.`, keys: [p.key], fixes: (m.sections[p.sec]?.leaves || 1) < 3 && !p.key.includes('-c') ? [{ label: `${(m.sections[p.sec].leaves || 1) + 1} створки`, apply: (m) => { m.sections[p.sec].leaves = (m.sections[p.sec].leaves || 1) + 1; } }] : [] });
     // петли посреди секции не к чему крепить: у створки рядом с другой створкой
     const sec = m.sections[p.sec], leaves = sec?.leaves || 1;
     if (['hinge', 'fold'].includes(p.mech || 'hinge') && leaves > 1 && m.doorCfg?.[p.key]?.hinge) {

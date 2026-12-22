@@ -8,6 +8,7 @@ import { baseH, topH } from './layout.js';
 import { at, partT, rulesAt, shelfT } from './cfg.js';
 import { HINGES, hingeOf } from './compat.js';
 import { addedName } from './hworder.js';
+import { DOOR_DENS, doorKg, hingeNeed } from './hinges.js';
 import { blumHinges, frontKg, HANDLE_KG, isBlum, NL_CUT, pickLift } from './blum.js';
 import { bentProfile, flatProfile, slabOutline, halfDisc, rectPts, bbox, arcLen, faceAxes, shapeTrace, isShaped, bandRuns, mapSeg, edgeMm, bevUV } from './shape.js';
 import { GLUE_EXTRA } from './shape.js';
@@ -116,12 +117,7 @@ export function drawerHeights(cm, room) {
 export const hingeName = (hk, hm) => `Петля ${(HINGE_KINDS[hk] || HINGE_KINDS.full).toLowerCase()}${hm && hm !== 'std' ? ` ${HINGES[hm].name}` : ''}`;
 const nodeLabel = (k) => k.split('-').map((x) => `${x[0] === 's' ? 'Секция' : 'отсек'} ${+x.slice(1) + 1}`).join(', ');
 const setShelfDepth = (p, d) => { p.Wd = d; p.box[5] = d; };
-export function hingesFor(h) {
-  if (h <= 900) return 2;
-  if (h <= 1600) return 3;
-  if (h <= 2000) return 4;
-  return 5;
-}
+export const hingesFor = (h, kg = 0) => hingeNeed(h, kg).n; // по высоте и по весу — большее
 
 export function decorInfo(v) {
   if (!v) return null;
@@ -314,7 +310,7 @@ function finish(m, c) {
   if (m.raw) return c; // корпус острова: крепёж, форма и проверки — один раз, вместе со всем островом
   for (const a of m.hwAdd || []) if (a.n > 0) c.hw(addedName(a), +a.n); // добавлено из своих каталогов
   if (m.type !== 'free' && m.free?.length) handParts(m, c);
-  if (m.slope) applySlope(m, c, { hinges: (p, h) => (isBlum(at(m, p.key)) ? blumHinges(h, p.kg) : hingesFor(h)), hingeAt });
+  if (m.slope) applySlope(m, c, { hinges: (p, h) => (isBlum(at(m, p.key)) ? blumHinges(h, p.kg) : hingesFor(h, p.kg)), hingeAt });
   applyEdits(m, c);
   if (m.flip) applyFlips(m, c);
   // волокна на фасадах: вертикально / горизонтально на всех, если так выбрано (своя настройка детали важнее)
@@ -346,7 +342,7 @@ function finish(m, c) {
 }
 
 export function build(m) {
-  return m.type === 'corner' ? buildCorner(m, collector(m), { hingesFor, frontKg, handleHw, finish }) : m.type === 'table' ? buildTable(m) : m.type === 'free' ? buildFree(m) : buildCabinet(m);
+  return m.type === 'corner' ? buildCorner(m, collector(m), { hingesFor, doorKg, handleHw, finish }) : m.type === 'table' ? buildTable(m) : m.type === 'free' ? buildFree(m) : buildCabinet(m);
 }
 
 export const SEEN_TOP = 1700; // верх ниже этого виден сверху
@@ -546,6 +542,7 @@ function buildCabinet(m) {
   }
   stepBack(m, c, stepOf, P);
   hingedDoors(m, c, doorGroups);
+  if (!m.slope) alignHinges(m, c.parts);
   if (r.doors === 'slide') slidingDoors(m, c, P, Hc);
   if (Object.keys(c.hardware).some((h) => h.startsWith('Светодиодная'))) hw('Блок питания LED', 1);
   return finish(m, c);
@@ -697,6 +694,18 @@ function buildIsland(m) {
 
 // Распашные двери. Группа двери, у секции которой стоит joinNext, сливается с группой соседней
 // секции справа, если они совпадают по высоте: получается одна дверь на две (и больше) секции.
+// Двери по обе стороны одной перегородки: если винты планок попадают почти в одно место, петли второй двери ставим
+// на ту же высоту, что у первой (сквозное отверстие вместо двух пересекающихся). Заданные руками высоты не трогаем.
+function alignHinges(m, parts) {
+  const ds = parts.filter((p) => p.name === 'Дверь' && (p.mech || 'hinge') !== 'lift' && p.mech !== 'flap' && p.fold !== 2 && p.hinges), bad = (d) => d > 0.5 && (d < 6 || Math.abs(d - 32) < 6);
+  for (const a of ds.filter((p) => p.hinge === 'r')) for (const b of ds.filter((p) => p.hinge === 'l')) {
+    const gap = b.box[0] - a.box[0] - a.box[3]; if (gap < -1 || gap > 40) continue;
+    const A = hingeAt(a, a.box[4]).map((y) => y + a.box[1]), B = hingeAt(b, b.box[4]).map((y) => y + b.box[1]);
+    const [p, mine, other] = b.hy ? [a, A, B] : [b, B, A]; if (p.hy) continue;
+    const to = mine.map((y) => { const o = other.find((v) => bad(Math.abs(v - y))); return o !== undefined && o - p.box[1] >= 60 && o - p.box[1] <= p.box[4] - 60 ? o : y; });
+    if (to.some((y, i) => y !== mine[i])) p.hy = to.map((y) => Math.round((y - p.box[1]) * 10) / 10);
+  }
+}
 function hingedDoors(m, c, groups) {
   const r = m.rules, inset = r.fronts === 'inset', D = m.D - (inset ? r.tFront : 0), ev = r.edgeVisible, { part, hw, warnings } = c;
   const used = new Set();
@@ -719,11 +728,12 @@ function hingedDoors(m, c, groups) {
       const hinge = cfg.hinge || (leaves === 1 ? 'l' : q === 0 ? 'l' : q === leaves - 1 ? 'r' : 'l');
       const mech = DOOR_MECH[cfg.mech] ? cfg.mech : 'hinge';
       const side = mech === 'hinge' || mech === 'fold';
-      const MB = at(m, key), blum = isBlum(MB), kg = Math.round(frontKg(hDoor, mech === 'fold' ? wLeaf / 2 : wLeaf, r.tFront, !!FRONT_STYLES[m.style?.front]?.mdf) * 100) / 100;
+      const MB = at(m, key), blum = isBlum(MB), wKg = mech === 'fold' ? wLeaf / 2 : wLeaf;
+      const kg = Math.round((blum ? frontKg(hDoor, wKg, r.tFront, !!FRONT_STYLES[m.style?.front]?.mdf) + (g.mirror ? doorKg(hDoor, wKg, 0, { mirror: true }) : 0) : doorKg(hDoor, wKg, r.tFront, { dens: +MB.rules.frontDens || DOOR_DENS, mirror: !!g.mirror })) * 100) / 100;
       const hnd = HANDLES[handleOf(m, key)], push = hnd?.shape === 'push', lift = blum && mech === 'lift' ? pickLift({ h: yB - yA, w: fx1 - fx0, d: D - backZ(r), kg: kg + (push || hnd?.gola ? 0 : 2 * HANDLE_KG), push }) : null;
-      const byRule = (v) => (blum ? blumHinges(v, kg) : hingesFor(v));
+      const byRule = (v) => (blum ? blumHinges(v, kg) : hingesFor(v, kg));
       const hy = side ? hingeList(cfg.hy, hDoor) : null, hinges = hy ? hy.length : side ? (cfg.hn > 0 ? Math.min(12, cfg.hn) : byRule(hDoor)) : lift?.ok ? lift.nh : Math.max(2, hingesFor(wLeaf));
-      const common = { group: 'Фасады', mat: 'front', L: hDoor, T: r.tFront, edges: [ev, ev, ev, ev], sec: si, secs: g.secs, ...(g.span ? { span: g.span } : {}), comps: [i, j], hinge, mech, handleDir: cfg.handle || 'auto', hinges, kg, ...(hy ? { hy } : {}), ...(lift?.ok ? { lift } : lift ? { liftWhy: lift.why } : {}) };
+      const common = { group: 'Фасады', mat: 'front', L: hDoor, T: r.tFront, edges: [ev, ev, ev, ev], sec: si, secs: g.secs, ...(g.span ? { span: g.span } : {}), comps: [i, j], hinge, mech, handleDir: cfg.handle || 'auto', hinges, kg, ...(side ? { need: byRule(hDoor), byH: blum ? blumHinges(hDoor) : hingesFor(hDoor) } : {}), ...(hy ? { hy } : {}), ...(lift?.ok ? { lift } : lift ? { liftWhy: lift.why } : {}) };
       // вид петли: на боковине дверь накрывает торец целиком, на перегородке — половину, вкладная стоит внутри
       const hk = HINGE_KINDS[cfg.hk] ? cfg.hk : HINGE_KINDS[r.hingeKind] ? r.hingeKind : inset ? 'inset' : (hinge === 'l' ? q === 0 && !g.l.out : q === leaves - 1 && !g.r.out) ? 'half' : 'full';
       const hm = hingeOf(m, key);
@@ -781,7 +791,7 @@ function interior(m, c, { s, si, ci, cm, k, x0, x1, y0, y1, BZ = backZ(m.rules) 
   const nIn = Math.max(0, Math.min(cm.inner | 0, Math.floor((cm.h - 20) / INNER_SLOT)));
   if ((cm.inner | 0) > nIn) warnings.push(`Секция ${si + 1}: в отсек ${ci + 1} помещается только ${nIn} внутр. ящ.`);
   if (nIn > 0) {
-    const sp = cm.front === 'door' ? 16 : 0; // проставка под направляющие
+    const sp = cm.front === 'door' || cm.sp > 0 ? Math.max(16, Math.min(80, +cm.sp || 0)) : 0; // проставка под направляющие (cm.sp — шире обычной)
     const fz = D - 25 - t; // лицо ящика за дверью
     const M0 = at(m, kc);
     const RUN = [...RUNNERS].reverse().find((v) => v <= fz - 10 - BZ && !(M0.rules.slideLen > 0 && v > M0.rules.slideLen)) || RUNNERS[0];

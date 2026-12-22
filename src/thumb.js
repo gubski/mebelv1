@@ -7,7 +7,7 @@ import { build } from './rules.js';
 const R1 = (v) => Math.round(v * 10) / 10;
 
 // parts — детали с box [x, y, z, w, h, d] (мм); W, H — габарит. Задние детали рисуются первыми.
-export function frontSvg(parts, W, H, { size = 120, glass = false } = {}) {
+export function frontSvg(parts, W, H, { size = 120, glass = false, rails = [], tight = false } = {}) {
   const pad = Math.max(W, H) * 0.06, vw = W + 2 * pad, vh = H + 2 * pad;
   const ps = parts.filter((p) => p.box && p.box[3] > 0 && p.box[4] > 0).slice()
     .sort((a, b) => (a.box[2] + a.box[5]) - (b.box[2] + b.box[5]));
@@ -31,7 +31,10 @@ export function frontSvg(parts, W, H, { size = 120, glass = false } = {}) {
       }
     }
   }
-  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${R1(vw)} ${R1(vh)}" width="${size}" height="${size}" preserveAspectRatio="xMidYMax meet">${out.join('')}</svg>`;
+  // штанги для одежды
+  for (const e of rails) out.push(`<line x1="${R1(pad + e.x0)}" y1="${R1(pad + H - e.y)}" x2="${R1(pad + e.x1)}" y2="${R1(pad + H - e.y)}" stroke="var(--th, #3b3a38)" stroke-width="${R1(Math.max(W, H) / 75)}" stroke-linecap="round"/>`);
+  // tight — ширина картинки по изделию, без пустых полей
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${R1(vw)} ${R1(vh)}" width="${tight ? R1(Math.min(size, (size * vw) / vh)) : size}" height="${tight ? R1(Math.min(size, (size * vh) / vw)) : size}" preserveAspectRatio="xMidYMax meet">${out.join('')}</svg>`;
 }
 
 // Картинка вида изделия из каталога (кэш: одна на вид и размер)

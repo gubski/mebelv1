@@ -22,7 +22,7 @@ Wardrobe 2000 × 2400 × 600, two sections, one divider in the middle.
 - Standard B is saved again with a plinth of 120 instead of 100. The product stays at **100** and shows "version 1, a newer version exists". After "Update" it is **120**.
 - A plinth of 70 typed by hand stays **70** when a standard is applied, and the app says so.
 
-## 2. Sliding wardrobe — sizes pass, checks to build
+## 2. Sliding wardrobe — passes in code tests, final run at the end of the stage
 
 Doors overlap by 30 mm. Door width = (width + 30 × (doors − 1)) ÷ doors.
 
@@ -79,13 +79,13 @@ A joint 600 mm long, 50 mm from each end.
 - The change can be applied to one joint, to all alike or to the whole product, with the number of joints shown first.
 - Holes in both parts, the hardware list and the price follow.
 
-## 6. Hinges by height and weight — to build
+## 6. Hinges by height and weight — passes in code tests, final run at the end of the stage
 
 Door 1500 × 600 × 18, density 750 kg/m³: 1.5 × 0.6 × 0.018 × 750 = **12.15 kg**.
 
 - By height, 3 hinges are enough. By weight (typical: up to 6 kg 2, up to 12 kg 3, up to 17 kg 4, up to 22 kg 5) it needs **4**. The app takes the larger number and says why.
 
-## 7. Linked block — to build
+## 7. Linked block — passes in code tests, final run at the end of the stage
 
 A block with 3 drawers is placed in 4 openings: **12** drawers.
 
@@ -104,7 +104,7 @@ Cabinet 1000 wide, 2400 high on the left and 1800 on the right, 18 mm board.
 
 - Angle of the top: arctan(600 ÷ 1000) = **30.96°**. Length along the slope: √(1000² + 600²) = **1166.19 mm**.
 
-## 10. Doors and drawers that hit something — to build
+## 10. Doors and drawers that hit something — passes in code tests, final run at the end of the stage
 
 - A 600 mm wide door in a corner opens into a cabinet that stands 400 mm away. The app names both parts and offers to hinge the door on the other side or add a filler strip.
 

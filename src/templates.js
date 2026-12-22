@@ -12,10 +12,11 @@ import { build } from './rules.js';
 import { thickAx } from './joints.js';
 import { opRings, sizeHV } from './machine.js';
 import { fitOps } from './fittings.js';
+import { swapFill } from './blocks.js';
 
 const clone = (x) => JSON.parse(JSON.stringify(x));
 const R = Math.round;
-export const TPL_KINDS = { piece: 'Изделие', section: 'Секция', block: 'Блок деталей', ops: 'Присадка' };
+export const TPL_KINDS = { piece: 'Изделие', section: 'Секция', block: 'Блок деталей', ops: 'Присадка', fill: 'Наполнение' };
 // Присадка: все отверстия, вырезы и фурнитура одной детали — потом ставятся на другую
 export function opsTpl(m, key, p) {
   const ops = m.ops?.[key] || [], fits = (m.fit || []).filter((f) => f.key === key), ax = thickAx(p);
@@ -78,6 +79,11 @@ export function insertBlock(m, built, t, at = null) {
 // Готовые детали шаблона — для картинки и размеров в карточке. → { parts, W, H, D }
 export function tplParts(t) {
   if (t.kind === 'ops') { const [H, V] = sizeHV(t.ax, t.box), m = migrate({ ...clone(BLANK), type: 'free', kind: 'free', W: H, H: V, D: 18, sections: [], free: [{ id: 'p', name: 'Панель', mat: 'body', ax: 'z', box: [0, 0, 0, H, V, 18], edges: [0, 0, 0, 0], role: 'panel' }], ops: { p: clone(t.ops) }, fit: t.fits.map((f, i) => ({ ...clone(f), id: `h${i}`, key: 'p' })) }); normalizeFree(m); return { parts: build(m).parts, W: R(H), H: R(V), D: R(t.box[3 + t.ax]) }; }
+  if (t.kind === 'fill') {
+    const m = migrate({ ...clone(BLANK), W: t.W + 2 * t.t, H: t.level === 'sec' ? t.H + 100 : t.H + 2 * t.t, D: t.D, rules: { t: t.t, ...(t.level === 'sec' ? {} : { base: 'none' }) }, sections: [{ id: 's', w: t.W, leaves: 1, comps: [{ id: 'c', h: t.H, fill: 'none', drawers: 0, front: 'open' }] }] });
+    swapFill(m, t.level === 'sec' ? 's0' : 's0-c0', clone(t.g), []); solve(m);
+    return { parts: build(m).parts, W: R(m.W), H: R(m.H), D: R(m.D) };
+  }
   const m = t.kind === 'piece' ? pieceFrom(t) : t.kind === 'section'
     ? migrate({ ...clone(BLANK), W: t.W + 2 * t.t, H: t.H, D: t.D, rules: { t: t.t }, sections: [clone(t.sec)], ...(t.mats ? { myMats: clone(t.mats) } : {}), ...Object.fromEntries(KEEP.filter((f) => t.keep?.[f]).map((f) => [f, clone(t.keep[f])])) })
     : migrate({ ...clone(BLANK), type: 'free', kind: 'free', W: t.W, H: t.H, D: t.D, sections: [], free: t.clip.items.map((q) => ({ ...clone(q.fp), id: newId('f') })) });
@@ -89,6 +95,7 @@ const BLANK = { name: 'Шаблон', type: 'cabinet', kind: 'wardrobe', W: 600,
 
 export function checkTpl(t) {
   if (t?.kind === 'piece' && t.m) return true;
+  if (t?.kind === 'fill') return !!t.g?.fill && (t.level === 'comp' || (t.level === 'sec' && t.g.fill.comps?.length > 0));
   if (t?.kind === 'section' && t.sec?.comps?.length) return true;
   if (t?.kind === 'ops' && Array.isArray(t.ops) && Array.isArray(t.fits) && t.box?.length === 6) return t.ops.length + t.fits.length > 0;
   return t?.kind === 'block' && t.clip?.format === 'mebel3d-clip' && t.clip.items?.length > 0;

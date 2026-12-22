@@ -2112,3 +2112,24 @@ body.pres .v3-ov,body.pres .nav-help{display:none}
 @media (max-height:780px){#asm .tb-v .tb-ic{height:36px}#asm .tb-v .tb-ic>span{display:none}#asm .tb-v .tb-ic{width:38px}.tb-fly{left:58px}}
 @media (max-width:720px){.valbar.near,.rsel-bar{left:8px!important;right:8px;top:auto!important;bottom:70px;max-width:none}.nav-help{right:8px;left:8px;width:auto;bottom:70px}.v3-nav{bottom:76px;right:8px}#asm .tb-v .tb-ic>span{display:none}#asm .tb-v .tb-ic{width:36px;height:34px}.tb-fly{left:56px}}
 .v3-drag .valbar.near,.v3-drag .rsel-bar,.v3-drag .v3-knob:not(.on){opacity:0;pointer-events:none}
+/* связанные блоки, замена наполнения, шкаф по вопросам */
+.bkc{display:grid;gap:8px;padding:10px 12px;border:1px solid var(--line);border-radius:12px;margin:4px 0 10px}
+.bkc>b{font-weight:600}.bkc>small{color:var(--ink2);line-height:1.4}.bkc .row2,.ins .bkc .row2{margin:0}
+.bkc .row2 button{font-size:12.5px;min-height:32px;padding:4px 8px;line-height:1.2}
+.blkform fieldset{border:0;padding:0;margin:0;display:grid;gap:6px}.blkform legend{font-weight:600;padding:0;margin-bottom:4px}
+.ck{display:flex!important;align-items:flex-start;gap:9px;min-height:28px;cursor:pointer}.ck input{width:16px;height:16px;margin:2px 0 0;flex:none}.ck small{display:block;color:var(--ink2);font-size:12px}
+.blk-pl{display:grid;grid-template-columns:1fr 1fr;gap:4px 14px;max-height:230px;overflow:auto}
+.swp-k{display:flex;gap:22px;flex-wrap:wrap}
+.wz{display:grid;grid-template-columns:minmax(0,1fr) 440px;gap:26px;min-height:430px}
+.wz-l{display:flex;flex-direction:column;gap:18px;min-width:0}.wz-p{flex:1;display:grid;gap:14px;align-content:start}
+.wz-steps{display:flex;gap:6px;flex-wrap:wrap}.wz-steps button{border:0;background:none;color:var(--ink2);padding:6px 10px;border-radius:9px;min-height:34px}.wz-steps button[aria-current=true]{background:var(--acc2);color:var(--ink);font-weight:600}
+.wz-seg{display:grid;grid-auto-flow:column;grid-auto-columns:1fr;gap:8px}.wz-seg button{display:grid;gap:3px;text-align:left;padding:12px 14px;border-radius:12px;align-content:start;justify-items:start}.wz-seg small{color:var(--ink2);font-weight:400;line-height:1.3}
+.wz-seg button[aria-checked=true],.wz-col button[aria-pressed=true]{border-color:var(--acc);box-shadow:inset 0 0 0 1px var(--acc)}
+.wz-3{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}.wz-3 label{display:grid;gap:5px;font-size:13px;color:var(--ink2)}
+.wz-need{display:grid}.wz-need>div{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:9px 0;border-bottom:1px solid var(--line)}.wz-need small{display:block;color:var(--ink2)}
+.wz-st{display:flex;align-items:center;gap:4px}.wz-st button{width:34px;height:34px;padding:0;justify-content:center;font-size:17px}.wz-st output{width:30px;text-align:center;font:500 15px var(--mono)}
+.wz-col{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:6px}.wz-fr{grid-template-columns:repeat(5,minmax(0,1fr))}.wz-col button{display:grid;gap:5px;justify-items:center;padding:6px 4px;min-width:0;font-size:11.5px;line-height:1.2;align-content:start}.wz-col i{width:100%;height:24px;border-radius:7px;border:1px solid var(--line)}
+.wz-r{background:var(--bg);border-radius:14px;padding:18px;display:flex;flex-direction:column;gap:12px;align-items:center;justify-content:center}
+.wz-pics{display:flex;gap:10px;align-items:flex-end;justify-content:center;width:100%}.wz-pics svg{max-width:100%;height:auto}.wz-pics figure{min-width:0}.wz-pics figure{margin:0;display:grid;gap:6px;justify-items:center}.wz-pics figcaption{font-size:12.5px;color:var(--ink2)}
+.wz-dim{font:500 14px var(--mono);margin:0}.wz-warn{width:100%;background:var(--paper);border:1px solid var(--line);border-left:3px solid #C98A3B;border-radius:10px;padding:9px 12px;display:grid;gap:8px}.wz-warn p{margin:0;font-size:13px;line-height:1.4}
+@media(max-width:860px){.wz{grid-template-columns:1fr}.wz-seg{grid-auto-flow:row}.blk-pl{grid-template-columns:1fr}}

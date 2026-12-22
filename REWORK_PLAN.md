@@ -85,7 +85,7 @@ A Google One subscription normally does not include access for other programs. T
 | Batch 2 | Custom outline and joint editor | Built |
 | Hardware | Blum part numbers by rules, own catalogues (PDF, Excel, CSV), hardware list to download | Built |
 | Batch 3 | Kitchens: set level, corner units, cut-outs, appliances, sloped ceiling | Done |
-| Batch 4 | Linked blocks, wizard, doors that hit something, hinges by weight | |
+| Batch 4 | Linked blocks, wizard, doors that hit something, hinges by weight | Built |
 | Batch 5 | Drawings with sections, purchase list, version history, export, section cut in 3D | |
 | End of Stage 2 | All tests from `STAGE2_TESTS.md` in the running app | |
 | Then | One full path: sketch → constructor → room → picture → parts list | |

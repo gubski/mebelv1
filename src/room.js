@@ -15,17 +15,19 @@ import { connectors } from './kitchen.js';
 import { inheritSet, kitOf } from './roomset.js';
 import { assetY } from './packs.js';
 import { check } from './checks.js';
+import { blockOf, movers } from './swing.js';
 
 const R = Math.round;
 
 // ---------- Техника и чужая мебель: просто габаритные коробки (в раскрой не идут) ----------
 // front: true — встраиваемая, нужен свой фасад (идёт в раскрой как «Фасад …»).
 export const APPLIANCES = {
-  fridge: { name: 'Холодильник', W: 600, H: 1850, D: 650, color: '#e9ecef', level: 'floor', cat: 'Техника' },
+  // open: что открывается — flap (вниз, мм вперёд), swing (дверь в сторону)
+  fridge: { open: 'swing', name: 'Холодильник', W: 600, H: 1850, D: 650, color: '#e9ecef', level: 'floor', cat: 'Техника' },
   fridgeBig: { name: 'Холодильник side-by-side', W: 910, H: 1780, D: 720, color: '#c9ccd1', level: 'floor', cat: 'Техника' },
-  dishwasher45: { name: 'Посудомойка 45 (встраиваемая)', W: 450, H: 815, D: 560, color: '#d7dade', level: 'floor', front: true, cat: 'Техника' },
-  dishwasher60: { name: 'Посудомойка 60 (встраиваемая)', W: 600, H: 815, D: 560, color: '#d7dade', level: 'floor', front: true, cat: 'Техника' },
-  stove: { name: 'Плита отдельностоящая', W: 600, H: 850, D: 600, color: '#d2d5d9', level: 'floor', cat: 'Техника' },
+  dishwasher45: { open: 680, name: 'Посудомойка 45 (встраиваемая)', W: 450, H: 815, D: 560, color: '#d7dade', level: 'floor', front: true, cat: 'Техника' },
+  dishwasher60: { open: 680, name: 'Посудомойка 60 (встраиваемая)', W: 600, H: 815, D: 560, color: '#d7dade', level: 'floor', front: true, cat: 'Техника' },
+  stove: { open: 450, name: 'Плита отдельностоящая', W: 600, H: 850, D: 600, color: '#d2d5d9', level: 'floor', cat: 'Техника' },
   hood: { name: 'Вытяжка', W: 600, H: 400, D: 320, color: '#b8bcc2', level: 'wall', y: 1500, cat: 'Техника' },
   washer: { name: 'Стиральная машина', W: 600, H: 850, D: 550, color: '#f1f2f4', level: 'floor', cat: 'Техника' },
   dryer: { name: 'Сушильная машина', W: 600, H: 850, D: 600, color: '#f1f2f4', level: 'floor', cat: 'Техника' },
@@ -436,7 +438,7 @@ function runs(R0, items) {
     for (const e of items) {
       if (e.it.wall === 'free' || !(e.it.underTop || (e.it.a && APPLIANCES[e.it.a]?.front)) || isDiag(e.it)) continue;
       const D = e.m ? armDepth({ ...e.m, D: e.m.D }) : e.it.D, c = isTwoWalls(e.it) && cornerAt(R0, e.it);
-      if (e.it.wall === w) { const [u0, u1] = spanOf(e.it); row.push({ e, u0, u1, D: isTwoWalls(e.it) ? D : dimsOf(e.it).D }); }
+      if (e.it.wall === w) { let [u0, u1] = spanOf(e.it); const s = stripOf(R0, e.it); if (s) { if (s.side === 'l') u0 -= s.w; else u1 += s.w; } row.push({ e, u0, u1, D: isTwoWalls(e.it) ? D : dimsOf(e.it).D }); }
       if (c && c.wall === w) row.push({ e, u0: c.u0, u1: c.u1, D, ghost: true });
     }
     row.sort((a, b) => a.u0 - b.u0);
@@ -572,8 +574,26 @@ export function cornerGaps(R0, items) {
   }
   return out;
 }
+// Доборная планка сбоку модуля (it.fil = { side:'l'|'r', w }): место, чтобы открылась дверь. Настоящая ширина — сколько там свободно.
+export function stripOf(R0, it) {
+  const f = it.fil; if (!f || it.wall === 'free' || !(f.w >= 10)) return null;
+  const [u0, u1] = spanOf(it), L = wallLen(R0, it.wall), D = dimsOf(it).D, y0 = it.y || 0;
+  let w = Math.min(f.w, f.side === 'l' ? u0 : L - u1);
+  for (const o of R0.items) {
+    if (o === it || w < 10) continue;
+    const boxes = solidBoxes(R0, o), hit = (v) => { const p = placeOf(R0, { ...it, m: null, W: v, H: 0, D, u: f.side === 'l' ? u0 - v : u1 }), b = xfBox([0, y0 + 50, D - 30, v, 60, 30], [p.O[0], 0, p.O[2]], p.r); return boxes.some((q) => overlap(q, b, 0.6)); };
+    if (!hit(w)) continue;
+    let lo = 0, hi = w; while (hi - lo > 0.5) { const c = (lo + hi) / 2; if (hit(c)) hi = c; else lo = c; } w = Math.floor(lo);
+  }
+  return w >= 10 ? { side: f.side, w } : null;
+}
 function fillers(R0, items, parts) {
   const dec = decorInfo(R0.decor.front) || decorInfo('white'), ev = R0.rules.edgeVisible;
+  for (const e of items) {
+    const it = e.it, s = stripOf(R0, it); if (!s) continue;
+    const P0 = it.m ? (it.m.rules.base === 'none' ? 0 : it.m.rules.base === 'legs' ? it.m.rules.legH : it.m.rules.plinth || 0) : R0.plinth.h, D = dimsOf(it).D, H = dimsOf(it).H - P0 - 3, w = s.w - 3, u = (s.side === 'l' ? spanOf(it)[0] - s.w : spanOf(it)[1]) + 1.5, pl = placeOf(R0, { wall: it.wall, u, y: it.y || 0, W: w, H: 0, D }), key = `room:strip-${it.id}`;
+    parts.push({ id: key, key, key0: key, item: null, module: itemName(it), name: 'Планка доборная', group: 'Фасады', mat: 'front', L: R(H), Wd: R(w * 10) / 10, T: 18, edges: [ev, ev, ev, ev], box: xfBox([0, P0 + 1.5, D, w, H, 18], pl.O, pl.r), decor: dec.key, decorName: dec.name, color: dec.color, texture: dec.texture || null, note: 'сбоку модуля, чтобы открывались двери и ящики' });
+  }
   for (const g of cornerGaps(R0, items)) {
     if (g.gap < 10 || g.gap > 150) continue;
     const it = g.next.it, L = wallLen(R0, g.wall), P0 = it.m ? (it.m.rules.base === 'none' ? 0 : it.m.rules.legH) : R0.plinth.h, D = dimsOf(it).D;
@@ -611,6 +631,81 @@ function hobEdge(R0, es, hb, add) {
     } }] : [];
     add({ id: `hob-edge-${h.id}-${side}`, text: `Варочная у края столешницы: ${side === 'l' ? 'слева' : 'справа'} ${R(Math.max(0, gap))} мм.`, why: 'Нужно от 300 мм с каждой стороны: у открытого края ручку сковороды задевают, у стены жар и копоть портят отделку.', items: [h.id], fixes });
   }
+}
+
+// ---------- Что мешает открыть ----------
+const MOVABLE = new Set(['chair', 'armchair', 'hood', 'mirror', 'tvSet']);
+const openersOf = (e) => {
+  const it = e.it, { W, H, D } = dimsOf(it), o = APPLIANCES[it.a]?.open;
+  if (e.built) return e.m.type === 'corner' && cornerOf(e.m).k === 'L' ? [] : movers(e.m, e.built.parts);
+  if (o === 'swing') return [{ kind: 'swing', either: true, key: 'front', name: 'Дверь', c: [W / 2, D - 20], w: W, T: 40, a: 0, hinge: 'l', y0: 0, y1: H, out: 0 }];
+  return o ? [{ kind: 'pull', key: 'front', name: 'Дверца', x0: 10, x1: W - 10, z: D, need: o, y0: 100, y1: H, out: 0 }] : [];
+};
+// препятствия для элемента: соседи (с их фасадами) и стены
+function obstacles(R0, es, id) {
+  const { W, H, D } = R0.room, T = 500, out = [];
+  for (const [w, box] of [['b', [-T, 0, -T, W + 2 * T, H, T]], ['f', [-T, 0, D, W + 2 * T, H, T]], ['l', [-T, 0, -T, T, H, D + 2 * T]], ['r', [W, 0, -T, T, H, D + 2 * T]]]) out.push({ wall: w, box });
+  for (const o of es) {
+    if (o.it.id === id || o.it.asset || MOVABLE.has(o.it.a)) continue;
+    for (const box of solidBoxes(R0, o.it)) out.push({ it: o.it, box });
+    const pl = placeOf(R0, o.it);
+    for (const p of o.built?.parts || []) if (p.group === 'Фасады' && !p.tilt) out.push({ it: o.it, box: xfBox(p.box, pl.O, pl.r) });
+  }
+  return out;
+}
+const blockedBy = (R0, it, ms, obs) => {
+  const pl = placeOf(R0, it), y = it.y || 0, to = (x, z) => { const q = xf([x, 0, z], pl.O, pl.r); return [q[0], q[2]]; };
+  return ms.map((q) => { const g = { ...q, y0: q.y0 + y, y1: q.y1 + y }, r = blockOf(g, to, obs); return r && q.either && !blockOf({ ...g, hinge: 'r' }, to, obs) ? null : r && { q, ...r }; }).filter(Boolean);
+};
+// Сдвинуть модуль на s мм вдоль стены вместе со стоящими вплотную соседями. → false, если некуда
+function pushRow(R0, id, s) {
+  const it = R0.items.find((x) => x.id === id), move = [it], L = wallLen(R0, it.wall);
+  const row = R0.items.filter((x) => x.wall === it.wall && x !== it && x.level === it.level && Math.abs((x.y || 0) - (it.y || 0)) < 5);
+  for (let i = 0; i < move.length; i++) for (const x of row) {
+    if (move.includes(x)) continue;
+    const [a0, a1] = spanOf(move[i]), [b0, b1] = spanOf(x);
+    if (s > 0 ? b0 >= a1 - 1 && b0 < a1 + s : b1 <= a0 + 1 && b1 > a0 + s) { if (isCorner(x)) return false; move.push(x); }
+  }
+  for (const x of move) x.u = (x.u || 0) + s;
+  if (move.some((x) => x.u < -0.5 || spanOf(x)[1] > L + 0.5)) return false;
+  return !move.some((x) => R0.items.some((o) => !move.includes(o) && boxesHit(solidBoxes(R0, x), solidBoxes(R0, o), 2))
+    || R0.openings.some((o) => o.wall === x.wall && o.kind !== 'window' && o.u < spanOf(x)[1] - 1 && o.u + o.w > spanOf(x)[0] + 1));
+}
+const lite = (R0) => ({ ...R0, items: R0.items.map((x) => ({ ...x })) });
+function checkSwing(R0, es, add) {
+  const done = new Set();
+  for (const e of es) {
+    const it = e.it, ms = openersOf(e); if (!ms.length || it.asset) continue;
+    const bad = blockedBy(R0, it, ms, obstacles(R0, es, it.id)); if (!bad.length) continue;
+    const by = new Map();
+    for (const x of bad) { const k = x.by.it ? x.by.it.id : `wall-${x.by.wall}`; by.set(k, [...(by.get(k) || []), x]); }
+    for (const [k, list] of by) {
+      const w = list.reduce((a, x) => (x.free / x.need < a.free / a.need ? x : a)), door = w.q.kind === 'swing', o = w.by.it, fixes = [];
+      const what = w.q.key === 'front' ? (door ? 'дверь' : 'дверца') : door || w.q.name === 'Дверь' ? 'дверь' : 'ящик';
+      // петли с другой стороны
+      const cfgKey = w.q.key, single = door && e.m?.type === 'cabinet' && list.length === 1 && !/-door\d+-[1-9]/.test(cfgKey) && !ms.some((q) => q.key === cfgKey.replace(/-0$/, '-1'));
+      const flip = w.q.hinge === 'l' ? 'r' : 'l';
+      if (single && !blockedBy(R0, it, [{ ...w.q, hinge: flip }], obstacles(R0, es, it.id)).length) fixes.push({ label: 'Петли с другой стороны', apply: (R1) => { const t = R1.items.find((x) => x.id === it.id); (t.m.doorCfg ||= {})[cfgKey] = { ...(t.m.doorCfg[cfgKey] || {}), hinge: flip }; } });
+      // отодвинуть и закрыть планкой
+      if (it.wall !== 'free' && !isCorner(it)) {
+        let hit = null;
+        for (let s = 10; s <= 200 && !hit; s += 10) for (const d of [1, -1]) {
+          const R1 = lite(R0); if (!pushRow(R1, it.id, s * d)) continue;
+          const t = R1.items.find((x) => x.id === it.id), e1 = es.map((x) => ({ ...x, it: R1.items.find((q) => q.id === x.it.id) }));
+          if (!blockedBy(R1, t, ms, obstacles(R1, e1, it.id)).length) {
+            // планка нужна, только если она закрывает щель целиком (до соседа или стены)
+            t.fil = { side: d > 0 ? 'l' : 'r', w: 201 }; const g = stripOf(R1, t); hit = [s, d, g && g.w <= 200 ? g.w : 0]; break;
+          }
+        }
+        if (hit) { const [s, d, w] = hit; fixes.push({ label: `Отодвинуть на ${s} мм${w ? ' и поставить планку' : ''}`, apply: (R1) => { if (pushRow(R1, it.id, s * d) && w) R1.items.find((x) => x.id === it.id).fil = { side: d > 0 ? 'l' : 'r', w }; } }); }
+      }
+      done.add(`${it.id}|${k}`);
+      add({ id: `swing-${it.id}-${k}`, level: w.free < w.need / 2 ? 'error' : 'warn', items: [it.id, ...(o ? [o.id] : [])], fixes,
+        text: `«${itemName(it)}»: ${what} ${door ? `открывается только на ${R(w.free)}°` : `выходит только на ${R(w.free)} мм из ${R(w.need)}`} — мешает ${o ? `«${itemName(o)}»` : WALLS[w.by.wall].toLowerCase()}.`,
+        why: door ? 'Дверь должна открываться хотя бы на 85–90°, иначе ящики и полки за ней не достать.' : 'Ящик или дверца должны выходить полностью.' });
+    }
+  }
+  return done;
 }
 
 export function checkRoom(R0, b) {
@@ -652,12 +747,13 @@ export function checkRoom(R0, b) {
   }
   kitchenRows(R0, b, add);
   // проходы: перед модулем у стены должно быть ≥ 700 мм (кухня ≥ 900) до другого предмета
+  const swing = checkSwing(R0, es, add);
   const need = R0.roomType === 'kitchen' ? 900 : 700;
   for (const e of es) {
     if (e.it.wall === 'free' || (e.it.level === 'wall') || isTwoWalls(e.it)) continue;
     const zone = frontZone(e, need);
     for (const o of es) {
-      if (o === e || o.it.level === 'wall' || !overlap(zone, o.box, 1)) continue;
+      if (o === e || o.it.level === 'wall' || !overlap(zone, o.box, 1) || swing.has(`${e.it.id}|${o.it.id}`)) continue;
       const gap = gapBetween(e, o);
       add({ id: `pass-${e.it.id}-${o.it.id}`, text: `Тесно перед «${itemName(e.it)}»: до «${itemName(o.it)}» ${R(gap)} мм.`, why: `Чтобы открыть двери и ящики и пройти, нужно от ${need} мм.`, items: [e.it.id, o.it.id] });
     }
