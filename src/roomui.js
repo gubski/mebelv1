@@ -5,7 +5,7 @@
 import { createNavHelp } from './navhelp.js';
 import { cornerOf, cornerTop, mirrorPts } from './corner.js';
 import { SCOPES, applySet, countOf, fieldOf, kitOf, markOwn, ownOf, planSet, scopesOf, setFields, setValue } from './roomset.js';
-import { ROOM_TYPES, APPLIANCES, OPENINGS, wallName, wallOf, quadOf, intoNiche, newRoom, nextSpot, addItem, dimsOf, itemName, wallLen, spanOf, placeOf, xf, xfBox, itemBox, itemFrom, isFlat, moveItem, roomFloor, eggerFloors, applyRoomStyle, ROOM_STYLE0, cutOf } from './room.js';
+import { ROOM_TYPES, APPLIANCES, OPENINGS, wallName, wallOf, quadOf, intoNiche, newRoom, nextSpot, addItem, dimsOf, itemName, wallLen, spanOf, placeOf, xf, xfBox, itemBox, itemFrom, isFlat, moveItem, roomFloor, eggerFloors, applyRoomStyle, ROOM_STYLE0, cutOf, stackOn, stackWhy } from './room.js';
 import { newId, PRODUCTS, CATEGORIES, splitFinish, FRONT_STYLES, HANDLES } from './model.js';
 import { styleHtml, hwSysHtml } from './styleui.js';
 import { decorInfo } from './rules.js';
@@ -387,6 +387,7 @@ export function createRoomUI({ host, get, commit, tpl, onEdit, onSelect, notify,
       <div class="rtogs"><label><input type="checkbox" data-ritf="free" ${free ? 'checked' : ''}> Не у стены</label>${it.m && it.level !== 'wall' && RM.roomType === 'kitchen' ? `<label><input type="checkbox" data-ritf="sink" ${it.sink ? 'checked' : ''}> Мойка</label><label><input type="checkbox" data-ritf="hob" ${it.hob ? 'checked' : ''}> Варочная</label>` : ''}</div>
       ${cutOf(it) && it.underTop ? `${cap(it.sink ? 'Вырез под мойку' : 'Вырез под варочную')}<div class="ins-grid2"><label>Ширина выреза<input type="number" data-rcut="w" value="${R(cutOf(it).w)}"></label><label>Глубина выреза<input type="number" data-rcut="h" value="${R(cutOf(it).h)}"></label></div>${cutOf(it).typical ? '<p class="hint">Размер типовой. Впишите размер из паспорта вашей модели.</p>' : ''}` : ''}
       ${th && Object.keys(thingOf(th).k || {}).length ? `${cap('Цвета и материалы')}${slotsHtml(thingColors(th, it.c), 'data-rs', st.slots)}` : ''}
+      ${it.m?.type === 'cabinet' && it.m.H + (it.y || 0) >= 1800 && !stackWhy(RM, it) ? '<div class="row2"><button data-ra="stack" title="Встанет сверху с той же шириной, глубиной и цветом; модули стянутся болтами">+ Антресоль сверху</button></div>' : ''}
       ${it.m ? '' : swapHtml(it, th)}
       ${it.m ? `${cap('Фасады всех модулей')}${matCard(RM, 'front', 'Фасады')}${styleCard(RM)}` : ''}`;
   }
@@ -476,6 +477,7 @@ export function createRoomUI({ host, get, commit, tpl, onEdit, onSelect, notify,
     if (a === 'niche-fit') commit((RM) => { const it = item(RM, id); intoNiche(RM, it, it.niche, { fit: true }); });
     if (a === 'del') { commit((RM) => { RM.items = RM.items.filter((x) => x.id !== id); }); if (id === sel) onSelect(null); }
     if (a === 'edit') onEdit(id);
+    if (a === 'stack') { let n = null; commit((RM) => { n = stackOn(RM, id); if (n) onSelect(n.id); }); if (!n) notify(stackWhy(RM, item(RM, id)) || 'Антресоль здесь не встанет.'); }
     if (a === 'dup') commit((RM) => { onSelect(copyItem(RM, item(RM, id)).id); });
     if (a === 'mv-l' || a === 'mv-r') commit((RM) => swapNeighbour(RM, item(RM, id), a === 'mv-l' ? -1 : 1));
     if (a === 'to-wall') commit((RM) => { const it = item(RM, id); delete it.niche; Object.assign(it, nextSpot(RM, it, t.dataset.w)); });

@@ -458,6 +458,23 @@ function freeFloorSpot(R0, it) {
   return false;
 }
 
+// Антресоль на выбранный шкаф: та же ширина, глубина, деление на секции и вид; высота — до потолка. Стяжки ставит connectors().
+// null — ставить можно; иначе почему нельзя
+export function stackWhy(R0, it) {
+  if (it?.m?.type !== 'cabinet' || it.m.island || it.m.slope || it.niche) return 'Антресоль ставится на прямой шкаф с ровным верхом.';
+  if (it.underTop || it.m.rules.top !== 'panel') return 'Сверху столешница или карниз — антресоль на них не ставят.';
+  const top = (it.y || 0) + it.m.H, b = itemBox(R0, it); if (R0.room.H - top - 20 < 250) return 'До потолка меньше 270 мм — антресоль не поместится.';
+  const up = [b[0] + 5, top + 5, b[2] + 5, b[3] - 10, 240, b[5] - 10]; if ([...R0.items.filter((x) => x !== it && !isFlat(x)).map((x) => itemBox(R0, x)), ...fixedOf(R0).map((x) => x.box)].some((o) => overlap(o, up, 0.6))) return 'Над шкафом уже что-то стоит.';
+  return null;
+}
+export function stackOn(R0, id) {
+  const it = R0.items.find((x) => x.id === id); if (!it || stackWhy(R0, it)) return null;
+  const y = (it.y || 0) + it.m.H, m = newProduct('antresol', { W: it.m.W, H: Math.min(700, Math.floor((R0.room.H - y - 20) / 10) * 10), D: it.m.D, body: it.m.decor.body, front: it.m.decor.front });
+  m.sections = it.m.sections.map((s) => { const q = JSON.parse(JSON.stringify(m.sections[0])); delete q.fixed; return { ...q, w: s.w, leaves: s.w > 620 ? 2 : 1, ...(s.stepF ? { stepF: s.stepF } : {}) }; });
+  m.style = { ...it.m.style }; m.rules.t = it.m.rules.t; m.rules.tFront = it.m.rules.tFront; solve(m);
+  const n = { id: newId('i'), name: null, wall: it.wall, u: it.u, y, level: 'wall', m, ...(it.wall === 'free' ? { cx: it.cx, cz: it.cz, rot: it.rot } : {}) };
+  R0.items.push(n); R0.cur = n.id; return n;
+}
 // Стиль всех модулей помещения (R.style {front, handle, handleColor}): ручки — всем; вид фасада — кроме модулей,
 // у которых он задан в каталоге (витрина, навесной со стеклом).
 export function applyRoomStyle(m, st) {

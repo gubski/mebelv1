@@ -134,7 +134,7 @@ function autoPlace(m, built) {
       const y = dy + y0;
       if (vp && !fold2) {
         const s = rgt ? -1 : 1, face = rgt ? vp.box[0] : vp.box[0] + vp.box[3]; // пласть стойки внутри проёма двери
-        const front = vp.box[2] + vp.box[5];
+        const front = dp.fc ? Math.min(dp.box[2], vp.box[2] + vp.box[5]) : vp.box[2] + vp.box[5];
         put({ name, label: 'Петля', key: dp.key, where: lc(dp.name), mat: 'nickel', prims: cupPrims(cupX, y, dz, s) });
         put({ name: PN(), label: 'Плечо и планка петли', key: null, where: lc(vp.name), mat: 'nickel', count: false, prims: armPrims(face, s, y, front, dz, cupX) });
       } else put({ name, label: 'Петля', key: dp.key, where: lc(dp.name), mat: 'nickel', prims: cupPrims(cupX, y, dz, cupX > dx + dw / 2 ? -1 : 1) });

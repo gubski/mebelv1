@@ -91,7 +91,7 @@ const partsT = (m, list, pre) => list.reduce((a, s, i) => a + (i ? partT(m, `${p
 export const innerWidth = (m) => cabW(m) - partT(m, 'side-l') - partT(m, 'side-r') - partsT(m, m.sections, '');
 // Высота основания (цоколь или опоры) и столешницы над корпусом.
 export const baseH = (m) => (m.rules.base === 'plinth' ? m.rules.plinth : ['legs', 'clip', 'wheels'].includes(m.rules.base) ? m.rules.legH : 0);
-export const topH = (m) => (m.rules.top === 'countertop' ? m.rules.topT : 0);
+export const topH = (m) => { const r = m.rules, plain = m.type === 'corner' || m.island; return r.top === 'countertop' ? r.topT : plain ? 0 : r.top === 'cornice' ? r.t : r.top === 'fascia' ? Math.max(20, +r.fasciaH || 80) : 0; };
 const shelvesT = (m, sec, pre) => sec.comps.reduce((a, c, i) => a + (i < sec.comps.length - 1 ? shelfT(m, pre, i) : 0), 0);
 export const innerHeight = (m, sec) => m.H - baseH(m) - topH(m) - partT(m, 'top') - partT(m, 'bottom') - shelvesT(m, sec, `s${m.sections.indexOf(sec)}`);
 export const sizeVars = (m) => ({ W: m.W, H: m.H, D: m.D, t: m.rules.t, thickness: m.rules.t, tFront: m.rules.tFront, plinth: baseH(m), gap: m.rules.gap, sideHeight: m.H - topH(m) });
@@ -160,4 +160,9 @@ export function setNodeSize(m, k, v, fix = true) {
   const q = /^s(\d+)(?:-c(\d+))?$/.exec(k);
   if (q) return w ? setSectionWidth(m, +q[1], v) : setCompHeight(m, +q[1], +q[2], v);
   it[w ? 'w' : 'h'] = v; return solve(m, w ? { section: it.id } : { comp: it.id });
+}
+// Где столешница есть под вырезом q {x, w}: [от стены, до переда] с учётом ступеней секций (step — сзади, stepF — спереди)
+export function topDepth(m, q, D = m.D + (+m.rules.topOverFront || 0)) {
+  const S = openings(m).filter((o) => !o.depth && o.ci === 0 && o.x0 - 20 < q.x + q.w / 2 && o.x1 + 20 > q.x - q.w / 2).map((o) => m.sections[+/^s(\d+)/.exec(o.node)[1]] || {}), slide = m.rules.doors === 'slide';
+  return [Math.max(0, ...S.map((s) => +s.step || 0)), D - Math.max(0, ...S.map((s) => (slide ? 0 : +s.stepF || 0)))];
 }

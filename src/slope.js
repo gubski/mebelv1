@@ -11,6 +11,8 @@ export const slopeOn = (m) => !!(m.slope?.h > 0 && m.type === 'cabinet' && !m.is
 export function slopeWhy(m) {
   if (m.type !== 'cabinet' || m.island) return 'Скат делается только у прямых шкафов.';
   if (m.rules.top === 'countertop') return 'Со столешницей сверху ската не бывает — поставьте крышу «вровень с корпусом».';
+  if (['cornice', 'fascia'].includes(m.rules.top)) return 'С карнизом сверху ската не бывает — выберите верх «Крыша ЛДСП».';
+  if (m.sections.some((s) => s.stepF > 0)) return 'Скат делается, когда все секции одной глубины спереди.';
   if (m.rules.doors === 'slide') return 'Двери-купе под скат не встают: нужны распашные.';
   return null;
 }

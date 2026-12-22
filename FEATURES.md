@@ -9,7 +9,7 @@ Status of every feature from the task list, judged by what the code does. The ID
 | Stage | Features | Done | Partial | Missing |
 |---|---|---|---|---|
 | 1 | 85 | 85 | 0 | 0 |
-| 2 | 76 | 60 | 12 | 4 |
+| 2 | 76 | 66 | 7 | 3 |
 | 3 | 42 | 7 | 18 | 17 |
 
 ## CFG: levels and settings
@@ -42,8 +42,8 @@ Status of every feature from the task list, judged by what the code does. The ID
 | KIT-2 | 2 | done | corner.js, room.js | L-shaped, diagonal, blind and angled end units, left and right; fitted into the corner with filler strips. |
 | KIT-3 | 2 | done | rules.js, room.js | Units for appliances, air gap behind them and a vent grille in the plinth. Gaps are typical values until a real appliance model is chosen. |
 | KIT-4 | 2 | done | room.js, kitchen.js | Real worktop slabs with sink and hob cut-outs (own size possible), corner joint, splashback, end strips. |
-| KIT-5 | 2 | partial | kitchen.js | Tall units and connector bolts between cabinets. Stacking one unit on another is by hand only. |
-| KIT-6 | 2 | partial | slope.js, rules.js, corner.js | Sloped ceiling, angled end unit, section set back from the wall. Stepped depth at the front: only as two cabinets side by side. |
+| KIT-5 | 2 | done | kitchen.js, room.js | Neighbours and stacked units get connector bolts with holes in both panels; «+ Top box above» puts a matching unit on a tall cabinet |
+| KIT-6 | 2 | done | slope.js, rules.js, topui.js | Sloped top, step at the wall (pipe, duct), step at the front (one section shallower), all with notched top / bottom and correct hinges |
 | KIT-7 | 2 | done | rules.js golaCuts | Handle-free profiles with lowered fronts and cut-outs in the sides. |
 | KIT-8 | 3 | partial | model.js | Vanity units without siphon and pipe cut-outs. |
 | KIT-9 | 3 | done | rules.js buildIsland |  |
@@ -87,7 +87,7 @@ Status of every feature from the task list, judged by what the code does. The ID
 | EDT-14 | 2 | done | blocks.js, blockui.js | Same as CFG-17; undo in one step. When a closed setting is edited the app asks: all copies or only this one. |
 | EDT-15 | 2 | done | cfg.js, main.js | Lock one or several parts (key L). Any change that would move, resize or machine a locked part is stopped, with "Unlock and do it". |
 | EDT-16 | 1 | done | edit3d.js, partops.js measure | Distance with X/Y/Z, then angle, area and path. |
-| EDT-17 | 2 | missing | - |  |
+| EDT-17 | 2 | done | guides.js, edit3d.js, editui.js | Guide planes and lines: typed position, drag, snapping of parts and shelves, hide, delete |
 | EDT-18 | 1 | done | main.js pushUndo | 300 steps, separate for product and room. |
 | EDT-19 | 1 | done | partops.js deleteParts | Any part; its fasteners and holes in neighbours go with it. |
 | EDT-20 | 1 | done | editui.js openPad | For any size field, mm/cm/m and simple sums. Opens by itself on touch screens. |
@@ -178,8 +178,8 @@ Status of every feature from the task list, judged by what the code does. The ID
 | FIL-12 | 1 | done | rules.js, main.js secHtml | Fixed, adjustable, glass (glass is ordered separately, not nested on boards). |
 | FIL-13 | 1 | done | divide.js, layout.js, main.js | Number of parts, shares (1:2:1) or sizes (600; *), for sections and for shelves. |
 | FIL-14 | 1 | done | rules.js backMode | Nailed, groove, rebate. |
-| FIL-15 | 2 | partial | rules.js | Plinth only. |
-| FIL-16 | 2 | partial | rules.js, room.js | Worktop with overhang and hob cutout; no joints. |
+| FIL-15 | 2 | done | rules.js, topui.js | Cornice board, fascia to the ceiling with side returns, side filler strips to the wall (with cleats and screws) |
+| FIL-16 | 2 | done | rules.js, topui.js, checks.js | Worktop on any cabinet: overhangs, joints (automatic or typed) with bolts, sink and hob cut-outs with typed sizes, checks for edges, joints, partitions, drawers |
 
 ## MAT: materials and edge banding
 
@@ -238,7 +238,7 @@ Status of every feature from the task list, judged by what the code does. The ID
 | CHK-4 | 1 | done | verify.js | Joints without fasteners and loose parts. |
 | CHK-5 | 1 | done | verify.js | Visible raw edges, one-click banding. |
 | CHK-6 | 2 | done | swing.js, checks.js, room.js | Inner drawers behind sliding doors; doors and drawers against neighbours and walls in a room. Fixes are tried on a copy before they are offered. |
-| CHK-7 | 2 | partial | checks.js | Drawer depth, width, height. |
+| CHK-7 | 2 | done | checks.js, hwcat.js, blum.js | Runner length against the section depth, sides of different length, wrong gap, load; each with a fix |
 | CHK-8 | 2 | done | hinges.js, checks.js | Count by height and by weight, the larger wins, with the reason shown. Weight steps are typical shop practice; Blum uses its own chart. |
 | CHK-9 | 3 | done | checks.js sag |  |
 | CHK-10 | 3 | done | rules.js tipBrackets, room.js |  |

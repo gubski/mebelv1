@@ -3,13 +3,14 @@
 import * as THREE from 'three';
 import { TransformControls } from 'three/examples/jsm/controls/TransformControls.js';
 import { snapDelta, bounds, measure } from './partops.js';
+import { acrossOf, guideBoxes } from './guides.js';
 
 const AX = 'xyz', NAME = ['X', 'Y', 'Z'], COL = ['#c0504d', '#5c8a4a', '#4a78b0'];
 const f1 = (v) => String(Math.round(v * 10) / 10).replace('.', ',');
 
 export function createEdit3d({ host, renderer, scene, camera, controls, S, tip, get, onEdit = () => {}, onPick = () => {}, onLive = () => {}, panelAt = () => null, own = () => false }) {
   const st = { tool: 'sel', keys: [], snap: true, grid: 0, pivot: null, pickPivot: false, mirror: { axis: 0, at: 0, copy: true }, pts: [], hidden: new Set() };
-  const G = new THREE.Group(), hintG = new THREE.Group(); scene.add(G, hintG);
+  const G = new THREE.Group(), hintG = new THREE.Group(), guideG = new THREE.Group(); scene.add(G, hintG, guideG);
   const ray = new THREE.Raycaster(), ptr = new THREE.Vector2(), dom = renderer.domElement;
   let drag = null, ghost = null;
   // координаты: модель (мм) ↔ сцена (м)
@@ -72,7 +73,7 @@ export function createEdit3d({ host, renderer, scene, camera, controls, S, tip, 
     const q = d.map((v) => Math.round(v));
     if (!st.snap || lastEv?.ctrlKey) return { d: q, hints: [] };
     const bs = boxes(), c = bounds(bs), thr = 9 * mmPx(V([c[0], c[1], c[2]]));
-    const r = snapDelta(bs, d, [...others(), [0, 0, 0, get().m.W, get().m.H, get().m.D]], { thr, grid: st.grid, axes });
+    const r = snapDelta(bs, d, [...others(), [0, 0, 0, get().m.W, get().m.H, get().m.D], ...marks()], { thr, grid: st.grid, axes });
     return { d: r.d.map((v, i) => (r.hints.some((h) => h.axis === i) ? Math.round(v * 100) / 100 : axes.includes(i) ? Math.round(v) : 0)), hints: r.hints };
   }
   // подсказка прилипания: тонкие линии по найденной грани
@@ -82,7 +83,7 @@ export function createEdit3d({ host, renderer, scene, camera, controls, S, tip, 
     for (const h of list) {
       const [a, z] = [0, 1, 2].filter((i) => i !== h.axis), p = (u, w) => { const o = [0, 0, 0]; o[h.axis] = h.at; o[a] = u; o[z] = w; return V(o); }, e = 120;
       const [a0, a1, z0, z1] = [b[a] - e, b[a] + b[a + 3] + e, b[z] - e, b[z] + b[z + 3] + e];
-      const col = h.kind === 'середина' ? '#8a5fb0' : h.kind === 'сетка' ? '#8a8378' : '#d0803a';
+      const col = h.kind === 'разметка' ? '#2f7fa8' : h.kind === 'середина' ? '#8a5fb0' : h.kind === 'сетка' ? '#8a8378' : '#d0803a';
       hintG.add(line([p(a0, z0), p(a1, z0), p(a1, z1), p(a0, z1), p(a0, z0)], col));
     }
   }
@@ -136,8 +137,21 @@ export function createEdit3d({ host, renderer, scene, camera, controls, S, tip, 
   }
   const hitPart = (e, fronts = false) => { setRay(e); return ray.intersectObjects(get().meshes.filter((q) => q.visible && !q.userData.part.hw && q.userData.part.key && !st.hidden.has(q.userData.part.key)), false).filter((h) => !get().cut?.(h.point)).find((h) => fronts ? h.object.material.opacity > 0.05 || !h.object.material.transparent : h.object.userData.part.mat !== 'front' || st.keys.includes(h.object.userData.part.key)); };
 
+  // ---------- линии разметки ----------
+  const marks = () => (st.guides === false ? [] : guideBoxes(get().m));
+  function drawGuides() {
+    wipe(guideG); const { m } = get(); if (!active() || st.guides === false || !m.guides?.length) return;
+    const B = [m.W, m.H, m.D], e = 120, C = '#2f7fa8', dash = (p, q, on) => { const l = new THREE.Line(new THREE.BufferGeometry().setFromPoints([p, q]), new THREE.LineDashedMaterial({ color: C, dashSize: 40 * S, gapSize: 22 * S, transparent: true, opacity: on ? 1 : 0.75, depthTest: false })); l.computeLineDistances(); l.renderOrder = 18; return l; };
+    for (const g of m.guides) {
+      const on = st.guideSel === g.id;
+      if (g.k === 'line') { const [u, w] = acrossOf(g), p = (t) => { const o = [0, 0, 0]; o[g.ax] = t; o[u] = g.at; o[w] = g.at2; return V(o); }; guideG.add(dash(p(-e), p(B[g.ax] + e), on)); continue; }
+      const [u, w] = acrossOf(g), p = (x, y) => { const o = [0, 0, 0]; o[g.ax] = g.at; o[u] = x; o[w] = y; return V(o); }, q = [p(-e, -e), p(B[u] + e, -e), p(B[u] + e, B[w] + e), p(-e, B[w] + e)];
+      for (let i = 0; i < 4; i++) guideG.add(dash(q[i], q[(i + 1) % 4], on));
+      const f = new THREE.Mesh(new THREE.BufferGeometry().setFromPoints([q[0], q[1], q[2], q[0], q[2], q[3]]), new THREE.MeshBasicMaterial({ color: C, transparent: true, opacity: on ? 0.12 : 0.05, side: THREE.DoubleSide, depthWrite: false })); f.renderOrder = 17; guideG.add(f);
+    }
+  }
   function refresh() {
-    wipe(G); if (!drag && !tc.dragging) wipe(hintG);
+    drawGuides(); wipe(G); if (!drag && !tc.dragging) wipe(hintG);
     const on = active(), has = on && boxes().length > 0, giz = has && (st.tool === 'move' || st.tool === 'rotate') && !st.pickPivot;
     if (giz) {
       pt.position.copy(V(st.tool === 'rotate' ? pivotMm() : center())); pt.quaternion.identity();
@@ -199,12 +213,12 @@ export function createEdit3d({ host, renderer, scene, camera, controls, S, tip, 
     } else if (drag.t === 'plane') {
       const v = alongAxis(drag.p0, st.mirror.axis); if (v == null) return;
       let at = drag.at0 + v - drag.off; const a = st.mirror.axis, thr = 9 * mmPx(V(drag.p0)), dim = [get().m.W, get().m.H, get().m.D][a]; let kind = '';
-      if (st.snap && !e.ctrlKey) { let bd = thr; for (const b of [...boxes(), ...others(), [0, 0, 0, get().m.W, get().m.H, get().m.D]]) for (const [q, n] of [[b[a], 'край'], [b[a] + b[a + 3] / 2, 'середина'], [b[a] + b[a + 3], 'край']]) { const g = Math.abs(q - (drag.at0 + v - drag.off)); if (g < bd) { bd = g; at = q; kind = n; } } }
+      if (st.snap && !e.ctrlKey) { let bd = thr; for (const b of [...boxes(), ...others(), [0, 0, 0, get().m.W, get().m.H, get().m.D], ...marks()]) for (const [q, n] of [[b[a], 'край'], [b[a] + b[a + 3] / 2, 'середина'], [b[a] + b[a + 3], 'край']]) { const g = Math.abs(q - (drag.at0 + v - drag.off)); if (g < bd) { bd = g; at = q; kind = b.nm || n; } } }
       st.mirror.at = kind ? Math.round(at * 100) / 100 : Math.round(at); refresh(); showTip(e, `${NAME[a]} ${f1(st.mirror.at)}${kind ? ` — ${kind}` : ''}${Math.abs(at - dim / 2) < 0.6 ? ' (середина изделия)' : ''}`); onLive({ kind: 'mirror', at: st.mirror.at });
     } else if (drag.t === 'size') {
       const i = drag.f % 3, v = alongAxis(drag.p0, i); if (v == null) return;
       const lo = drag.f < 3, b = drag.b; let d = v - drag.off, at = (lo ? b[i] : b[i] + b[i + 3]) + d, kind = '';
-      if (st.snap && !e.ctrlKey) { let bd = 9 * mmPx(V(drag.p0)); for (const o of [...others(), [0, 0, 0, get().m.W, get().m.H, get().m.D]]) for (const [q, n] of [[o[i], 'край'], [o[i] + o[i + 3] / 2, 'середина'], [o[i] + o[i + 3], 'край']]) { const g = Math.abs(q - at); if (g < bd) { bd = g; d = q - (lo ? b[i] : b[i] + b[i + 3]); kind = n; } } }
+      if (st.snap && !e.ctrlKey) { let bd = 9 * mmPx(V(drag.p0)); for (const o of [...others(), [0, 0, 0, get().m.W, get().m.H, get().m.D], ...marks()]) for (const [q, n] of [[o[i], 'край'], [o[i] + o[i + 3] / 2, 'середина'], [o[i] + o[i + 3], 'край']]) { const g = Math.abs(q - at); if (g < bd) { bd = g; d = q - (lo ? b[i] : b[i] + b[i + 3]); kind = o.nm || n; } } }
       if (!kind) d = Math.round(d); d = lo ? Math.min(d, b[i + 3] - 5) : Math.max(d, 5 - b[i + 3]);
       drag.d = d; const n = b[i + 3] + (lo ? -d : d), k = n / b[i + 3], fix = [0, 0, 0]; fix[i] = lo ? b[i] + b[i + 3] : b[i];
       for (const o of outers()) { o.scale.setComponent(i, k); o.position.setComponent(i, V(fix).getComponent(i) * (1 - k)); }
@@ -298,6 +312,6 @@ export function createEdit3d({ host, renderer, scene, camera, controls, S, tip, 
     setTool(t) { st.tool = t; st.pickPivot = false; if (t !== 'measure') st.pts = []; if (t !== 'rotate') st.pivot = null; dom.style.cursor = ''; showTip(null, ''); wipe(hintG); refresh(); },
     setKeys(k) { const same = k.length === st.keys.length && k.every((x, i) => x === st.keys[i]); st.keys = [...k]; if (!same) st.pivot = null; refresh(); },
     cancel() { if (drag) { resetPose(); drag.el?.remove(); drag = null; controls.enabled = true; showTip(null, ''); wipe(hintG); refresh(); return true; } if (st.pickPivot) { st.pickPivot = false; refresh(); return true; } if (st.pts.length) { st.pts = []; refresh(); return true; } return false; },
-    hide(on) { G.visible = hintG.visible = !on; if (on) helper.visible = false; else refresh(); },
+    hide(on) { G.visible = hintG.visible = guideG.visible = !on; if (on) helper.visible = false; else refresh(); },
   };
 }

@@ -154,7 +154,7 @@ export function openShare(p, f, parts) {
 export function bareEdges(m, parts, need = 0.01) {
   const out = [];
   for (const p of parts) {
-    if (p.prism || p.tilt || p.buy || p.order || p.sheet === 'МДФ' || p.mat === 'back' || p.mat === 'top' || noEdgeMat(p) || p.outline || /купе/.test(p.name)) continue;
+    if (p.prism || p.tilt || p.buy || p.order || p.sheet === 'МДФ' || p.mat === 'back' || p.mat === 'top' || noEdgeMat(p) || p.outline || /купе/.test(p.name) || /^(fascia-b|fill-[lr]-b)$/.test(p.key)) continue; // последние два — скрытые подкладки
     for (const f of edgeFaces(p)) {
       if (p.edges[f.i] >= need - 0.001 || p.hid?.includes(f.i)) continue;
       const seen = f.ax === 2 ? f.s > 0 : f.ax === 0 ? true : f.s > 0 && p.box[1] + p.box[4] < SEEN_TOP && m.rules?.base !== 'none';

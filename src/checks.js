@@ -4,11 +4,11 @@
 
 import { blumParts } from './blum.js';
 import { PRODUCTS, ACCESSORIES, INNER_SLOT, newId, runGap } from './model.js';
-import { baseH, topH, cabW, solve, innerHeight, innerWidth, openings, setNodeSize } from './layout.js';
+import { baseH, topH, topDepth, cabW, solve, innerHeight, innerWidth, openings, setNodeSize } from './layout.js';
 import { mismatches, HINGES } from './compat.js';
-import { compAt, nodeName, rulesAt, sectionAt, setOwn } from './cfg.js';
+import { at, compAt, nodeName, rulesAt, sectionAt, setOwn } from './cfg.js';
 import { spliceSections, spliceComps } from './divide.js';
-import { build, slideCount, contact, overlap } from './rules.js';
+import { backZ, build, slideCount, contact, overlap } from './rules.js';
 import { bandEdges, verify } from './verify.js';
 import { MAX_DOOR_KG } from './hinges.js';
 import { slideBlocked } from './swing.js';
@@ -46,7 +46,7 @@ export function check(m, built, layoutWarnings = []) {
   else if (m.type === 'free') checkFree(m, add);
 
   if (built?.joints) checkWorkshop(m, built, add);
-  if (m.type === 'cabinet' && built) { checkCompat(m, built, add); checkBlum(m, built, add); checkOpenings(m, built, add); }
+  if (m.type === 'cabinet' && built) { checkCompat(m, built, add); checkBlum(m, built, add); checkOpenings(m, built, add); if (!m.slope) checkRunners(m, parts, add); checkTop(m, parts, add); }
 
   // 2. Сообщения правил построения, которые здесь не разобраны подробно (лист, стол).
   for (const w of built?.warnings || []) {
@@ -143,9 +143,10 @@ export function nicheMin(v) {
 }
 function checkNiche(m, add) {
   const nw = nicheMin(m.niche?.w), nh = nicheMin(m.niche?.h);
-  if (nw && m.W > nw.min - NICHE_GAP) {
-    const to = nw.min - NICHE_GAP;
-    add({ id: 'niche-w', level: 'error', text: `Не войдёт в нишу по ширине: изделие ${R(m.W)} мм, ниша в самом узком месте ${R(nw.min)} мм.`, why: `Нужен зазор от ${NICHE_GAP} мм на неровные стены и монтаж.`, fixes: [{ label: `Ширина ${R(to)} мм`, apply: (m) => { m.W = to; } }] });
+  const fil = (+m.rules.fillL || 0) + (+m.rules.fillR || 0); // доборы подрезают по месту: щель на неровность стены уже в них
+  if (nw && (fil ? m.W + fil > nw.max + 5 || m.W > nw.min - NICHE_GAP : m.W > nw.min - NICHE_GAP)) {
+    const to = fil ? Math.min(nw.min - fil, nw.min - NICHE_GAP) : nw.min - NICHE_GAP;
+    add({ id: 'niche-w', level: 'error', text: `Не войдёт в нишу по ширине: изделие ${R(m.W + fil)} мм, ниша в самом узком месте ${R(nw.min)} мм.`, why: `Нужен зазор от ${NICHE_GAP} мм на неровные стены и монтаж.`, fixes: [{ label: `Ширина ${R(to)} мм`, apply: (m) => { m.W = to; } }] });
   }
   if (nh && m.H > nh.min - NICHE_GAP) {
     const to = nh.min - NICHE_GAP;
@@ -155,7 +156,7 @@ function checkNiche(m, add) {
     add({ id: 'niche-tilt', text: `Собранный корпус не поднять: по диагонали ${R(Math.hypot(m.H, m.D))} мм, а до потолка ${R(nh.min)} мм.`, why: 'Шкаф собирают лёжа и поднимают — его угол описывает диагональ. Либо собирать стоя на месте, либо сделать ниже.', fixes: to > 0 ? [{ label: `Высота ${R(to)} мм`, apply: (m) => { m.H = to; } }] : [] });
   }
   for (const [k, v, what] of [['w', nw, 'по ширине'], ['h', nh, 'по высоте']]) {
-    if (v && v.max - v.min >= 15) add({ id: `niche-skew-${k}`, text: `Ниша неровная ${what}: разница замеров ${R(v.max - v.min)} мм.`, why: `Изделие делают по меньшему замеру — щель до ${R(v.max - v.min + NICHE_GAP)} мм закройте планкой (нащельником).` });
+    if (v && v.max - v.min >= 15) add({ id: `niche-skew-${k}`, text: `Ниша неровная ${what}: разница замеров ${R(v.max - v.min)} мм.`, why: `Изделие делают по меньшему замеру — щель до ${R(v.max - v.min + NICHE_GAP)} мм закройте планкой (нащельником).`, fixes: k === 'w' && m.type === 'cabinet' && !m.island && !m.slope && !fil && v.min - 80 > 300 ? [{ label: 'Доборы по 40 мм', apply: (m) => { m.W = v.min - 80; m.rules.fillL = 40; m.rules.fillR = 40; } }] : [] });
   }
 }
 
@@ -189,6 +190,44 @@ function checkCompat(m, built, add) {
     const parts = x.kind === 'slide' ? built.parts.filter((p) => x.keys.some((q) => p.key.startsWith(`${q}-`))).map((p) => p.key) : x.keys, f = x.kind === 'hinge' ? 'hinge' : 'slide';
     add({ id: `fit-${k}`, level: 'error', keys: parts, text: `${x.kind === 'hinge' ? 'Петля' : 'Направляющие'} «${x.name}» не подходит: ${x.keys.length > 1 ? `${x.keys.length} шт` : nodeName(x.key)}.`, why: x.why,
       fixes: x.alt ? [{ label: `Поставить «${x.alt.name}»`, apply: (m) => { for (const q of x.keys) setOwn(m, q, f, x.alt.id); } }] : [] });
+  }
+}
+
+// Направляющие по самим ящикам: хватает ли глубины и ширины, не разошёлся ли короб после ручных правок
+function checkRunners(m, parts, add) {
+  const vert = parts.filter((p) => p.name.startsWith('Бок ') && p.name !== 'Бок ящика' || p.name === 'Перегородка').filter((p) => p.box && p.box[3] < 60);
+  const by = new Map(), hit = (id, o, key) => { const q = by.get(id) || by.set(id, { ...o, keys: [] }).get(id); q.keys.push(key); };
+  for (const a of parts) {
+    if (a.name !== 'Бок ящика' || !a.key.endsWith('-side-l') || !a.run) continue;
+    const kd = a.key.replace(/-side-l$/, ''), b = parts.find((p) => p.key === `${kd}-side-r`), M = at(m, kd); if (!b) continue;
+    const y = a.box[1] + a.box[4] / 2, zF = a.box[2] + a.box[5], near = (x, left) => vert.filter((v) => v.box[1] <= y && v.box[1] + v.box[4] >= y && (left ? v.box[0] + v.box[3] <= x + 1 : v.box[0] >= x - 1)).sort((p, q) => (left ? q.box[0] - p.box[0] : p.box[0] - q.box[0]))[0];
+    const L = near(a.box[0], true), Q = near(b.box[0] + b.box[3], false); if (!L || !Q) continue;
+    const back = Math.max(L.box[2], Q.box[2], backZ(m.rules)), free = zF - back, W = b.box[0] + b.box[3] - a.box[0], keys = [a.key, b.key];
+    const si = a.sec ?? 0, s = m.sections[si], C = nodeName(kd);
+    if (a.run > free + 0.5) hit(`run-deep-${si}`, { level: 'error', text: `${C}: направляющие ${a.run} мм не помещаются, свободной глубины ${R(free)} мм.`, why: 'Короче 250 мм обычных направляющих не бывает. Нужна секция глубже или полки вместо ящиков.', fixes: [
+      ...(s?.stepF || s?.step ? [{ label: 'Секция на всю глубину', apply: (m) => { delete m.sections[si].stepF; delete m.sections[si].step; } }] : [])] }, a.key);
+    else if (+M.rules.slideLen > a.run) hit(`run-short-${si}-${M.rules.slideLen}`, { level: 'warn', text: `${C}: выбраны направляющие ${M.rules.slideLen} мм, а встали ${a.run} мм — по глубине помещается ${R(free - 10)} мм.`, why: 'Ящик выдвинется меньше, чем вы рассчитывали. Нужно глубже изделие — или оставьте подбор по глубине.', fixes: [
+      { label: `Глубина ${R(m.D + +M.rules.slideLen + 10 - free)} мм`, apply: (m) => { m.D = Math.ceil(m.D + +M.rules.slideLen + 10 - free); } },
+      { label: 'Подобрать по глубине', apply: (m) => { m.rules.slideLen = 0; for (const o of Object.values(m.own || {})) delete o.slideLen; } }] }, a.key);
+    if (Math.abs(a.box[5] - (a.L ?? a.box[5])) < 1 && Math.abs(a.box[5] - b.box[5]) > 1) hit(`run-skew-${kd}`, { level: 'error', text: `${C}: бока ящика разной длины — ${R(a.box[5])} и ${R(b.box[5])} мм.`, why: 'Направляющие стоят парой: ящик перекосит.', fixes: [{ label: 'Вернуть бока как было', apply: (m) => { for (const k of keys) if (m.edit) delete m.edit[k]; } }] }, a.key);
+    const need = runGap(M) + (a.spacer || 0), gl = a.box[0] - L.box[0] - L.box[3], gr = Q.box[0] - b.box[0] - b.box[3];
+    if (Math.abs(gl - need) > 1 || Math.abs(gr - need) > 1) hit(`run-gap-${kd}`, { level: 'error', text: `${C}: зазор под направляющие ${R(gl)} и ${R(gr)} мм, а нужно по ${need} мм.`, why: 'С другим зазором направляющие не встанут или ящик будет болтаться. Обычно так бывает после ручной правки короба или боковин.', fixes: m.edit && [...keys, L.key, Q.key].some((k) => m.edit[k]) ? [{ label: 'Вернуть размеры по правилам', apply: (m) => { for (const k of Object.keys(m.edit)) if (k.startsWith(`${kd}-`) || k === L.key || k === Q.key) delete m.edit[k]; } }] : [] }, a.key);
+  }
+  for (const [id, x] of by) add({ id, level: x.level, text: x.keys.length > 1 ? `${x.text.replace(/\.$/, '')} (ящиков: ${x.keys.length}).` : x.text, why: x.why, keys: x.keys, fixes: x.fixes });
+}
+// Столешница изделия: вырезы под мойку и варочную, стыки
+function checkTop(m, parts, add) {
+  if (m.rules.top !== 'countertop' || m.island) return;
+  const tops = parts.filter((p) => p.key.startsWith('countertop')), x0 = Math.min(...tops.map((p) => p.box[0])), x1 = Math.max(...tops.map((p) => p.box[0] + p.box[3])), D = Math.max(...tops.map((p) => p.box[2] + p.box[5]));
+  if (!tops.length) return;
+  for (const q of m.topCut || []) {
+    const nm = q.k === 'sink' ? 'мойку' : 'варочную', [z0, z1] = topDepth(m, q, D), e = [q.x - q.w / 2 - x0, x1 - q.x - q.w / 2, q.z - q.h / 2 - z0, z1 - q.z - q.h / 2], lo = Math.min(...e), keys = tops.map((p) => p.key);
+    if (lo < 40) add({ id: `top-cut-${q.id}`, level: lo < 20 ? 'error' : 'warn', keys, text: `Вырез под ${nm}: до края столешницы ${R(lo)} мм.`, why: 'Узкая полоска столешницы у выреза ломается: оставляют от 40–50 мм.', fixes: [{ label: 'Поставить по месту', apply: (m) => { const c = m.topCut.find((v) => v.id === q.id); c.h = Math.min(c.h, z1 - z0 - 100); c.w = Math.min(c.w, x1 - x0 - 100); c.x = Math.max(x0 + 50 + c.w / 2, Math.min(x1 - 50 - c.w / 2, c.x)); c.z = Math.max(z0 + 50 + c.h / 2, Math.min(z1 - 50 - c.h / 2, c.z)); } }] });
+    for (const p of tops) for (const s of [p.box[0], p.box[0] + p.box[3]]) if (s > x0 + 1 && s < x1 - 1 && p.box[0] === s && Math.abs(s - q.x) < q.w / 2 + 95) add({ id: `top-join-${q.id}`, level: Math.abs(s - q.x) < q.w / 2 + 20 ? 'error' : 'warn', keys, text: `Стык столешницы в ${R(Math.max(0, Math.abs(s - q.x) - q.w / 2))} мм от выреза под ${nm}.`, why: 'Стык и вырез рядом ослабляют столешницу и пропускают воду. Держите их не ближе 100 мм друг от друга.', fixes: m.topJoin?.length ? [{ label: 'Стыки — сами', apply: (m) => { delete m.topJoin; } }] : [] });
+    const post = parts.filter((p) => p.name === 'Перегородка' && p.box[0] + p.box[3] > q.x - q.w / 2 && p.box[0] < q.x + q.w / 2 && p.box[1] + p.box[4] > tops[0].box[1] - 60);
+    if (post.length) add({ id: `top-post-${q.id}`, level: 'error', keys: post.map((p) => p.key), text: `Под вырезом под ${nm} стоит перегородка.`, why: 'Чаша мойки или корпус варочной упрётся в перегородку.', fixes: [{ label: 'Сдвинуть к середине секции', apply: (m) => { const o = openings(m).filter((v) => !v.depth && v.x1 - v.x0 >= q.w).sort((a, b) => Math.abs((a.x0 + a.x1) / 2 - q.x) - Math.abs((b.x0 + b.x1) / 2 - q.x))[0], c = m.topCut.find((v) => v.id === q.id); if (o) c.x = Math.round((o.x0 + o.x1) / 2); else c.w = Math.max(300, Math.round(Math.max(...m.sections.map((s) => s.w)) - 40)); } }] });
+    const dr = parts.filter((p) => /^(Бок|Задняя стенка|Лоб) ящика$/.test(p.name) && p.box[0] < q.x + q.w / 2 && p.box[0] + p.box[3] > q.x - q.w / 2 && p.box[1] + p.box[4] > tops[0].box[1] - (q.k === 'sink' ? 180 : 60));
+    if (dr.length) add({ id: `top-drw-${q.id}`, level: 'warn', keys: dr.map((p) => p.key), text: `Ящик под вырезом под ${nm}: места сверху не хватит.`, why: q.k === 'sink' ? 'Чаша мойки уходит вниз примерно на 180 мм, ниже ещё сифон.' : 'Корпус варочной уходит вниз примерно на 60 мм.' });
   }
 }
 
@@ -263,6 +302,7 @@ function checkCabinet(m, add, keysOf, partList) {
       const C = `${S}, отсек ${ci + 1}`;
       const ck = keysOf((p) => p.key.startsWith(`${sk}c${ci}-`));
       if (c.h < 60) add({ id: `comp-low-${si}-${ci}`, level: 'error', text: `${C}: высота ${R(c.h)} мм — слишком низко.`, keys: ck, fixes: s.comps.length > 1 ? [{ label: 'Убрать отсек', apply: (m) => { spliceComps(m, si, ci, 1); m.sections[si].preset = 'custom'; } }] : [] });
+      const Ds = m.D - (m.rules.doors === 'slide' ? 0 : +s.stepF || 0); // секция мельче спереди
       if (c.fill === 'drawers' && c.drawers > 0) {
         const hF = c.h / c.drawers;
         const fit = Math.max(1, Math.floor(c.h / 140));
@@ -273,8 +313,8 @@ function checkCabinet(m, add, keysOf, partList) {
         if (s.w > 1000) add({ id: `drw-wide-${si}-${ci}`, text: `${C}: ящик шириной ${R(s.w)} мм.`, why: 'Широкий ящик перекашивает, обычно до 1000 мм.', keys: ck, fixes: [{ label: 'Разделить секцию на две', apply: (m) => splitSection(m, si) }] });
       }
       if (c.fill === 'rail') {
-        if (m.D < 450) add({ id: `rail-deep-${si}-${ci}`, level: m.D < 350 ? 'error' : 'warn', text: `${C}: штанга для одежды при глубине ${R(m.D)} мм.`, why: 'Плечики шириной 450 мм не поместятся поперёк.', keys: ck,
-          fixes: [{ label: 'Глубина 550 мм', apply: (m) => { m.D = 550; } }, { label: 'Полки вместо штанги', apply: (m) => { m.sections[si].comps[ci].fill = 'none'; m.sections[si].preset = 'custom'; } }] });
+        if (Ds < 450) add({ id: `rail-deep-${si}-${ci}`, level: Ds < 350 ? 'error' : 'warn', text: `${C}: штанга для одежды при глубине ${R(Ds)} мм.`, why: 'Плечики шириной 450 мм не поместятся поперёк.', keys: ck,
+          fixes: [{ label: 'Глубина 550 мм', apply: (m) => { m.D = 550 + (+m.sections[si].stepF || 0); } }, { label: 'Полки вместо штанги', apply: (m) => { m.sections[si].comps[ci].fill = 'none'; m.sections[si].preset = 'custom'; } }] });
         if (c.h < 800) add({ id: `rail-low-${si}-${ci}`, text: `${C}: штанга в отсеке ${R(c.h)} мм — одежда не повиснет.`, why: 'Для рубашек нужно от 900 мм, для платьев — от 1400 мм.', keys: ck,
           fixes: [{ label: 'Сделать полкой', apply: (m) => { m.sections[si].comps[ci].fill = 'none'; m.sections[si].preset = 'custom'; } }] });
       }

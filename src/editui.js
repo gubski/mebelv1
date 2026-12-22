@@ -6,6 +6,8 @@ import * as P from './partops.js';
 import { thickAx } from './joints.js';
 import { newId } from './model.js';
 
+import { GUIDE_KINDS, GUIDE_MAX, acrossOf, addGuide, delGuide, setGuide } from './guides.js';
+
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
 const n1 = (v) => String(Math.round(v * 10) / 10).replace('.', ',');
 const I = (d) => `<svg viewBox="0 0 24 24" aria-hidden="true">${d}</svg>`;
@@ -28,12 +30,13 @@ export const ED_TOOLS = [
   ['panel', 'Панель в проём (P): щёлкните по пустому месту', 'Панель в проём', '<path d="M4 4h16v16H4z"/><path d="M12 8v8M8 12h8"/>'],
   ['drill', 'Сверлить (D): щёлкните по пласти или торцу детали', 'Сверлить', '<circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="2.6"/><path d="M12 2.5V7M12 17v4.5M2.5 12H7M17 12h4.5"/>'],
   ['measure', 'Измерить (T): точка за точкой — расстояние, угол, площадь', 'Измерить', '<path d="M3 15.5L15.5 3 21 8.5 8.5 21z"/><path d="M7 11.5l2 2M10 8.5l3 3M13 5.5l2 2"/>'],
+  ['guide', 'Линии разметки (L): плоскости и линии, к которым прилипают детали', 'Разметка', '<path d="M3 8h18M8 3v18" stroke-dasharray="3 2.4"/><path d="M12.5 12.5h7v7h-7z"/>'],
 ];
 
 export function createEditUI({ view, bar, get, setSel, commit, stepBack, note, onDrill, afterTool = () => {}, addPanelExtra = null, labelOf = null, ctx = () => null, onCtx = () => {} }) {
   const S = {
     tool: 'sel', axis: 0, from: 0, sub: null, group: null, hidden: new Set(), last: null, unit: get0(UNIT) || 'mm', pad: get0(PAD) === '1' || matchMedia?.('(pointer:coarse)').matches,
-    panel: { kind: 'v', t: '', setback: 0 }, arr: { mode: 'row', n: [2, 1, 1], step: [100, 100, 100], cn: 6, total: 360, axis: 1, turn: true }, drill: { d: 5, depth: 12, n: 1, step: 32, dir: 'v' }, meas: null, angle: 90,
+    panel: { kind: 'v', t: '', setback: 0 }, arr: { mode: 'row', n: [2, 1, 1], step: [100, 100, 100], cn: 6, total: 360, axis: 1, turn: true }, drill: { d: 5, depth: 12, n: 1, step: 32, dir: 'v' }, meas: null, angle: 90, gd: { k: 'plane', ax: 0 },
   };
   const ed = view.edit, keysNow = () => get().sel, ps = () => keysNow().map((k) => P.partOf(get().built, k)).filter(Boolean);
   const len = (s) => P.parseLen(s, S.unit), kU = { mm: 1, cm: 10, m: 1000 }[S.unit] || 1;
@@ -159,11 +162,26 @@ export function createEditUI({ view, bar, get, setSel, commit, stepBack, note, o
     if (S.tool === 'drill' && S.fit) r.push(`<span class="vb-t">Щёлкните по детали, где поставить: <b>${esc(S.fit.name)}</b></span>`, btn('fit-done', 'Готово'));
     else if (S.tool === 'drill') r.push(lab('Ø', inp('dd', show(S.drill.d), '', 50, 'Диаметр')), lab('Глубина', inp('ddep', S.drill.depth ? show(S.drill.depth) : '', 'насквозь', 70, 'Пусто — насквозь')), lab('Штук', inp('dn', String(S.drill.n), '', 44)), ...(S.drill.n > 1 ? [lab('Шаг', inp('dst', show(S.drill.step), '', 50)), `<div class="seg">${[['v', '↕'], ['h', '↔']].map(([k, t]) => `<button data-ed="ddir" data-v="${k}" aria-pressed="${S.drill.dir === k}" title="${k === 'v' ? 'Ряд вверх' : 'Ряд вбок'}">${t}</button>`).join('')}</div>`] : []), btn('dpins', 'Ряд под полки 5/32', 'Отверстия под полкодержатели: Ø5, шаг 32 мм'));
     if (S.tool === 'measure') { const q = S.meas; r.push(q ? `<span class="vb-m">${q.dist != null ? `<b>${show(q.dist)} ${uName()}</b> <small>${AXN.map((a, i) => `${a} ${show(q.dx[i])}`).join(' · ')}</small>` : 'Щёлкните вторую точку'}${q.angle != null ? ` · угол <b>${n1(q.angle)}°</b> · площадь <b>${(Math.round(q.area * 1000) / 1000).toString().replace('.', ',')} м²</b> · путь ${show(q.path)}` : ''}</span>` : '<span class="vb-t">Щёлкните точку: углы и середины подсвечиваются</span>', q?.dist != null ? btn('meas+', 'Оставить на модели', 'Размер останется в 3D и будет меняться вместе с изделием') : '', q ? btn('meas0', 'Сначала') : ''); }
-    if (S.tool !== 'sel' && S.tool !== 'frame' && S.tool !== 'measure' && S.tool !== 'panel' && S.tool !== 'drill' && !n) { r.length = 0; r.push('<span class="vb-t">Выберите деталь щелчком. Несколько — с Ctrl или рамкой</span>'); }
+    if (S.tool === 'guide') r.push(...guideBar(m));
+    if (S.tool !== 'sel' && S.tool !== 'guide' && S.tool !== 'frame' && S.tool !== 'measure' && S.tool !== 'panel' && S.tool !== 'drill' && !n) { r.length = 0; r.push('<span class="vb-t">Выберите деталь щелчком. Несколько — с Ctrl или рамкой</span>'); }
     if (S.group) r.push(`<span class="vb-t">Внутри группы</span>${btn('gout', 'Выйти', 'Esc')}`);
     if (S.hidden.size) r.push('<i></i>', btn('showall', `Показать всё (${S.hidden.size})`, 'Shift + H', 'on'));
     r.push(`<button class="vb-pad ${S.pad ? 'on' : ''}" data-ed="pad" title="Цифровая клавиатура для чисел: мм, см, м" aria-label="Цифровая клавиатура" aria-pressed="${!!S.pad}">${I('<path d="M6 4h12v16H6z"/><path d="M9 8h6M9 12h.01M12 12h.01M15 12h.01M9 16h.01M12 16h.01M15 16h.01"/>')}</button>`);
     bar.innerHTML = (S.sub ? `<div class="vb-sub">${S.sub === 'arr' ? arrHtml() : alignHtml()}</div>` : '') + `<div class="vb-row">${r.filter(Boolean).join('')}</div>`;
+  }
+  // линии разметки: новая по числу, список поставленных — место правится тут же или перетаскиванием в 3D
+  const GP = ['от левого края', 'от пола', 'от стены'];
+  function guideBar(m) {
+    const g = S.gd, two = [0, 1, 2].filter((i) => i !== g.ax), list = m.guides || [];
+    return [`<div class="seg">${Object.entries(GUIDE_KINDS).map(([k, v]) => `<button data-ed="gkind" data-v="${k}" aria-pressed="${g.k === k}">${v}</button>`).join('')}</div>`, `<span class="vb-t">${g.k === 'plane' ? 'Поперёк оси' : 'Вдоль оси'}</span>`, axBtns(g.ax, 'gax'),
+      ...(g.k === 'plane' ? [lab(`Место, ${uName()}`, inp('gat', '', '0', 66, GP[g.ax]))] : two.map((i, n) => lab(AXN[i], inp(n ? 'gat2' : 'gat', S.gd[n ? 'v2' : 'v1'] ?? '', '0', 60, GP[i])))), btn('gadd', 'Добавить', '', 'on'),
+      ...(list.length ? ['<i></i>', ...list.map((q) => `<span class="vb-g ${ed.st.guideSel === q.id ? 'on' : ''}"><b>${q.k === 'plane' ? AXN[q.ax] : `↔ ${AXN[q.ax]}`}</b>${inp(`g:${q.id}:at`, show(q.at), '', 58, q.k === 'plane' ? GP[q.ax] : GP[acrossOf(q)[0]])}${q.k === 'line' ? inp(`g:${q.id}:at2`, show(q.at2), '', 58, GP[acrossOf(q)[1]]) : ''}<button data-ed="gdel" data-v="${q.id}" title="Убрать" aria-label="Убрать">×</button></span>`), list.length > 1 ? btn('gdel', 'Убрать все') : '', `<label class="tog"><input type="checkbox" data-ed-c="gshow" ${ed.st.guides === false ? '' : 'checked'}> Показывать и прилипать</label>`] : ['<span class="vb-t">Детали и полки прилипнут к разметке при перетаскивании</span>'])];
+  }
+  function putGuide() {
+    const f = (k) => { const v = len(bar.querySelector(`[data-ed-in="${k}"]`)?.value || ''); return v; }, a = f('gat'), b = S.gd.k === 'line' ? f('gat2') : 0;
+    if (a == null || b == null) { note('Введите место разметки — число в миллиметрах.'); return; }
+    let g = null; commit((m) => { g = addGuide(m, S.gd.k, S.gd.ax, a, b); }); if (!g) note(`Линий разметки может быть до ${GUIDE_MAX}.`);
+    ed.st.guides = true; ed.refresh(); S.gd.v1 = S.gd.v2 = undefined; renderBar(); onCtx('guides');
   }
   // Панель рядом с выбранным: названные действия, редкое — под «Ещё»
   function nearBar(C, n) {
@@ -191,6 +209,8 @@ export function createEditUI({ view, bar, get, setSel, commit, stepBack, note, o
   function clickAct(a, v) {
     const { m } = get(), k = keysNow();
     if (a === 'dup') dup();
+    if (a === 'gkind') { S.gd.k = v; renderBar(); } if (a === 'gax') { S.gd.ax = +v; renderBar(); } if (a === 'gadd') putGuide();
+    if (a === 'gdel') { commit((m) => delGuide(m, v)); ed.refresh(); renderBar(); onCtx('guides'); }
     if (a === 'sub-more') { S.sub = S.sub === 'more' ? null : 'more'; renderBar(); }
     if (/^x-/.test(a)) {
       const C = ctx(), T = { 'x-move': 'move', 'x-size': 'size', 'x-rotate': 'rotate', 'x-mirror': 'mirror' }[a]; if (!C) return;
@@ -233,6 +253,8 @@ export function createEditUI({ view, bar, get, setSel, commit, stepBack, note, o
   const keepPivot = (pv) => { if (pv) { ed.st.pivot = pv; ed.refresh(); renderBar(); } };
   function input(id, raw) {
     const k = keysNow(), v = len(raw), i = +id.slice(-1);
+    if (id === 'gat' || id === 'gat2') { S.gd[id === 'gat' ? 'v1' : 'v2'] = raw; return; }
+    if (id.startsWith('g:')) { const [, q, f] = id.split(':'); if (v == null) { renderBar(); return; } commit((m) => { setGuide(m, q, f, v); }); ed.refresh(); renderBar(); onCtx('guides'); return; }
     if (id === 'move') return typed(raw);
     if (id === 'rot') { const d = P.parseLen(raw); if (d == null || !ready()) return; S.angle = d; const pv = ed.st.pivot; act((q, b) => P.rotateParts(q, b, k, S.axis, d, pv)); keepPivot(pv); return; }
     if (/^sz\d/.test(id)) { if (v >= 1 && k.length === 1) act((q, b) => { P.resizePart(q, b, k[0], i, v, S.from); }); return; }
@@ -251,7 +273,7 @@ export function createEditUI({ view, bar, get, setSel, commit, stepBack, note, o
   bar.addEventListener('click', (e) => { const b = e.target.closest('[data-ed]'); if (b) { e.preventDefault(); clickAct(b.dataset.ed, b.dataset.v); } });
   bar.addEventListener('change', (e) => {
     const t = e.target;
-    if (t.dataset.edC) { const c = t.checked; if (t.dataset.edC === 'snap') ed.st.snap = c; if (t.dataset.edC === 'mcopy') ed.st.mirror.copy = c; if (t.dataset.edC === 'aturn') S.arr.turn = c; }
+    if (t.dataset.edC) { const c = t.checked; if (t.dataset.edC === 'snap') ed.st.snap = c; if (t.dataset.edC === 'gshow') { ed.st.guides = c; ed.refresh(); onCtx('guides'); } if (t.dataset.edC === 'mcopy') ed.st.mirror.copy = c; if (t.dataset.edC === 'aturn') S.arr.turn = c; }
     if (t.dataset.edS === 'grid') ed.st.grid = +t.value;
     if (t.dataset.edS === 'from') S.from = +t.value;
     if (t.dataset.edIn && !['move', 'rot'].includes(t.dataset.edIn) && !t.dataset.done) input(t.dataset.edIn, t.value);
@@ -259,6 +281,7 @@ export function createEditUI({ view, bar, get, setSel, commit, stepBack, note, o
   bar.addEventListener('keydown', (e) => {
     const t = e.target;
     if (!t.dataset?.edIn) return;
+    if (e.key === 'Enter' && /^gat2?$/.test(t.dataset.edIn)) { e.preventDefault(); putGuide(); return; }
     if (e.key === 'Enter') { e.preventDefault(); t.dataset.done = '1'; input(t.dataset.edIn, t.value); setTimeout(() => { delete t.dataset.done; bar.querySelector(`[data-ed-in="${t.dataset.edIn}"]`)?.blur(); }); }
     if (e.key === 'Escape') { t.blur(); e.stopPropagation(); }
   });
@@ -281,7 +304,7 @@ export function createEditUI({ view, bar, get, setSel, commit, stepBack, note, o
     const f = { move: 'move', rotate: 'rot', size: 'sz0', mirror: 'mir' }[S.tool];
     if (f && n && (/^[\d.,\-+/*]$/.test(e.key) || (S.tool === 'move' && S.last?.copy && /^[xх]$/i.test(e.key)))) { const el = bar.querySelector(`[data-ed-in="${f}"]`); if (el) { e.preventDefault(); el.focus(); el.value = e.key; el.setSelectionRange(1, 1); return true; } }
     if (e.altKey) return false;
-    const T = { KeyV: 'sel', KeyS: 'frame', KeyM: 'move', KeyQ: 'rotate', KeyR: 'size', KeyE: 'mirror', KeyP: 'panel', KeyD: 'drill', KeyT: 'measure' }[c];
+    const T = { KeyV: 'sel', KeyS: 'frame', KeyM: 'move', KeyQ: 'rotate', KeyR: 'size', KeyE: 'mirror', KeyP: 'panel', KeyD: 'drill', KeyT: 'measure', KeyL: 'guide' }[c];
     if (T) return did(() => { if (S.tool !== T) setTool(T); });
     if (c === 'KeyH') return did(() => (e.shiftKey ? showAll() : n && hide(keysNow()))); if (c === 'KeyI') return n ? did(() => isolate(keysNow())) : false; if (c === 'KeyF') return did(() => view.focus(ctx()?.keys || keysNow()));
     if (c === 'Digit0' || c === 'Numpad0') return did(() => view.fit()); if (e.key === '+' || e.key === '=') return did(() => view.zoomBy(1.25)); if (e.key === '-' || e.key === '−') return did(() => view.zoomBy(0.8));

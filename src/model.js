@@ -178,7 +178,8 @@ export const SLIDES = { ball: 'Шариковые', roller: 'Роликовые'
 export const HINGE_KINDS = { full: 'Накладная', half: 'Полунакладная', inset: 'Вкладная' };
 export const RUN_LENS = [250, 300, 350, 400, 450, 500, 550, 600];
 export const BACK_MODES = { nail: 'Накладная, на гвоздях', groove: 'В паз (скрытая)', rebate: 'В четверть (заподлицо)' };
-export const TOPS = { panel: 'Крыша ЛДСП', countertop: 'Столешница' };
+export const TOPS = { panel: 'Крыша ЛДСП', countertop: 'Столешница', cornice: 'Карниз-полка', fascia: 'Карниз-планка до потолка' };
+export const TOPS_MIN = { panel: TOPS.panel, countertop: TOPS.countertop }; // угловые модули
 
 let uid = 0;
 export const newId = (p = 'x') => `${p}${Date.now().toString(36)}${(uid++).toString(36)}`;
@@ -254,7 +255,7 @@ export function presetSection(key, front = 'door', leaves = 2) {
 export const DEFAULT_RULES = {
   t: 18, tFront: 18, tBox: 16, tBack: 4,
   base: 'plinth', plinth: 90, plinthSetback: 0, legH: 100,
-  top: 'panel', topT: 38, topOverFront: 20, topOverSide: 0,
+  top: 'panel', topT: 38, topOverFront: 20, topOverSide: 0, topMax: 3000, fasciaH: 80, fillL: 0, fillR: 0,
   back: 1, backMode: 'nail', joint: 'confirmat', splitBig: false,
   gap: 3, ventGap: 50, shelfSetback: 20, shelfGap: 1, runnerGap: 13, hwSys: 'std',
   doors: 'hinged', slideN: 0, slideOverlap: 30,

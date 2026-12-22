@@ -32,6 +32,7 @@ import { flatProfile } from './shape.js';
 import { roomProps } from './props.js';
 import { hardwarePlace, fitPlace } from './hardware.js';
 import { createEdit3d } from './edit3d.js';
+import { snapAlong } from './guides.js';
 
 const S = 0.001; // мм → метры
 
@@ -538,6 +539,12 @@ export function createView(host, { onPick, onHolo = () => {}, onMove = () => {},
         const ring = new THREE.Mesh(new THREE.RingGeometry((r0 - 3) * S, r0 * S, 48), hobLine);
         ring.rotation.x = -Math.PI / 2; ring.position.copy(P(x + w * cx, y + h + 0.3, z + d * cz)); g.add(ring);
       }
+    }
+    if (e.type === 'sink') {
+      // мойка: бортик по вырезу и чаша под столешницей
+      const [x, y, z, w, h, d] = e.box, T = m.rules.topT || 38, dp = (e.deep || 180) + T, bx = (a, b, c, l, k, q) => { const o = new THREE.Mesh(new THREE.BoxGeometry(l * S, k * S, q * S), metal); o.position.copy(P(a + l / 2, b + k / 2, c + q / 2)); o.castShadow = o.receiveShadow = true; g.add(o); };
+      const i = 24; bx(x, y, z, w, h, i); bx(x, y, z + d - i, w, h, i); bx(x, y, z + i, i, h, d - 2 * i); bx(x + w - i, y, z + i, i, h, d - 2 * i);
+      const [a, c, l, q] = [x + i, z + i, w - 2 * i, d - 2 * i]; bx(a, y - dp, c, l, 2, q); bx(a - 2, y - dp, c, 2, dp, q); bx(a + l, y - dp, c, 2, dp, q); bx(a - 2, y - dp, c - 2, l + 4, dp, 2); bx(a - 2, y - dp, c + q, l + 4, dp, 2);
     }
     if (e.type === 'stool') g.add(barStool(e));
     if (e.type === 'lift') {
@@ -1385,6 +1392,8 @@ export function createView(host, { onPick, onHolo = () => {}, onMove = () => {},
   // сдвиг в мм с шагом: у полок 32 мм (система 32), у перегородок 10 мм; с Alt — без шага
   function moveCalc(mvx, d, free) {
     const r = Math.round;
+    const gb = curM.guides?.length && edit?.st.guides !== false && units.find((u) => u.p.key === mvx.key)?.p.box, gs = gb && !free ? snapAlong(curM, gb, mvx.axis === 'y' ? 1 : 0, d) : null;
+    if (gs != null) { d = gs; free = true; } // к линии разметки — точно, без шага
     if (mvx.kind === 'shelf') {
       const cs = sectionAt(curM, mvx.sec).comps, a = cs[mvx.ci].h, tot = a + cs[mvx.ci + 1].h;
       let na = a + d; if (!free) na = Math.round(na / 32) * 32;

@@ -439,7 +439,7 @@ export function snapDelta(boxes, d, others, { thr = 12, grid = 0, axes = [0, 1, 
     for (const o of others) for (const [t, k] of [[o[i], 'e'], [o[i] + o[i + 3] / 2, 'm'], [o[i] + o[i + 3], 'e']]) for (const [v, kv] of pts) {
       if (k !== kv && !(k === 'm' && kv === 'm')) { if (k === 'm' || kv === 'm') continue; }
       const q = t - v - d[i];
-      if (Math.abs(q) <= thr && (!best || Math.abs(q) < Math.abs(best.q) - 1e-6)) best = { q, at: t, kind: k === 'm' ? 'середина' : 'край' };
+      if (Math.abs(q) <= thr && (!best || Math.abs(q) < Math.abs(best.q) - 1e-6)) best = { q, at: t, kind: o.nm || (k === 'm' ? 'середина' : 'край') };
     }
     if (best) { out[i] = d[i] + best.q; hints.push({ axis: i, at: best.at, kind: best.kind }); }
     else if (grid > 0) { out[i] = Math.round((B[i] + d[i]) / grid) * grid - B[i]; if (d[i]) hints.push({ axis: i, at: B[i] + out[i], kind: 'сетка' }); }

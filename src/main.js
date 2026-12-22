@@ -1,7 +1,7 @@
 import { slopeLine, slopeOn, slopeWhy } from './slope.js';
 import { cornerOf, setCornerKind, twoWalls, CORNER_KINDS } from './corner.js';
 import { lang, setLang, tr } from './i18n.js';
-import { ISLAND_ENDS, ISLAND_DEFAULT, FRONT_STYLES, HANDLES, HW_SYSTEMS, BACK_MODES, exampleWardrobe, newProduct, migrate, compartment, newId, presetSection, TEXTURES, splitFinish, joinFinish, effTex, LIB_TEX_NAMES, DOOR_SYSTEMS, DOOR_MECH, HANDLE_DIRS, DECORS, BRAND_DECORS, linkDecorPhotos, FILLS, FRONTS, BASES, TOPS, PRODUCTS, SECTION_PRESETS, DEFAULT_RULES, DEFAULT_TABLE, DEFAULT_FREE, productOptions, normalizeFree, fromBasis } from './model.js';
+import { ISLAND_ENDS, ISLAND_DEFAULT, FRONT_STYLES, HANDLES, HW_SYSTEMS, BACK_MODES, exampleWardrobe, newProduct, migrate, compartment, newId, presetSection, TEXTURES, splitFinish, joinFinish, effTex, LIB_TEX_NAMES, DOOR_SYSTEMS, DOOR_MECH, HANDLE_DIRS, DECORS, BRAND_DECORS, linkDecorPhotos, FILLS, FRONTS, BASES, TOPS_MIN, PRODUCTS, SECTION_PRESETS, DEFAULT_RULES, DEFAULT_TABLE, DEFAULT_FREE, productOptions, normalizeFree, fromBasis } from './model.js';
 import { solve, setSectionWidth, setCompHeight } from './layout.js';
 import { JOINT_NAMES, JOINTS as JOINT_KINDS } from './joints.js';
 import { keysHtml } from './keysui.js';
@@ -18,6 +18,8 @@ import { check, NICHE_GAP } from './checks.js';
 import { swatchUrl, registerLibTexture, forgetLibTexture } from './textures.js';
 import { createLibrary } from './libui.js';
 import { manualDims, delDim } from './dims.js';
+import { createTopUI } from './topui.js';
+import { guideMarks, setGuide } from './guides.js';
 import { packHist, saveHist, loadHist, histUse, crashCheck } from './recover.js';
 import { createTemplates } from './tplui.js';
 import { createBlockUI } from './blockui.js';
@@ -285,7 +287,7 @@ const EU = createEditUI({
   view, bar: $('#valbar'), setSel: (k) => setSel(k), commit: (fn) => commit(fn), stepBack: () => step(-1, true), note: (t) => showNote(t),
   get: () => ({ m, built, sel, active: tab === 'asm' && !objIt() && !document.body.classList.contains('pres') && !view.isHolo() && modal.hidden && !paint.on }),
   onDrill: (e, q) => drillHere(e, q), labelOf: (k) => labelOf(k), ctx: () => barCtx(), onCtx: (a) => barAct(a),
-  afterTool: (t) => { if (t && t !== 'sel' && paint.on) { paint.on = false; paint.open = paint.pip = false; renderPaintBar(); } if (t) setMoveMode(t === 'move'); syncTools(); },
+  afterTool: (t) => { if (t && t !== 'sel' && paint.on) { paint.on = false; paint.open = paint.pip = false; renderPaintBar(); } if (t) setMoveMode(t === 'move'); syncTools(); syncKnobs(); },
 });
 for (const box of ['.ed-tools', '.tb-fly']) $(box).addEventListener('click', (e) => { const b = e.target.closest('[data-edt]'); if (b) { flyOpen(false); if (b.dataset.edt === 'sel' && paint.on) { paint.on = false; renderPaintBar(); } EU.setTool(b.dataset.edt); } });
 // отверстие (или ряд) щелчком в 3D
@@ -312,6 +314,7 @@ const BK = createBooks({
 });
 let blumCache = null;
 const blumNow = () => (blumCache?.b === built ? blumCache.r : (blumCache = { b: built, r: blumParts(m, built) }).r);
+const TOP = createTopUI({ get: () => ({ m, room: space === 'room' }), commit: (fn) => commit(fn), note: (t) => showNote(t), opt: (o, v) => opt(o, v), more: (...a) => more(...a), redraw: () => renderSpecs() });
 const HU = createHwUI({
   books: BK,
   get: () => ({ m, built, sel, hw: hwSel }), commit: (fn) => { const h = hwSel; commit(fn); keepHw(h); }, note: (t) => showNote(t), openModal, modal: $('#modal'), closeModal, lang: () => lang,
@@ -490,7 +493,7 @@ const STDU = createStdUI({
   errors: (fn) => { const c = JSON.parse(JSON.stringify(m)); fn(c); const w = solve(c), old = new Set(issues.map((i) => i.id)); return check(c, build(c), w).filter((i) => i.level === 'error' && !old.has(i.id)).map((i) => i.text); },
   changed: (c) => { solve(c); const s = summary(built, build(c)); return s.changed.length + s.added.length + s.removed.length; },
 });
-document.addEventListener('click', (e) => { const b = e.target.closest?.('[data-std]'); if (b) STDU.click(b); });
+document.addEventListener('click', (e) => { const b = e.target.closest?.('[data-std]'); if (b) STDU.click(b); const t = e.target.closest?.('button[data-tp]'); if (t) TOP.click(t); });
 const TPL = createTemplates({
   openModal: (t, h) => openModal(t, h), closeModal: () => closeModal(), get modal() { return modal; }, note: (t) => showNote(t),
   onChanged: () => { if (space === 'room' && tab === 'room') roomUI.render(); },
@@ -698,12 +701,23 @@ function barAct(a) {
   const k = curKey();
   if (a === 'open') { const ids = openIds(); if (ids.length) view.toggleDoors(ids); EU.sync(); }
   if (a === 'up' && k) selectKey(parentOf(m, k));
+  if (a === 'guides') { syncKnobs(); return; }
   if (a === 'edit') setTab('parts');
   if (a === 'add' && k) { const r = $('#valbar [data-ed="x-add"]').getBoundingClientRect(); LV.openAdd(k, r.left, r.bottom + 10); }
 }
 // ручки с числами: у всего изделия — ширина, высота, глубина; у выбранной полки или перегородки — её место
 function syncKnobs() {
   const k = curKey();
+  if (tab === 'asm' && EU.S.tool === 'guide' && !objIt() && view.edit.st.guides !== false) { // разметка: ручка на каждой отметке
+    const lim = [m.W, m.H, m.D], seen = {};
+    view.setKnobs(guideMarks(m).map((q) => {
+      const g = m.guides.find((x) => x.id === q.id), f = seen[q.id] ? 'at2' : 'at'; seen[q.id] = 1;
+      const at = g.k === 'line' ? [0, 1, 2].map((i) => (i === g.ax ? lim[i] * (f === 'at' ? 0.35 : 0.65) : i === [0, 1, 2].find((j) => j !== g.ax) ? g.at : g.at2)) : [m.W + 60, m.H * 0.72, m.D].map((v, i) => (i === g.ax ? g.at : v));
+      return { id: `${q.id}${f}`, axis: q.ax, at, text: mm(q.at), title: 'Линия разметки: тяните или впишите место в строке под моделью. Alt — без шага 5 мм',
+        live: (d, alt) => { const st = alt ? 1 : 5, v = Math.round((q.at + d) / st) * st; return { d: v - q.at, text: mm(v) }; }, done: (d) => { if (Math.abs(d) > 0.05) commit((x) => { setGuide(x, q.id, f, q.at + d); }); view.edit.refresh(); syncKnobs(); },
+        click: () => { const i = $(`#valbar [data-ed-in="g:${q.id}:${f}"]`); i?.focus(); i?.select(); } };
+    })); return;
+  }
   if (tab !== 'asm' || objIt() || paint.on || hwSel || EU.S.tool !== 'sel' || document.body.classList.contains('pres') || view.isHolo() || view.look().explode) { view.setKnobs(null); return; }
   if (!sel.length && !k) {
     if (m.type === 'free') { view.setKnobs(null); return; }
@@ -765,7 +779,8 @@ function secHtml(s, si) {
     <div class="sec">
       <div class="dims two">
         <label>Створок на дверь<select data-act="leaves" data-s="${si}">${[1, 2, 3].map((k) => `<option ${k === s.leaves ? 'selected' : ''}>${k}</option>`).join('')}</select></label>
-        ${m.type === 'cabinet' && !m.island ? `<label title="Короб, труба или колонна за секцией: секция станет мельче, фасады останутся на одной линии">Отступ от стены, мм<input type="number" min="0" data-act="sec-step" data-s="${si}" value="${Math.round(s.step || 0)}"></label>` : ''}
+        ${m.type === 'cabinet' && !m.island ? `<label title="Короб, труба или колонна за секцией: секция станет мельче, фасады останутся на одной линии">Отступ от стены, мм<input type="number" min="0" data-act="sec-step" data-s="${si}" value="${Math.round(s.step || 0)}"></label>
+        ${m.rules.doors === 'slide' ? '' : `<label title="Секция мельче остальных спереди: её фасады отступают вглубь, соседняя секция выступает">Мельче спереди, мм<input type="number" min="0" data-act="sec-stepf" data-s="${si}" value="${Math.round(s.stepF || 0)}"></label>`}` : ''}
       </div>
       <div class="comps">
         ${s.comps.map((c, ci) => ({ c, ci })).reverse().map(({ c, ci }) => `
@@ -853,7 +868,7 @@ function cornerHtml() {
     <p class="hint">${{ L: 'Две створки складываются и открываются вместе — виден весь угол.', diag: 'Одна дверь под углом. Столешница над ней срезана по той же линии.', blind: 'Часть модуля уходит за соседний ряд и закрыта фальшпанелью.', end: 'Боковая сторона короче, фасад идёт наискосок — удобно у прохода.' }[C.k]}</p>`;
 }
 const cornerConstr = () => { const r = m.rules; return `<div class="dims two"><label>Основание<select data-act="rule-s" data-k="base">${opt(BASES, r.base)}</select></label>${r.base === 'none' ? '<span></span>' : numIn('Высота опор', 'legH', r.legH)}
-    <label>Верх<select data-act="rule-s" data-k="top">${opt(TOPS, r.top)}</select></label>${r.top === 'countertop' ? numIn('Толщина столешницы', 'topT', r.topT) : '<span></span>'}</div>
+    <label>Верх<select data-act="rule-s" data-k="top">${opt(TOPS_MIN, r.top)}</select></label>${r.top === 'countertop' ? numIn('Толщина столешницы', 'topT', r.topT) : '<span></span>'}</div>
     <label>Крепёж корпуса<select data-act="rule-s" data-k="joint">${opt(JOINTS, r.joint || 'confirmat')}</select></label><div class="row2"><button data-act="open-rules">Правила…</button></div>`; };
 // цвета деталей острова: столешница, облицовка, цоколь
 const islandColors = (h) => (m.island ? [['top', 'Столешница'], ['clad', 'Облицовка'], ['trim', 'Цоколь']].map(([k, name]) => h(k, name)).join('') : '');
@@ -1246,9 +1261,8 @@ function constrHtml() {
     <div class="dims two">
       <label>Основание<select data-act="rule-s" data-k="base">${opt(BASES, r.base)}</select></label>
       ${r.base === 'plinth' ? numIn('Высота цоколя', 'plinth', r.plinth) : ['legs', 'clip', 'wheels'].includes(r.base) ? numIn('Высота опор', 'legH', r.legH) : '<span></span>'}
-      <label>Верх<select data-act="rule-s" data-k="top">${opt(TOPS, r.top)}</select></label>
-      ${r.top === 'countertop' ? numIn('Толщина столешницы', 'topT', r.topT) : '<span></span>'}
     </div>
+    ${TOP.html()}
     ${r.base === 'plinth' || r.base === 'clip' ? `<div class="dims two">${numIn('Отступ цоколя от фасада', 'plinthSetback', r.plinthSetback)}<span></span></div>` : ''}
     <label class="tog"><input type="checkbox" data-act="back" ${r.back ? 'checked' : ''}> Задняя стенка ХДФ</label>
     ${r.back ? `<label>Как крепится<select data-act="rule-s" data-k="backMode">${opt(BACK_MODES, r.backMode || 'nail')}</select></label>` : ''}
@@ -1582,6 +1596,7 @@ document.addEventListener('change', (e) => {
   if (t.dataset?.act === 'look-style') setLookStyle(t.value);
   if (t.dataset?.act === 'ortho') view.setOrtho(t.checked);
   if (HU.change(t)) return;
+  if (t.dataset.tp && TOP.change(t)) return;
   if (t.closest?.('#specs')) { if (PU.specsChange(t)) return; EU.specsChange(t); }
 });
 document.addEventListener('keydown', (e) => { if (e.key === 'Enter' && e.target.dataset?.pf) { e.preventDefault(); e.target.blur(); } });
@@ -1853,6 +1868,7 @@ document.addEventListener('change', (e) => {
   if (a === 'niche') commit((m) => { m.niche = m.niche || { w: [0, 0, 0], h: [0, 0, 0] }; m.niche[el.dataset.k][+el.dataset.i] = v > 0 ? v : 0; });
   if (a === 'slope-side') commit((m) => { if (!el.value) delete m.slope; else m.slope = { side: el.value, h: m.slope?.h || Math.max(300, Math.round((m.H * 0.75) / 10) * 10) }; });
   if (a === 'slope-h') { if (v >= 300 && v < m.H) commit((m) => { m.slope.h = v; }); else { showNote(`Низкая сторона — от 300 мм и меньше высоты изделия (${Math.round(m.H)} мм).`); renderSpecs(); } }
+  if (a === 'sec-stepf') { const x = parseFloat(el.value) || 0, max = Math.round(m.D - 200); if (m.slope) { showNote('Под скатом все секции одной глубины спереди.'); renderSpecs(); } else if (x >= 0 && x <= max) commit((m) => { const s = m.sections[+el.dataset.s]; if (x > 0) s.stepF = x; else delete s.stepF; }); else { showNote(`Секцию можно сделать мельче на 0–${max} мм.`); renderSpecs(); } }
   if (a === 'sec-step') { const max = Math.round(m.D - 150); if (v >= 0 && v <= max) commit((m) => { const s = m.sections[+el.dataset.s]; if (v > 0) { s.step = v; if (m.rules.backMode && m.rules.backMode !== 'nail') { m.rules.backMode = 'nail'; showNote('Задняя стенка стала накладной: у секций разная глубина.'); } } else delete s.step; }); else { showNote(`Отступ от стены — от 0 до ${max} мм.`); renderSpecs(); } }
   // другое изделие из списка: новое с обычными размерами, прежнее вернёт ↶
   if (a === 'kind') {
@@ -2331,7 +2347,7 @@ function openStretch() {
 const RULE_LABELS = {
   t: 'Толщина корпуса', tFront: 'Толщина фасадов', tBox: 'Толщина ЛДСП ящиков', tBack: 'Толщина задней стенки',
   plinth: 'Высота цоколя', plinthSetback: 'Отступ цоколя', legH: 'Высота опор', topT: 'Толщина столешницы',
-  topOverFront: 'Свес столешницы спереди', topOverSide: 'Свес столешницы по бокам',
+  topMax: 'Плита столешницы, длина', topOverFront: 'Свес столешницы спереди', topOverSide: 'Свес столешницы по бокам',
   gap: 'Зазор между фасадами', shelfSetback: 'Отступ полки спереди', runnerGap: 'Зазор под направляющую (на сторону)',
   edgeVisible: 'Кромка видимая', edgeHidden: 'Кромка скрытая', sheetL: 'Лист, длина', sheetW: 'Лист, ширина',
   legInset: 'Отступ опор от края', modesty: 'Высота царги', modestyInset: 'Отступ царги от заднего края',

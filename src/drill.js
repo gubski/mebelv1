@@ -57,7 +57,7 @@ export function drillMap(m, built) {
     if (vp && dp.fold !== 2) { // у второй половины гармошки петли к первой половине, не к корпусу
       // планка — на той пласти стойки, что смотрит внутрь проёма двери: петли слева → правая сторона стойки
       const side = dp.hinge === 'r' ? 'левая сторона' : 'правая сторона';
-      for (const yy of ys) for (const o of [-16, 16]) add(vp, { x: dy + yy + o - vp.box[1], y: vp.Wd - 37 - (dp.hk === 'inset' ? dp.box[5] : 0), d: 5, depth: 12, face: 'A', side, note: 'планка петли' });
+      for (const yy of ys) for (const o of [-16, 16]) add(vp, { x: dy + yy + o - vp.box[1], y: plateY(dp, vp), d: 5, depth: 12, face: 'A', side, note: 'планка петли' });
     }
     handleHoles(m, dp, add, 'door');
   }
@@ -90,6 +90,8 @@ export function drillMap(m, built) {
 
   return holes;
 }
+// 37 мм от плоскости двери: дверь вкладная или рядом с выступающей секцией — считаем от неё, а не от торца стойки
+const plateY = (dp, vp) => vp.Wd - 37 - Math.max(dp.hk === 'inset' ? dp.box[5] : 0, dp.fc > 0 ? vp.box[2] + vp.box[5] - dp.box[2] : 0);
 // Петли угловых модулей: чашка на двери, планка — на боку корпуса (dp.post) или на соседней створке (dp.on)
 function cornerHinge(dp, ys, parts, add) {
   const tpl = 'по шаблону петли', dw = dp.box[3];
