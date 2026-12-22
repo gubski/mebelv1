@@ -12,6 +12,7 @@ The desktop version comes with a pack of furniture, lighting and decor models, p
 
 ## Trademarks and manufacturers' data
 
+- Blum, CLIP top, BLUMOTION, MOVENTO, TANDEM, AVENTOS and TIP-ON are trademarks of Julius Blum GmbH; Hettich is a trademark of Hettich. Part numbers and sizes are used only to choose and order a part; the makers' catalogues, drawings and CAD models are not included in the program. Check the part against the current catalogue before ordering.
 - EGGER and EGGER decor names and codes belong to EGGER Group. Decor codes, names and approximate colours are used only to choose and refer to a decor; decor photographs are not included in the program.
 - Bazis-Mebelshchik is a product of its rights holder; the program reads and writes .b3d files for compatibility.
 - Google Drive, Claude and Anthropic are trademarks of their owners.

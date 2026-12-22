@@ -46,7 +46,7 @@ export function styleHtml(s, attr, { compact = false, colors = true } = {}) {
 }
 
 // Выбор системы фурнитуры: Стандарт / Blum / Hettich (только названия — без логотипов производителей)
-export function hwSysHtml(cur, attr) {
+export function hwSysHtml(cur, attr, blum = '') {
   return `<div class="cardsel hwsys">${Object.entries(HW_SYSTEMS).map(([k, h]) => `<button class="opt ${(cur || 'std') === k ? 'on' : ''}" ${attr('hwSys', k)} aria-pressed="${(cur || 'std') === k}"><b>${esc(h.name)}</b><span>${esc(h.note)}</span></button>`).join('')}</div>
-    <p class="hint">Blum и Hettich: ящики на скрытых направляющих — зазор 5 мм на сторону, дно из ЛДСП утоплено на 13 мм. В спецификации — названия систем; щелчок по фурнитуре в 3D — материалы и ссылка на производителя.</p>`;
+    ${cur === 'blum' ? blum : ''}<p class="hint">Blum и Hettich: ящики на скрытых направляющих — зазор 5 мм на сторону, дно из ЛДСП утоплено на 13 мм. В спецификации — названия систем; щелчок по фурнитуре в 3D — материалы и ссылка на производителя.</p>`;
 }

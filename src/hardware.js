@@ -73,7 +73,7 @@ function autoPlace(m, built) {
   };
   for (const dp of parts.filter((p) => p.name === 'Дверь')) {
     useNode(dp.key);
-    const [dx, dy, dz, dw, dh] = dp.box, n = dp.hinges || 2, mech = dp.mech || 'hinge';
+    const [dx, dy, dz, dw, dh] = dp.box, n = dp.hinges ?? 2, mech = dp.mech || 'hinge';
     if (mech === 'lift' || mech === 'flap') {
       const xs = Array.from({ length: n }, (_, i) => dx + 100 + ((dw - 200) * i) / Math.max(1, n - 1));
       const yy = mech === 'lift' ? dy + dh - 22.5 : dy + 22.5;
@@ -85,7 +85,7 @@ function autoPlace(m, built) {
         const front = vp.box[2] + vp.box[5], yt = dy + dh - t - 20;
         if (mech === 'lift' && sys.lift) {
           // компактный механизм (тип AVENTOS HK top / Lift Advanced HK): корпус с крышкой и рычаг к двери
-          put({ name: hwName(Mk, 'Подъёмный механизм (пара)'), label: 'Подъёмник', key: null, where: lc(vp.name), mat: 'cap',
+          put({ name: dp.lift ? `Подъёмный механизм (пара), Blum ${dp.lift.fam}` : hwName(Mk, 'Подъёмный механизм (пара)'), label: 'Подъёмник', key: null, where: lc(vp.name), mat: 'cap',
             prims: [rb(face, face + s * 21, yt - 118, 118, front - 225, 200, 5), rb(face + s * 21, face + s * 22.5, yt - 100, 80, front - 200, 140, 1, 'steel'),
               rb(face + s * 6, face + s * 15, yt - 64, 14, front - 30, dz - 2 - (front - 30), 2, 'nickel')] });
           put({ name: 'Крепление рычага на двери', label: 'Крепление рычага', key: dp.key, where: lc(dp.name), mat: 'nickel', count: false,
@@ -127,7 +127,7 @@ function autoPlace(m, built) {
     const [sx, sy, sz, sw, , sd] = bs.box, left = bs.key.endsWith('side-l');
     const kd = bs.key.replace(/-side-[lr]$/, ''); useNode(kd);
     const gap = runGap(Mk) + (bs.spacer || 0), skey = `${kd}-side-${left ? 'l' : 'r'}`;
-    const L = Math.round(sd), RN = hwName(Mk, `Направляющие ${L} мм (пара)`), lab = `Направляющая ${L}`;
+    const L = bs.run || Math.round(sd), RN = hwName(Mk, `Направляющие ${L} мм (пара)`), lab = `Направляющая ${L}`;
     if (sys.under) {
       const xc = left ? sx - gap : sx + sw + gap, inX = left ? sx + sw : sx, dir = left ? 1 : -1, y = sy;
       put({ name: RN, label: lab, key: null, where: 'боковина корпуса', mat: 'zinc', count: false,
@@ -242,6 +242,9 @@ export const HW_BRAND = [
   ['Blum CLIP top BLUMOTION', { sys: 'Blum CLIP top BLUMOTION — скрытая четырёхшарнирная петля 110° со встроенным доводчиком BLUMOTION в плече; плечо защёлкивается на планку без инструмента (CLIP), регулировка в 3 направлениях.', mat: 'Сталь с никелированием; доводчик — масляный демпфер в пластиковом корпусе.', link: 'https://publications.blum.com/2026/catalogue/en/', site: 'Каталог Blum' }],
   ['Blum MOVENTO', { sys: 'Blum MOVENTO — скрытые направляющие полного выдвижения под дном ящика, с синхронизацией и доводчиком BLUMOTION; ящик снимается и регулируется захватами спереди.', mat: 'Оцинкованная сталь, полиамидные ролики, пластиковые захваты.', link: 'https://publications.blum.com/2026/catalogue/en/', site: 'Каталог Blum', holes: 'На боковине корпуса — профиль на саморезах у низа ящика (первый в 37 мм от переднего края, дальше по системе 32 мм); в задней стенке ящика — отверстия под крючки по шаблону производителя.', tip: 'Ящик под них: бока 16 мм, зазор к корпусу 5 мм на сторону, дно утоплено на 13 мм — программа так и строит.' }],
   ['Blum AVENTOS HK top', { sys: 'Blum AVENTOS HK top — подъёмник для откидывающейся вверх двери навесного шкафа: компактный корпус на боковине, дверь останавливается в любом положении, встроенный доводчик.', mat: 'Стальной механизм с пружиной, пластиковая крышка, рычаг — сталь с никелированием.', link: 'https://www.blum.com/us/en/products/liftsystems/aventos-hk-top/assembly/', site: 'Blum: AVENTOS HK top' }],
+  ['Blum TANDEM', { sys: 'Blum TANDEM — скрытые направляющие полного выдвижения с доводчиком BLUMOTION, нагрузка до 30 кг; есть вариант для боков ящика 17–19 мм.', mat: 'Оцинкованная сталь, пластиковые ролики и захваты.', link: 'https://www.blum.com/a420', site: 'TANDEM на сайте Blum' }],
+  ['Blum AVENTOS HK-S', { sys: 'Blum AVENTOS HK-S — маленький подъёмник для лёгких фасадов и низких шкафов (высота до 600 мм), дверь останавливается в любом положении; петли не нужны.', mat: 'Стальной механизм, пластиковые крышки.', link: 'https://www.blum.com/a150', site: 'AVENTOS HK-S на сайте Blum' }],
+  ['Blum AVENTOS HK-XS', { sys: 'Blum AVENTOS HK-XS — тонкий подъёмник для неглубоких шкафов (от 125 мм внутри), ставится вместе с обычными петлями.', mat: 'Стальной механизм, пластиковые крышки.', link: 'https://www.blum.com/a160', site: 'AVENTOS HK-XS на сайте Blum' }],
   ['Hettich Sensys', { sys: 'Hettich Sensys 8645i — скрытая петля 110° со встроенным доводчиком Silent System в чашке; плечо надевается на монтажную планку, регулировка в 3 направлениях.', mat: 'Сталь с никелированием (есть чёрный вариант); демпфер в чашке.', link: 'https://www.hettich.com', site: 'Hettich' }],
   ['Hettich Actro 5D', { sys: 'Hettich Actro 5D — скрытые направляющие полного выдвижения под дном ящика с доводчиком Silent System; регулировка в 5 направлениях без инструмента; нагрузка 10, 40 или 70 кг.', mat: 'Оцинкованная сталь, пластиковые захваты.', link: 'https://www.hettich.com/en-in/products/runner-systems', site: 'Hettich: направляющие', holes: 'На боковине корпуса — профиль на саморезах у низа ящика (первый в 37 мм от переднего края, дальше по системе 32 мм); в задней стенке ящика — отверстия под крючки по шаблону производителя.', tip: 'Ящик под них: бока 16 мм, зазор к корпусу 5 мм на сторону, дно утоплено на 13 мм — программа так и строит.' }],
   ['Hettich Lift Advanced HK', { sys: 'Hettich Lift Advanced HK — подъёмник откидывающейся вверх двери для корпусов высотой 276–720 мм, двери весом 2–17,9 кг; доводчик Silent System, регулировка фасада в 3 направлениях.', mat: 'Стальной механизм, пластиковые крышки (пара: левый и правый).', link: 'https://shop.hettich.com/no_EN/Further-products/Flap-fittings/Upward-opening-flap-fittings/Upward-opening-flap-fitting-Lift-Advanced-HK,-276---720/p/9079603', site: 'Hettich: Lift Advanced HK' }],

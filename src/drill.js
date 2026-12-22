@@ -36,7 +36,7 @@ export function drillMap(m, built) {
   // 2. Двери: чашки петель Ø35 на двери, ответные планки Ø5 на боковине/перегородке.
   for (const dp of parts.filter((p) => p.name === 'Дверь')) {
     const [dx, dy, , dw, dh] = dp.box;
-    const n = dp.hinges || 2;
+    const n = dp.hinges ?? 2;
     if (dp.mech === 'lift' || dp.mech === 'flap') {
       // подъёмная — петли по верхнему краю, откидная — по нижнему; ответные планки ставит механизм
       const xs = Array.from({ length: n }, (_, i) => 100 + ((dw - 200) * i) / Math.max(1, n - 1));

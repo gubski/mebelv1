@@ -5,6 +5,7 @@ import { matOfKey } from './packs.js';
 import { EGGER, EGGER_NAMES } from './egger.js';
 import { JOINTS } from './joints.js';
 import { fitName } from './fittings.js';
+import { blumGap, runFam } from './blum.js';
 
 export const DECORS = {
   white: { name: 'Белый', color: '#f2f1ed' },
@@ -116,15 +117,17 @@ export const HW_SYSTEMS = {
   hettich: { name: 'Hettich', note: 'петли Sensys 8645i, скрытые направляющие Actro 5D, подъёмник Lift Advanced HK',
     hinge: 'Hettich Sensys 8645i 110°', runner: 'Hettich Actro 5D', lift: 'Hettich Lift Advanced HK', under: true, gap: 5 },
 };
+const HW_TANDEM = { ...HW_SYSTEMS.blum, runner: 'Blum TANDEM' }; // направляющие Blum до 30 кг (rules.blumRun)
 export const BOT_RECESS = 13; // дно ящика под скрытые направляющие — выше низа боков, мм
 // вид направляющих можно выбрать отдельно от системы (rules.slide): скрытые — дно ящика утоплено, роликовые и шариковые — на боках
 export const hwSysOf = (m) => {
-  const s = (m?.type !== 'free' && HW_SYSTEMS[m?.rules?.hwSys]) || HW_SYSTEMS.std, k = m?.type !== 'free' && m?.rules?.slide;
+  let s = (m?.type !== 'free' && HW_SYSTEMS[m?.rules?.hwSys]) || HW_SYSTEMS.std; const k = m?.type !== 'free' && m?.rules?.slide;
+  if (s === HW_SYSTEMS.blum && m.rules.blumRun === 'tandem') s = HW_TANDEM;
   return !SLIDES[k] || (k === 'under') === !!s.under && k !== 'roller' ? s : { ...s, under: k === 'under', gap: 5, runner: k === 'under' ? s.runner || '' : null, slide: k };
 };
 export const slideOf = (m) => { const s = hwSysOf(m); return s.slide || (s.under ? 'under' : 'ball'); };
 // зазор между боком ящика и корпусом: у скрытых направляющих — свой
-export const runGap = (m) => { const s = hwSysOf(m); return s.under ? s.gap : m.rules.runnerGap; };
+export const runGap = (m) => { const s = hwSysOf(m); return !s.under ? m.rules.runnerGap : s.name === 'Blum' ? blumGap(runFam(m), m.rules.tBox) : s.gap; };
 // Название позиции фурнитуры с учётом системы: «Петля накладная, Blum CLIP top BLUMOTION 110°»
 export function hwName(m, base) {
   const s = hwSysOf(m);
@@ -471,6 +474,7 @@ export function migrate(m) {
   m.type ||= 'cabinet';
   m.kind ||= m.type === 'table' ? 'desk' : 'wardrobe';
   m.paint ||= {};
+  if (m.hwAdd) m.hwAdd = (Array.isArray(m.hwAdd) ? m.hwAdd : []).filter((a) => a && a.name).map((a) => ({ ...a, name: String(a.name), n: Math.max(0, +a.n || 0) }));
   m.decor ||= { body: 'white', front: 'white' };
   m.rules = { ...(m.type === 'table' ? DEFAULT_TABLE : m.type === 'free' ? DEFAULT_FREE : DEFAULT_RULES), ...(m.rules || {}) };
   m.free ||= []; // в шкафу — детали, добавленные вручную
@@ -532,5 +536,5 @@ export function toFree(m, built) {
   });
   // фурнитура, поставленная вручную, переезжает вместе с деталями (и снова посчитается сама)
   const fit = (m.fit || []).filter((f) => ids.has(f.key)).map((f) => ({ ...JSON.parse(JSON.stringify(f)), key: ids.get(f.key) }));
-  return { ...m, version: 2, kind: 'free', type: 'free', rules: { ...DEFAULT_FREE, t: m.rules.t || 18 }, sections: [], doorCfg: {}, paint, shape, ops, fit, free, hwFree };
+  return { ...m, version: 2, kind: 'free', type: 'free', rules: { ...DEFAULT_FREE, t: m.rules.t || 18 }, sections: [], doorCfg: {}, paint, shape, ops, fit, free, hwFree, hwAdd: [] };
 }

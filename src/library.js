@@ -75,7 +75,7 @@ export function newEntry(o) {
 // Поиск и фильтр
 export function filterLib(list, { q = '', cat = '', kind = '' } = {}) {
   const s = q.trim().toLowerCase();
-  return list.filter((e) => !e.fresh && e.kind !== 'model' && (!['template', 'standard'].includes(e.kind) || kind === e.kind) && (!cat || e.cat === cat) && (!kind || e.kind === kind) && (!s || `${e.name || ''} ${e.maker || ''} ${e.source || ''} ${e.cat || ''}`.toLowerCase().includes(s)))
+  return list.filter((e) => !e.fresh && e.kind !== 'model' && (!['template', 'standard', 'hwbook'].includes(e.kind) || kind === e.kind) && (!cat || e.cat === cat) && (!kind || e.kind === kind) && (!s || `${e.name || ''} ${e.maker || ''} ${e.source || ''} ${e.cat || ''}`.toLowerCase().includes(s)))
     .sort((a, b) => (b.added || '').localeCompare(a.added || '') || String(a.name || '').localeCompare(String(b.name || '')));
 }
 

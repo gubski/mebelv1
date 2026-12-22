@@ -16,15 +16,16 @@ const n1 = (v) => String(Math.round(v * 10) / 10).replace('.', ',');
 const opt = (o, cur) => Object.entries(o).map(([k, v]) => `<option value="${k}" ${String(cur ?? '') === k ? 'selected' : ''}>${esc(v)}</option>`).join('');
 const same = (a) => (a.length && a.every((x) => x === a[0]) ? a[0] : null);
 
-export function createHwUI({ get, commit, note, openModal, modal, closeModal, place, openPart, lang, rerender, nameOf }) {
+export function createHwUI({ get, books, commit, note, openModal, modal, closeModal, place, openPart, lang, rerender, nameOf }) {
   const JU = createJointUI({ get, commit, note, rerender, nameOf });
   const q = { text: '', type: '', brand: '', min: '', max: '', price: '', sort: '' };
   let ctx = {};
   // ---------- каталог ----------
   function openCatalog(o = {}) {
+    if (o.mine) { openBooks(); return; }
     ctx = o; if (o.type != null) Object.assign(q, { type: o.type, text: '', brand: '', min: '', max: '', price: '' });
     ctx.scope = o.joint ? 'joint' : o.keys?.length ? 'sel' : 'all';
-    openModal('Каталог фурнитуры', `<div class="hwc">
+    openModal('Каталог фурнитуры', `<div class="hwc">${srcSeg('built')}
       <div class="hwc-f"><input type="search" data-hq="text" value="${esc(q.text)}" placeholder="Поиск: петля Blum, 450, конфирмат…" aria-label="Поиск по каталогу">
         <select data-hq="brand" aria-label="Марка">${opt({ '': 'Любая марка', '-': 'Без марки', Blum: 'Blum', Hettich: 'Hettich' }, q.brand)}</select>
         <label>Размер, мм<input inputmode="numeric" data-hq="min" value="${esc(q.min)}" placeholder="от"><input inputmode="numeric" data-hq="max" value="${esc(q.max)}" placeholder="до" aria-label="Размер до, мм"></label>
@@ -34,6 +35,12 @@ export function createHwUI({ get, commit, note, openModal, modal, closeModal, pl
       <p class="hint">Цены — из вашего прайса мастерской: впишите цену в строку, и она попадёт в расчёт. Модели в 3D — наши, упрощённые.</p></div>`);
     modal.querySelector('.box').classList.add('wide');
     list(); modal.querySelector('[data-hq="text"]').focus();
+  }
+  const srcSeg = (cur) => `<div class="seg hwc-src">${[['built', 'Встроенный каталог'], ['mine', 'Мои каталоги']].map(([k, n]) => `<button data-hu="src" data-v="${k}" aria-pressed="${cur === k}">${n}</button>`).join('')}</div>`;
+  // каталоги, загруженные человеком: PDF производителя, прайс поставщика
+  function openBooks() {
+    openModal('Каталог фурнитуры', `<div class="hwb">${srcSeg('mine')}<div class="hwb-in"></div></div>`);
+    modal.querySelector('.box').classList.add('wide'); books.mount(modal.querySelector('.hwb-in'));
   }
   function list() {
     const P = loadPrices(), host = modal.querySelector('.hwc'); if (!host) return;
@@ -109,6 +116,7 @@ export function createHwUI({ get, commit, note, openModal, modal, closeModal, pl
   function change(t) {
     if (t.dataset.hq) { if (q[t.dataset.hq] !== t.value) { q[t.dataset.hq] = t.value; list(); } return true; } // то же значение — не перерисовываем: иначе теряется щелчок по кнопке
     if (t.dataset.hp) { const P = loadPrices(), v = parseFloat(t.value.replace(',', '.')); if (v >= 0) P.items[`hw|${t.dataset.hp}`] = v; else delete P.items[`hw|${t.dataset.hp}`]; savePrices(P); return true; }
+    if (books.change(t)) return true;
     if (JU.change(t)) return true;
     const k = t.dataset.hc; if (!k) return false;
     const h = get().hw, v = t.tagName === 'SELECT' ? t.value : t.value.trim() === '' ? null : parseLen(t.value);
@@ -123,9 +131,10 @@ export function createHwUI({ get, commit, note, openModal, modal, closeModal, pl
     return true;
   }
   function click(b) {
+    if (b.dataset.hbdel) { books.remove(b.dataset.hbdel); return true; }
     if (!b.dataset.hu) return JU.click(b);
     const a = b.dataset.hu, h = get().hw;
-    if (a === 'type') { q.type = b.dataset.v; list(); } else if (a === 'scope') { ctx.scope = b.dataset.v; list(); } else if (a === 'use') use(b.dataset.id);
+    if (a === 'src') { if (b.dataset.v === 'mine') openBooks(); else openCatalog({ ...ctx, type: undefined }); } else if (a === 'books') openBooks(); else if (a === 'order') books.order(); else if (a === 'type') { q.type = b.dataset.v; list(); } else if (a === 'scope') { ctx.scope = b.dataset.v; list(); } else if (a === 'use') use(b.dataset.id);
     else if (a === 'cat') openCatalog({ type: b.dataset.type, ...(h?.joint ? { joint: h.joint, pt: h.pt } : {}), keys: h && !h.joint && h.key ? [h.key].filter((k) => get().built.parts.some((p) => p.key === k && p.name === 'Дверь')) : fronts() });
     else if (a === 'hk') setD((c) => put(c, 'hk', b.dataset.v)); else if (a === 'hreset') setD((c) => { delete c.hp; });
     else if (a === 'hmid') { const p = get().built.parts.find((x) => x.key === get().sel[0]), door = p?.name === 'Дверь'; setD((c) => { const hp = (c.hp ||= {}); if (door) { hp.x = 0; hp.ax = 1; } else { hp.x = hp.y = 0; hp.ax = hp.ay = 1; } }); }
@@ -133,5 +142,5 @@ export function createHwUI({ get, commit, note, openModal, modal, closeModal, pl
     else return false;
     return true;
   }
-  return { openCatalog, frontHtml, itemHtml, rulesHtml, slideHtml, change, click, q };
+  return { openCatalog, openBooks, frontHtml, itemHtml, rulesHtml, slideHtml, change, click, q };
 }

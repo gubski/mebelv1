@@ -9,8 +9,8 @@ Status of every feature from the task list, judged by what the code does. The ID
 | Stage | Features | Done | Partial | Missing |
 |---|---|---|---|---|
 | 1 | 85 | 82 | 3 | 0 |
-| 2 | 76 | 21 | 36 | 19 |
-| 3 | 42 | 7 | 17 | 18 |
+| 2 | 76 | 35 | 29 | 12 |
+| 3 | 42 | 7 | 18 | 17 |
 
 ## CFG: levels and settings
 
@@ -26,7 +26,7 @@ Status of every feature from the task list, judged by what the code does. The ID
 | CFG-8 | 1 | done | compat.js, checks.js | Reason and a replacement for every option that does not fit. |
 | CFG-9 | 1 | done | main.js commit, cfg.js summary | Summary of changes; rolls back whole if something fails. |
 | CFG-10 | 1 | done | main.js, index.html | Quick, Detailed; Engineering opens the part editor. |
-| CFG-11 | 2 | partial | partui.js, machine.js, joints.js | Part editor with holes, cut-outs, grooves and edges. No drawing of a custom outline by points and no full joint editor. |
+| CFG-11 | 2 | done | partui.js, outlineui.js, jointui.js | Outline by points with cut and rounded corners, joint step and positions, holes and grooves. |
 | CFG-12 | 2 | done | standards.js, stdui.js | Several standards, versions, "newer version" notice, file export and import, comparison on the open product. |
 | CFG-13 | 2 | done | standards.js, stdui.js | Budget, standard, premium and your own; shows what will change before applying. |
 | CFG-14 | 2 | done | setcopy.js, stdui.js | Product, section, opening, door, drawer; choose what and where. |
@@ -101,14 +101,14 @@ Status of every feature from the task list, judged by what the code does. The ID
 | PNL-3 | 1 | done | editui.js, partops.js setThickness, main.js constrHtml | 16 / 18 / 22 or any value, for one panel (neighbours follow) or for the whole carcass, fronts, drawers. |
 | PNL-4 | 1 | done | joints.js, partops.js flipJoint, main.js jointsHtml | Every corner of the selected part has a swap button: which panel overlaps, which butts. |
 | PNL-5 | 1 | done | partops.js setGap, editui.js | Exact gap to each neighbour, any panel. |
-| PNL-6 | 2 | partial | rules.js splitPart | Only automatic splitting of parts longer than the sheet. |
-| PNL-7 | 2 | missing | - |  |
+| PNL-6 | 2 | done | panelops.js | Split a panel by a typed line, with a joint between the halves. |
+| PNL-7 | 2 | done | panelops.js | Join side by side or glue in layers; the glued part is cut with an allowance. |
 | PNL-8 | 2 | done | rules.js applyShape, main.js shapeHtml | Each corner on its own. |
-| PNL-9 | 2 | partial | machine.js, designer | Rounded and cut corners and ready outlines. No free drawing of lines and arcs. |
-| PNL-10 | 2 | missing | - | Edge angle is not stored. |
+| PNL-9 | 2 | done | outlineui.js, shape.js | Points are dragged or typed; corners straight, cut or rounded. |
+| PNL-10 | 2 | done | panelops.js, machine.js | Angle per edge, in the cut list and the drawing. |
 | PNL-11 | 3 | partial | shape.js, rules.js buildIsland | Only on the kitchen island. |
-| PNL-12 | 2 | missing | - |  |
-| PNL-13 | 2 | partial | rules.js | Plinth and Gola profile. No cornice, no profile along any edge. |
+| PNL-12 | 2 | done | edit3d.js | Size tool: every face of a part has a handle to pull; the value can be typed. |
+| PNL-13 | 2 | done | panelops.js | Cornice, light rail or lipping along any edge, in metres in the parts list. |
 | PNL-14 | 3 | partial | hardware.js, fittings.js | Legs as hardware only. |
 | PNL-15 | 3 | partial | machine.js | Subtract inside a panel plane only. |
 | PNL-16 | 3 | partial | rules.js | Fluted island cladding and fluted fronts. |
@@ -124,18 +124,18 @@ Status of every feature from the task list, judged by what the code does. The ID
 | DRL-4 | 1 | done | partui.js, partops.js | Drag, copy, mirror, repeat on identical or paired parts, delete. |
 | DRL-5 | 1 | done | partui.js, machine.js rowOf | A row is one operation: count and pitch, default 5 mm / 32 mm. |
 | DRL-6 | 1 | done | joints.js, fittings.js, drill.js | Joint fasteners drill both parts, hinges and slides drill the door / drawer and the side. |
-| DRL-7 | 2 | partial | machine.js mirrorOp | Engine only. |
-| DRL-8 | 2 | missing | - |  |
+| DRL-7 | 2 | done | machine.js, panelops.js |  |
+| DRL-8 | 2 | done | machine.js | Countersink with diameter and depth. |
 | DRL-9 | 3 | missing | - |  |
 | DRL-10 | 1 | done | partui.js, rules.js backMode, partdraw.js | Own grooves and the automatic back groove, both on the drawings and in DXF. |
-| DRL-11 | 2 | missing | - |  |
+| DRL-11 | 2 | done | machine.js, partui.js |  |
 | DRL-12 | 1 | done | partui.js, machine.js | Width, depth, offset from an edge, stop distance at each end. |
-| DRL-13 | 2 | partial | machine.js, rules.js | Hob in the island. Others: engine only. |
-| DRL-14 | 2 | partial | rules.js applyShape | Straight corner cut; no rectangular notch. |
+| DRL-13 | 2 | done | machine.js, partui.js | Real cut-outs in any part by hand. In kitchen worktops they come with batch 3. |
+| DRL-14 | 2 | done | outlineui.js |  |
 | DRL-15 | 3 | partial | machine.js | Own outline with depth: engine only. |
 | DRL-16 | 3 | missing | - |  |
 | DRL-17 | 3 | partial | machine.js | A groove can hold it; no ready channel. |
-| DRL-18 | 2 | missing | - |  |
+| DRL-18 | 2 | done | templates.js, tplui.js |  |
 
 ## HRD: hardware and joints
 
@@ -146,7 +146,7 @@ Status of every feature from the task list, judged by what the code does. The ID
 | HRD-3 | 1 | done | joints.js jointPts, hwui.js | Count and spacing by joint length; edge offset and pitch are typed. |
 | HRD-4 | 1 | done | hwui.js, hwcat.js | This point, this joint, or all of them. |
 | HRD-5 | 1 | done | joints.js, drill.js | Holes are computed from the joints, tested on both parts of every joint. |
-| HRD-6 | 2 | missing | - |  |
+| HRD-6 | 2 | done | jointset.js, jointui.js | Move one fastener, type positions, swap the side. |
 | HRD-7 | 1 | done | rules.js, drill.js, hwui.js | Full, half, inset; count and exact heights per door. |
 | HRD-8 | 1 | done | model.js SLIDES, rules.js, hardware.js | Roller, ball-bearing, concealed; length by depth or chosen. |
 | HRD-9 | 1 | done | drill.js handleGeom, hwui.js | Own model, position from two edges, rotation, centring, hole spacing per front. |
@@ -158,7 +158,7 @@ Status of every feature from the task list, judged by what the code does. The ID
 | HRD-15 | 2 | done | model.js ACCESSORIES | Rail, trouser rack, baskets, pantograph. |
 | HRD-16 | 3 | partial | model.js, fittings.js | LED strip in hardware list; no drivers. |
 | HRD-17 | 2 | partial | fittings.js | Own item with name and sizes. No 3D file (you asked to drop model import; question for Stage 2). |
-| HRD-18 | 3 | missing | - | Needs supplier files. |
+| HRD-18 | 3 | partial | hwbook.js, bookui.js, hworder.js | Supplier PDF catalogues and price lists (Excel, CSV) are read into a searchable catalogue with part numbers and prices. Drilling data is not read from them. |
 
 ## FIL: doors, drawers and interior parts
 

@@ -184,7 +184,7 @@ export function createCost(host, { get, download, copy }) {
         <div class="mh"><h2>Заказ поставщику</h2><button class="x" data-cx="close" aria-label="Закрыть">×</button></div>
         <p class="hint">Только количества, без ваших цен. Отметьте, что заказываете у этого поставщика.</p>
         <div class="row2 ct-chk">${groups.map((g) => `<label class="inl"><input type="checkbox" data-og="${esc(g)}" ${p.groups.includes(g) ? 'checked' : ''}> ${esc(g)}</label>`).join('')}</div>
-        <textarea class="ct-txt" readonly>${esc(supplierText(cur.bill, { title: cur.d.title, size: cur.d.size, groups: p.groups }))}</textarea>
+        <textarea class="ct-txt" readonly>${esc(supplierText(cur.bill, { title: cur.d.title, size: cur.d.size, groups: p.groups, arts: cur.d.arts }))}</textarea>
         <div class="row2"><button class="pri" data-cx="ocopy">Скопировать текст</button><button data-cx="osave">Сохранить в файл</button></div>
       </div></div>`;
     }

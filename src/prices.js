@@ -109,7 +109,8 @@ export function money(x, cur = '') {
 }
 
 // Сообщение поставщику: только количества, без цен. groups — какие разделы включить.
-export function supplierText(bill, { title = '', groups = null, size = '' } = {}) {
+// arts(название) → [{art, n}] — артикулы производителя для строки фурнитуры
+export function supplierText(bill, { title = '', groups = null, size = '', arts = null } = {}) {
   const ru = (x) => String(x).replace('.', ',');
   const lines = ['Здравствуйте! Подскажите, пожалуйста, цену, наличие и срок поставки по списку.', ''];
   if (title) lines.push(`Заказ: ${title}${size ? ' (' + size + ')' : ''}`, '');
@@ -117,7 +118,7 @@ export function supplierText(bill, { title = '', groups = null, size = '' } = {}
   for (const g of bill) {
     if (groups && !groups.includes(g.group)) continue;
     lines.push(`${g.group}:`);
-    for (const r of g.rows) lines.push(`${++n}. ${r.name} — ${ru(r.qty)} ${r.unit}`);
+    for (const r of g.rows) { const a = arts?.(r.name) || []; lines.push(`${++n}. ${r.name} — ${ru(r.qty)} ${r.unit}${a.length ? ` (${a.map((x) => `${x.art} × ${ru(x.n)}`).join(', ')})` : ''}`); }
     lines.push('');
   }
   lines.push('Спасибо!');

@@ -39,6 +39,9 @@ import { createEditUI, ED_TOOLS } from './editui.js';
 import { openingAt, parseLen, drillOps, flipJoint, setThickness, stretchFree } from './partops.js';
 import { createPartUI } from './partui.js';
 import { createHwUI } from './hwui.js';
+import { createBooks } from './bookui.js';
+import { artsFor } from './hworder.js';
+import { blumParts, blumRef, BLUM_RUNS, BLUM_SRC } from './blum.js';
 import { createStdUI } from './stdui.js';
 import { FITS, newFit, fitTo } from './fittings.js';
 import { sizeHV, SIDES, ANCHORS } from './machine.js';
@@ -262,7 +265,15 @@ function placeFit(p, e, f) {
   commit((m) => { (m.fit ||= []).push(o); });
   setSel([p.key]);
 }
+const BK = createBooks({
+  get: () => ({ m }), commit: (fn) => commit(fn), note: (t) => showNote(t), download: (n, d, t) => download(n, d, t), rerender: () => { renderPanel(); renderSpecs(); if (tab === 'cost') cost.render(); },
+  canAdd: () => !(space === 'room' && !editing),
+  pieces: () => (space === 'room' && RM && RB && !editing ? { title: RM.name, list: [...RB.items.filter((e) => e.built).map((e) => ({ m: e.m, built: e.built, title: itemName(e.it) }))] } : { title: m.name, list: [{ m, built, title: m.name }] }),
+});
+let blumCache = null;
+const blumNow = () => (blumCache?.b === built ? blumCache.r : (blumCache = { b: built, r: blumParts(m, built) }).r);
 const HU = createHwUI({
+  books: BK,
   get: () => ({ m, built, sel, hw: hwSel }), commit: (fn) => { const h = hwSel; commit(fn); keepHw(h); }, note: (t) => showNote(t), openModal, modal: $('#modal'), closeModal, lang: () => lang,
   place: (k, o) => { if (tab === 'parts') { PU.pickFit(k, o); return; } if (tab !== 'asm') setTab('asm'); EU.S.fit = { k, p: { ...(o.p || {}) }, col: FITS[k].col, name: FITS[k].name }; EU.setTool('drill', true); },
   openPart: (k, id) => { PU.openAt(k, id); setSel([k]); setTab('parts'); }, rerender: () => { renderPanel(); renderSpecs(); }, nameOf: (p) => labelOf(p.key) || p.label || p.name,
@@ -341,10 +352,10 @@ const cost = createCost($('#cost'), {
     const holes = (mm, bb) => { let n = 0; for (const h of drillMap(mm, bb).values()) n += holeCount(h); return n; };
     if (space === 'room' && RM && RB && (scope === 'room' || !editing)) {
       let n = 0; for (const e of RB.items) if (e.built) n += holes(e.m, e.built);
-      return { parts: RB.parts, hardware: RB.hardware, rules: RM.rules, title: RM.name, hasRoom: !!editing, holes: n,
+      return { parts: RB.parts, hardware: RB.hardware, rules: RM.rules, title: RM.name, hasRoom: !!editing, holes: n, arts: (nm) => { const o = {}; for (const e of RB.items) if (e.built) for (const r of artsFor(blumParts(e.m, e.built), nm)) o[r.art] = (o[r.art] || 0) + r.n; return Object.entries(o).map(([art, k]) => ({ art, n: k })); },
         size: `помещение ${RM.room.W} × ${RM.room.D} мм`, img: () => quoteImg(rview) };
     }
-    return { parts: built.parts, hardware: built.hardware, rules: m.rules, std: m.std, title: m.name, hasRoom: space === 'room' && !!RB, holes: holes(m, built),
+    return { parts: built.parts, hardware: built.hardware, rules: m.rules, std: m.std, title: m.name, hasRoom: space === 'room' && !!RB, holes: holes(m, built), arts: (nm) => artsFor(blumNow(), nm),
       size: `${Math.round(m.W)} × ${Math.round(m.H)} × ${Math.round(m.D)} мм (ширина × высота × глубина)`, img: () => quoteImg(view) };
   },
   download: (n, d, t) => download(n, d, t),
@@ -1099,12 +1110,14 @@ const doorSysHtml = () => `<label>Двери<select data-act="rule-s" data-k="do
   ${m.rules.doors === 'slide' ? `<label>Дверей-купе (0 — сами)<input type="number" min="0" max="6" data-act="rule" data-k="slideN" value="${m.rules.slideN}"></label>` : ''}`;
 const tableHtml = () => { const r = m.rules; return `<div class="dims two">${numIn('Толщина столешницы', 'topT', r.topT)}${numIn('Отступ опор от края', 'legInset', r.legInset)}${numIn('Высота царги (0 — нет)', 'modesty', r.modesty)}${numIn('Отступ царги от заднего края', 'modestyInset', r.modestyInset)}</div>`; };
 const styleMore = () => more('style', `Фасады и ручки: ${esc(FRONT_STYLES[m.style.front]?.name || '')}, ${esc((HANDLES[m.style.handle]?.name || '').toLowerCase())}`, styleHtml(m.style, styleAttr, { compact: true }));
-const hwSysMore = () => more('hwsys', `Фурнитура: ${esc(HW_SYSTEMS[m.rules.hwSys || 'std']?.name || '')}`, hwSysHtml(m.rules.hwSys, (k, v) => `data-act="hwsys" data-v="${v}"`));
+// Blum: какие направляющие брать и нагрузка на ящик — от неё зависит артикул
+const blumOpts = () => { const r = m.rules; return `<div class="dims two"><label>Направляющие Blum<select data-act="rule-s" data-k="blumRun">${opt(BLUM_RUNS, r.blumRun === 'tandem' ? 'tandem' : 'movento')}</select></label><label>Нагрузка на ящик, кг<input type="number" min="0" max="70" data-act="rule" data-k="drawerKg" value="${+r.drawerKg || ''}" placeholder="до ${r.blumRun === 'tandem' ? 30 : 40}"></label></div>`; };
+const hwSysMore = () => more('hwsys', `Фурнитура: ${esc(HW_SYSTEMS[m.rules.hwSys || 'std']?.name || '')}`, hwSysHtml(m.rules.hwSys, (k, v) => `data-act="hwsys" data-v="${v}"`, blumOpts()));
 function listsHtml() {
   const s = built.summary, cl = cutList(built.parts);
   return `<details class="more"><summary>Материалы по площади</summary><div class="more-in"><dl class="kv">${Object.entries(s.area).map(([k, v]) => `<dt>${MAT_NAMES[k]}</dt><dd>${n1(v)} м²</dd>`).join('')}</dl></div></details>
   <details class="more" data-open="hw" ${openSet.has('hw') ? 'open' : ''}><summary>Фурнитура (${Object.keys(built.hardware).length} наименований)</summary><div class="more-in">
-    <p class="hint">Нажмите на строку — что это, размеры, присадка, как ставить.</p>
+    <p class="hint">Нажмите на строку — что это, размеры, присадка, как ставить.</p>${BK.addedHtml()}
     ${Object.entries(built.hardware).sort((a, b) => a[0].localeCompare(b[0], 'ru')).map(([k, v]) => `<details class="hw-row"><summary><span>${esc(k)}</span><b>${hwQty(k, v)}</b></summary>${hwCard(k, null)}</details>`).join('')}</div></details>
   <details class="more"><summary>Детали (${cl.length} позиций)</summary><div class="more-in"><div class="tw"><table><thead><tr><th>Деталь</th><th>Д</th><th>Ш</th><th>Т</th><th>Шт</th></tr></thead>
     <tbody>${cl.map((r, i) => `<tr ${simple() ? '' : `class="lnk" data-act="row-part" data-i="${i}"`}><td>${esc(r.name)}</td><td>${n1(r.L)}</td><td>${n1(r.Wd)}</td><td>${r.T}</td><td>${r.qty}</td></tr>`).join('')}</tbody></table></div></div></details>`;
@@ -1163,7 +1176,7 @@ function nodeHtml(id) {
   if (id === 'body') return `${head('Группа', plural(nodeKeys(id).length, 'деталь', 'детали', 'деталей'))}${cap('Материал')}${matCard('body', 'Корпус')}${m.type === 'cabinet' ? cap('Конструкция') + constrHtml() : ''}`;
   if (id === 'fronts') return `${head('Группа', plural(nodeKeys(id).length, 'деталь', 'детали', 'деталей'))}${cap('Материал')}${matCard('front', 'Фасады')}
     ${m.type === 'cabinet' ? `${cap('Двери')}${doorSysHtml()}${cap('Фасады и ручки')}${styleHtml(m.style, styleAttr, { compact: true })}` : ''}`;
-  if (id === 'hw') return `${head('Группа', `${g.hw.length} наименований`)}${m.type === 'cabinet' ? cap('Система') + hwSysHtml(m.rules.hwSys, (k, v) => `data-act="hwsys" data-v="${v}"`) : ''}
+  if (id === 'hw') return `${head('Группа', `${g.hw.length} наименований`)}${m.type === 'cabinet' ? cap('Система') + hwSysHtml(m.rules.hwSys, (k, v) => `data-act="hwsys" data-v="${v}"`, blumOpts()) : ''}${cap('Каталоги и заказ')}${BK.addedHtml()}
     <p class="hint">Щелчок по строке в «Составе» — справка и где стоит в 3D.</p>`;
   return `${head('Группа', plural(nodeKeys(id).length, 'деталь', 'детали', 'деталей'))}`;
 }
@@ -1181,16 +1194,23 @@ function renderSpecs() {
 // Выделение: одна деталь — размеры; несколько (Cmd/Ctrl + щелчок) — сводка, покраска и настройки дверей.
 // Справка по одной позиции фурнитуры (щелчок по ней в 3D или строка в списке «Фурнитура»)
 let hwSel = null;
-function hwCard(name, n) {
+// артикулы Blum к строке фурнитуры: что заказать, страница каталога и веб-код
+function artHtml(name, key = '') {
+  const rows = artsFor(blumNow(), name, key); if (!rows.length) return '';
+  const refs = [...new Set(rows.map((r) => r.pg))].map(blumRef).filter(Boolean), url = refs.find((r) => r.url)?.url, code = refs.find((r) => r.code)?.code;
+  return `<div class="arts"><b>Артикулы Blum${key ? ' для этого места' : ''}</b>${rows.map((r) => `<div><code>${esc(r.art)}</code><span>${esc(r.name)}</span><b>× ${r.n}</b></div>`).join('')}
+    <p class="hint">${BLUM_SRC}, стр. ${refs.map((r) => r.page).join(', ')}${code ? ` · веб-код ${code}` : ''}. Чертежи и модели CAD — на сайте Blum${url ? `: <a href="${url}" target="_blank" rel="noopener">${url.replace('https://www.', '')} ↗</a>` : ''}</p></div>`;
+}
+function hwCard(name, n, key = '') {
   const i = hwInfo(name);
   const row = (k, v) => (v ? `<dt>${k}</dt><dd>${esc(v)}</dd>` : '');
   const link = i?.link ? `<p class="hw-link"><a href="${esc(i.link)}" target="_blank" rel="noopener">${esc(i.site || 'Сайт производителя')} ↗</a><br><span class="hint">Модель в 3D — наша, упрощённая; точные размеры и присадка — в каталоге производителя.</span></p>` : '';
-  return `${i ? `<p>${esc(i.what)}</p>${i.sys ? `<p class="hw-sys">${esc(i.sys)}</p>` : ''}<dl class="kv hw-kv">${row('Материалы', i.mat)}${row('Размер', i.size)}${row('Присадка', i.holes)}${row('Монтаж', i.how)}${row('Совет', i.tip)}</dl>${link}` : '<p class="hint">Справки по этой позиции пока нет.</p>'}
+  return `${artHtml(name, key)}${i ? `<p>${esc(i.what)}</p>${i.sys ? `<p class="hw-sys">${esc(i.sys)}</p>` : ''}<dl class="kv hw-kv">${row('Материалы', i.mat)}${row('Размер', i.size)}${row('Присадка', i.holes)}${row('Монтаж', i.how)}${row('Совет', i.tip)}</dl>${link}` : '<p class="hint">Справки по этой позиции пока нет.</p>'}
     ${n != null ? `<p class="hint">В изделии: ${n} шт.</p>` : ''}<div class="row2"><button data-act="hw-show" data-n="${esc(name)}">Показать все в 3D</button></div>`;
 }
 function hwSelHtml() {
   const h = hwSel, n = built.hardware[h.name];
-  return `<section class="blk pick"><h3>${h.joint ? 'Стык' : 'Фурнитура'}: ${esc(h.label || h.name)}</h3>${h.joint ? '' : `<p class="hint">${esc(h.name)} · ${esc(h.where || '')}</p>`}${HU.itemHtml(h)}${n != null || !h.joint ? (h.joint ? more('hwinfo', 'Справка по крепежу', hwCard(h.name, n)) : hwCard(h.name, n)) : ''}
+  return `<section class="blk pick"><h3>${h.joint ? 'Стык' : 'Фурнитура'}: ${esc(h.label || h.name)}</h3>${h.joint ? '' : `<p class="hint">${esc(h.name)} · ${esc(h.where || '')}</p>`}${HU.itemHtml(h)}${n != null || !h.joint ? (h.joint ? more('hwinfo', 'Справка по крепежу', hwCard(h.name, n)) : hwCard(h.name, n, h.key || '')) : ''}
     <div class="row2"><button data-act="sel-clear">Снять выделение</button></div></section>`;
 }
 function selHtml() {
@@ -1392,7 +1412,7 @@ document.addEventListener('change', (e) => {
   if (t.closest?.('#specs')) { if (PU.specsChange(t)) return; EU.specsChange(t); }
 });
 document.addEventListener('keydown', (e) => { if (e.key === 'Enter' && e.target.dataset?.pf) { e.preventDefault(); e.target.blur(); } });
-document.addEventListener('click', (e) => { const b = e.target.closest?.('[data-ed2]'); if (b) EU.specsClick(b.dataset.ed2); const h = e.target.closest?.('[data-hu],[data-je-do],[data-je-scope]'); if (h) HU.click(h); const mk = e.target.closest?.('[data-mk],[data-mk-act]'); if (mk) MU.click(mk); const u = e.target.closest?.('[data-pu],[data-ou-do],[data-ou-pre],[data-ou-seg],[data-ou-pt]'); if (u) PU.specsClick(u); });
+document.addEventListener('click', (e) => { const b = e.target.closest?.('[data-ed2]'); if (b) EU.specsClick(b.dataset.ed2); const h = e.target.closest?.('[data-hu],[data-hbdel],[data-je-do],[data-je-scope]'); if (h) HU.click(h); const mk = e.target.closest?.('[data-mk],[data-mk-act]'); if (mk) MU.click(mk); const u = e.target.closest?.('[data-pu],[data-ou-do],[data-ou-pre],[data-ou-seg],[data-ou-pt]'); if (u) PU.specsClick(u); });
 document.addEventListener('input', (e) => { if (e.target.dataset?.hq) HU.change(e.target); });
 function rerenderFinish(target) {
   if (target === 'rep') { MU.redraw(); return; }
@@ -1701,6 +1721,7 @@ document.addEventListener('change', (e) => {
     if (!m.linked) m.W += s.w + m.rules.t;
     m.sections.push(s);
   });
+  if (a === 'rule' && el.dataset.k === 'drawerKg' && el.value === '') { commit((m) => { delete m.rules.drawerKg; }); return; }
   if (a === 'rule' && el.value !== '' && Number.isFinite(+el.value)) commit((m) => { m.rules[el.dataset.k] = parseFloat(el.value); });
   if (a === 'rule-s') commit((m) => { m.rules[el.dataset.k] = el.value; });
   if (a === 'isl' && el.value !== '' && Number.isFinite(+el.value)) commit((m) => { m.island[el.dataset.k] = Math.max(0, parseFloat(el.value)); });

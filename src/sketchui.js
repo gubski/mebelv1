@@ -10,7 +10,7 @@ const NAMES = { part: 'перегородка', leaf: 'стык створок',
 const V_CYCLE = ['part', 'leaf', 'off'], H_CYCLE = ['shelf', 'drawer', 'plinth', 'off'];
 
 let pdfjs = null;
-async function loadPdfjs() {
+export async function loadPdfjs() {
   if (pdfjs) return pdfjs;
   const lib = await import('pdfjs-dist/legacy/build/pdf.min.js');
   const workerText = (await import('pdfjs-dist/legacy/build/pdf.worker.min.js')).default;

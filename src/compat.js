@@ -5,6 +5,7 @@
 // с каталогом производителя: ok: false — ещё не подтверждено мастерской (см. checkedHw).
 import { SLIDES, hwSysOf, slideOf } from './model.js';
 import { at } from './cfg.js';
+import { isBlum, runFam } from './blum.js';
 
 export const HINGES = {
   std: { name: '110°', title: 'Обычная, 110°', open: 110, need: { T: [15, 24] }, src: 'typ' },
@@ -42,7 +43,7 @@ export const nearest = (kind, id, ctx) => choices(kind, ctx).filter((c) => c.ok 
 
 export const hingeOf = (m, key) => { const r = at(m, key).rules; return HINGES[r.hinge] ? r.hinge : 'std'; };
 export const doorCtx = (p) => ({ T: p.T, W: p.box[3], H: p.box[4] });
-export const drawerCtx = (m, built, side) => { const kd = side.key.replace(/-side-[lr]$/, ''), f = built.parts.find((q) => q.key === `${kd}-front`), M = at(m, kd); return { side: side.T, len: side.L, w: f ? f.box[3] : undefined, kind: slideOf(M), sys: hwSysOf(M) }; };
+export const drawerCtx = (m, built, side) => { const kd = side.key.replace(/-side-[lr]$/, ''), f = built.parts.find((q) => q.key === `${kd}-front`), M = at(m, kd); return { side: side.T, len: side.run || side.L, w: f ? f.box[3] : undefined, kind: slideOf(M), sys: hwSysOf(M), ...(isBlum(M) && runFam(M) === 'tandem' ? { side: Math.min(side.T, side.T <= 19 ? 16 : side.T) } : {}) }; }; // у TANDEM есть модель и для боков 17–19 мм
 // Что в изделии несовместимо: [{ kind, id, key, name, why, alt }]
 export function mismatches(m, built) {
   const r = [];

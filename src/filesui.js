@@ -88,7 +88,7 @@ export function createFiles(host, { current, onMoved, onOpen, onNew, onNewRoom, 
   }
 
   function libHtml() {
-    const all = lib.list().filter((e) => !e.fresh && !['template', 'standard'].includes(e.kind)), tx = all.filter((e) => e.kind === 'texture'), md = all.filter((e) => e.kind === 'model');
+    const all = lib.list().filter((e) => !e.fresh && !['template', 'standard', 'hwbook'].includes(e.kind)), tx = all.filter((e) => e.kind === 'texture'), md = all.filter((e) => e.kind === 'model');
     const sz = (a) => a.reduce((s, e) => s + (e.size || (e.files || []).reduce((t, f) => t + (f.size || 0), 0)), 0);
     const where = libIsFolder() ? `Папка <b>${esc(roots.lib || 'Документы/Мебель 3D/Библиотека')}</b> — по папке на текстуру.` : 'Хранятся в этом браузере.';
     const row = (e) => `<tr><td class="fl-mini">${e.thumb ? `<img src="${esc(e.thumb)}" alt="">` : ''}</td><td>${esc(e.name)}</td><td>${e.kind === 'model' ? 'Старая модель' : 'Текстура'}</td><td>${esc(e.cat || '')}</td>

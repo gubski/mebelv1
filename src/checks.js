@@ -2,6 +2,7 @@
 // Каждая находка: id, уровень, текст, «почему», детали для подсветки и готовые исправления.
 // Чистые функции: исправление получает модель и меняет её на месте.
 
+import { blumParts } from './blum.js';
 import { PRODUCTS, ACCESSORIES, INNER_SLOT, newId, runGap } from './model.js';
 import { baseH, topH, cabW, innerHeight, innerWidth, openings, setNodeSize } from './layout.js';
 import { mismatches, HINGES } from './compat.js';
@@ -42,7 +43,7 @@ export function check(m, built, layoutWarnings = []) {
   else if (m.type === 'free') checkFree(m, add);
 
   if (built?.joints) checkWorkshop(m, built, add);
-  if (m.type === 'cabinet' && built) { checkCompat(m, built, add); checkOpenings(m, built, add); }
+  if (m.type === 'cabinet' && built) { checkCompat(m, built, add); checkBlum(m, built, add); checkOpenings(m, built, add); }
 
   // 2. Сообщения правил построения, которые здесь не разобраны подробно (лист, стол).
   for (const w of built?.warnings || []) {
@@ -170,6 +171,13 @@ function checkOpenings(m, built, add) {
     if (o.depth && h < 60) add({ id: `comp-low-${k}`, level: 'error', text: `${C}: высота ${R(h)} мм — слишком низко.`, keys: [] });
     if (o.depth && !o.ci && w < 100) add({ id: `sec-narrow-${k}`, level: 'error', text: `${C}: ширина ${R(w)} мм — слишком узко.`, keys: [] });
   }
+}
+// Blum: чего нет в каталоге производителя для этой двери или ящика (подбор — blum.js)
+function checkBlum(m, built, add) {
+  const by = new Map(), W = { lift: 'Подъёмник Blum', hinge: 'Петли Blum', plate: 'Планка петли Blum', slide: 'Направляющие Blum' };
+  for (const x of blumParts(m, built).miss) { const k = `${x.what}|${x.why}`; (by.get(k) || by.set(k, { ...x, keys: [] }).get(k)).keys.push(x.key); }
+  for (const [k, x] of by) add({ id: `blum-${k}`, level: 'warn', keys: x.keys, text: `${W[x.what]}: по каталогу не подобрать${x.keys.length > 1 ? ` (мест: ${x.keys.length})` : ''}.`, why: `${x.why}.`,
+    fixes: x.what === 'slide' && /MOVENTO$/.test(x.why) ? [{ label: 'Поставить MOVENTO', apply: (m) => { delete m.rules.blumRun; } }] : [] });
 }
 function checkCompat(m, built, add) {
   const by = new Map();

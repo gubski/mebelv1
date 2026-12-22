@@ -53,7 +53,7 @@ Back wall 3000: corner 900, sink 800, dishwasher 600, drawers 700. Left wall 200
 - The oven unit has no back behind the oven and has a gap for air. The gap comes from the workshop standard until a real oven model is chosen.
 - Making the sink unit 700 wide leaves a gap of **100**, and the app offers to close it.
 
-## 4. A panel with its own outline — to build
+## 4. A panel with its own outline — passes in code tests, final run at the end of the stage
 
 Panel 800 × 600 in the part editor. One corner has a rectangular notch 100 × 50, the opposite corner is rounded with radius 150.
 
@@ -66,7 +66,7 @@ Panel 800 × 600 in the part editor. One corner has a rectangular notch 100 × 5
 - Each point can be dragged or typed. The same outline appears in 3D, on the drawing, in the DXF and after saving and reopening.
 - A hole that ends up outside the outline is reported.
 
-## 5. Joint editor — to build
+## 5. Joint editor — passes in code tests, final run at the end of the stage
 
 A joint 600 mm long, 50 mm from each end.
 
